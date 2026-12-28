@@ -73,6 +73,8 @@ pub fn foot_of_ink(ui: &mut Ui) {
 /// Room kept free beside a caption for its mark.
 const MARK: f32 = 78.0;
 const CAPTION: f32 = 30.0;
+/// What was said on the two papers when a lie is caught: larger than anything else in the night.
+const EVIDENCE: f32 = 1.7;
 
 /// What the lower part holds when it is your turn, measured but not yet drawn.
 struct Turn {
@@ -338,21 +340,22 @@ impl Play {
         let p = v.picture;
         let middle = p.x + p.w * 0.5 + p.h * 0.035;
         let (top, room) = (p.h * 0.05, foot - p.h * 0.05 - 14.0 * ui.fit);
-        let mut found = (p.h * 0.7, 0.0);
-        'fit: for k in [1.0, 0.9, 0.8, 0.7, 0.62, 0.55] {
+        // A whole sheet if possible, that hides neither a face nor a hand; more of it only for a long text.
+        let mut found = (0.0, 0.0, 0.0);
+        let narrow = [1.4, 1.25, 1.1, 1.0, 0.9].into_iter().flat_map(|k| [1.0, 0.6, 0.0].map(|shape| (k, 0.53, shape)));
+        let wide = [0.9, 0.8, 0.7, 0.62, 0.55].into_iter().flat_map(|k| [0.64, 0.76, 0.92, 1.1].map(|w| (k, w, 0.0)));
+        for (k, wide, shape) in narrow.chain(wide) {
             ui.u = size * k;
-            for wide in [0.56, 0.64, 0.76, 0.92, 1.1] {
-                let wide = (p.h * wide).min(w * 0.9);
-                let tall = crate::sheets::slip(ui, &self.night, item, 0.0, None, wide, 0.0);
-                found = (wide, tall);
-                if tall <= room {
-                    break 'fit;
-                }
+            let wide = (p.h * wide).min(w * 0.9);
+            let tall = crate::sheets::slip(ui, &self.night, item, 0.0, None, wide, 0.0, shape);
+            found = (wide, tall, shape);
+            if tall <= room {
+                break;
             }
         }
         let x = (middle - found.0 * 0.5).min(w - found.0 - 20.0 * ui.fit).max(20.0 * ui.fit);
         let y = top + (room - found.1).max(0.0) * 0.4;
-        crate::sheets::slip(ui, &self.night, item, x, Some(y), found.0, crate::sheets::lie(item));
+        crate::sheets::slip(ui, &self.night, item, x, Some(y), found.0, crate::sheets::lie(item), found.2);
         ui.u = size.min(ui.fit * 1.3);
         let u = ui.u;
         // Any click puts it down; this says so.
@@ -375,28 +378,13 @@ impl Play {
         let foot_h = 58.0 * size.min(ui.fit * 1.3);
         let bottom = ui.c.h - foot_h;
         // As large as it can be without touching the faces.
-        let limit = bottom - v.faces;
-        // The two sentences give way first, so that the choices stay as large as they can.
-        let mut turn = None;
-        for (k, large) in [1.0, 0.93, 0.86, 0.8]
-            .map(|l| (1.0, l))
-            .into_iter()
-            .chain([0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5].map(|k| (k, 0.8)))
-        {
-            ui.u = size * k;
-            let t = self.measure(ui, &cur, CAPTION * large);
-            let done = t.h <= limit;
-            turn = Some((t, k));
-            if done {
-                break;
-            }
-        }
-        let (t, k) = turn.unwrap();
+        let (t, k) = self.fit_turn(ui, &cur, bottom - v.faces);
         ui.u = size * k;
         let u = ui.u;
         // It comes up quickly, once, carrying the line that was just said.
-        let eased = 1.0 - (1.0 - self.rise).powi(3);
-        let rest = bottom - t.h;
+        let eased = 1.0 - (1.0 - if t.cards > 0.0 { self.rise * 5.0 } else { self.rise }.min(1.0)).powi(3);
+        // The ink never begins below the hands, and a short line stays where it was said.
+        let rest = (bottom - t.h).min(v.hands + 12.0 * ui.fit - 14.0 * u);
         let y0 = rest + (v.hands - rest).max(0.0) * (1.0 - eased);
         let ground = Rect::new(-30.0 * u, y0, ui.c.w + 60.0 * u, ui.c.h - y0 + 30.0 * u);
         if t.cards == 0.0 {
@@ -411,6 +399,42 @@ impl Play {
         ui.u = size;
         self.foot(ui, true);
         self.say_it(ui, &cur, leave);
+    }
+
+    /// Everything for your turn, as large as it can be in this much height, and how large that is.
+    fn fit_turn(&self, ui: &mut Ui, cur: &Current, limit: f32) -> (Turn, f32) {
+        let size = ui.u;
+        // The two sentences give way first, so that the choices stay as large as they can.
+        let mut turn = None;
+        let small = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5].map(|k| (k, 0.8));
+        for (k, large) in [1.0, 0.93, 0.86, 0.8].map(|l| (1.0, l)).into_iter().chain(small) {
+            ui.u = size * k;
+            let t = self.measure(ui, cur, CAPTION * large);
+            let done = t.h <= limit;
+            turn = Some((t, k));
+            if done {
+                break;
+            }
+        }
+        ui.u = size;
+        turn.unwrap()
+    }
+
+    /// The same without a picture, for lines that are too long to have all their choices side by side.
+    /// Returns how tall it is.
+    pub(crate) fn turn_on_ink(&mut self, ui: &mut Ui, cur: &Current, limit: f32, leave: &mut Leave) -> f32 {
+        let size = ui.u;
+        let bottom = ui.c.h - 58.0 * size.min(ui.fit * 1.3);
+        let (t, k) = self.fit_turn(ui, cur, limit - (ui.c.h - bottom) - 12.0 * ui.fit);
+        ui.u = size * k;
+        let y0 = bottom - t.h;
+        let top = y0 - 12.0 * ui.fit;
+        ui.c.fill(Rect::new(0.0, top, ui.c.w, ui.c.h - top), ink::INK);
+        ui.rule(20.0 * ui.fit, ui.c.w - 20.0 * ui.fit, top + 2.0 * ui.fit, 3.0 * ui.fit, language(cur.by), 13);
+        self.draw_turn(ui, cur, &t, y0);
+        ui.u = size;
+        self.say_it(ui, cur, leave);
+        ui.c.h - top
     }
 
     fn margin(ui: &Ui) -> f32 {
@@ -435,7 +459,7 @@ impl Play {
         let mut cards = 0.0;
         if let Some(a) = self.night.accusations.iter().find(|a| a.moment == cur.moment) {
             let (a, b) = self.night.cards(a.by, &a.clash);
-            cards = crate::sheets::evidence(ui, &a, &b, 0.0, None, wide) + 20.0 * u;
+            cards = crate::sheets::evidence(ui, &a, &b, 0.0, None, wide, large * EVIDENCE, 1.0) + 20.0 * u;
             h = cards;
         }
         h += line.words.h + 14.0 * u;
@@ -590,7 +614,7 @@ impl Play {
         let mut y = y0 + if t.cards > 0.0 { t.cards } else { 14.0 * u };
         if let Some(a) = self.night.accusations.iter().find(|a| a.moment == cur.moment) {
             let (a, b) = self.night.cards(a.by, &a.clash);
-            crate::sheets::evidence(ui, &a, &b, left, Some(y0), wide);
+            crate::sheets::evidence(ui, &a, &b, left, Some(y0), wide, t.line.size * EVIDENCE, self.rise);
         }
 
         let x = self.print(ui, &t.line, y);

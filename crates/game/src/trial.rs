@@ -5,6 +5,43 @@ use interp_gfx::*;
 use interp_sim::*;
 use std::sync::Arc;
 
+/// The same script with one paper of every make added at the end, so that all of them can be looked at,
+/// and something on the first page if there was nothing.
+pub fn with_papers(s: &Script) -> Arc<Script> {
+    let mut s = s.clone();
+    let first = s.items.iter().find(|i| i.how != How::Memory).cloned();
+    for (title, from, how, words) in [
+        ("a receipt", "the market hall", None, ["Two lamps, one of them cracked.", "Paid in coins."].as_slice()),
+        ("a note", "", None, &["The key is where it always is. Do not wait for me."]),
+        ("a photograph", "taken from a window", Some(How::Picture), &["Three people beside a wall."]),
+        ("a letter", "the waterworks", None, &["The pipes will be closed on Friday.", "We regret nothing."]),
+    ] {
+        let Some(mut i) = first.clone() else { break };
+        (i.id, i.title, i.from) = (title.replace(' ', "_"), title.into(), from.into());
+        i.how = how.unwrap_or(i.how);
+        i.excerpts = words.iter().map(|w| Text::plain(w, i.at)).collect();
+        s.items.push(i);
+    }
+    if s.intro.is_empty() {
+        let lines = [
+            "It is late. Somewhere above you a door is closed, and then another, and then the building is as quiet as it ever gets. Your coat is still wet. Nobody has offered to take it, and you have not asked. The lamp over the table hums a little when it thinks that nobody is listening.",
+            "You have been asked to sit at the end of a table and to say in one language what was said in another. That is all. Everybody has been very clear about this.",
+            "There are two chairs on the other side of it. Neither of the people in them understands the other. Both of them understand you.",
+        ];
+        s.intro = lines.map(String::from).to_vec();
+    }
+    Arc::new(s)
+}
+
+/// Every paper there is, put on the table one after the other instead of what happened first.
+pub fn show_all(n: &mut Night) -> Vec<usize> {
+    let items: Vec<usize> = (0..n.script().items.len()).filter(|i| n.script().items[*i].how != How::Memory).collect();
+    for (m, item) in n.moments.iter_mut().zip(&items) {
+        m.what = Event::Shown { by: Who::Inspector, item: *item };
+    }
+    items
+}
+
 /// Four pieces to every line, six choices to every piece, and nothing short.
 pub fn stretched(s: &Script) -> Arc<Script> {
     const MORE: [&str; 6] = [

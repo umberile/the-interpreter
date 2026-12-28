@@ -236,9 +236,10 @@ impl Game {
 
     /// The room, when it is to be printed behind the page that was just made. Nothing means plain ink.
     pub fn scene(&self, w: f32, h: f32) -> Option<Scene<'_>> {
+        let (fit, u) = units(w, h, self.settings.text);
         match &self.screen {
             Screen::Play(p) if p.look == Look::Room && !matches!(p.sheet, Sheet::Notebook | Sheet::Folder) => {
-                Some(p.scene(w, h, self.settings.text as f32 / 100.0))
+                Some(p.scene(w, h, u / fit))
             }
             _ => None,
         }
@@ -582,11 +583,12 @@ pub fn pictures(dir: &str) {
         println!("{}", path.display());
     };
     write_png(&dir.join("icon.png"), 256, 256, &crate::icon::draw(256)).expect("could not write a picture");
-    let sizes = [("", 1920, 1080, 100), ("-small", 960, 600, 170)];
+    let sizes = [("", 1920, 1080, 100), ("-middle", 1280, 720, 130), ("-small", 960, 600, 170)];
     let mut game = Game::new(Settings::default());
     game.keep = false;
     game.aloud = true;
     game.room = true;
+    game.script = crate::trial::with_papers(&game.script);
     let night = players::play(&game.script, Player::Honest, 0);
     for (size, w, h, text) in sizes {
         game.screen = Screen::Title;
@@ -674,21 +676,12 @@ pub fn pictures(dir: &str) {
         // A paper as it is put down, and what can be opened over the night.
         game.settings.look = Look::Room;
         for (size, w, h, text) in sizes {
-            for item in 0..script.items.len() {
-                if script.items[item].how == How::Memory {
-                    continue;
-                }
-                let mut night = n.clone();
-                let last = night.moments.len() - 1;
-                night.moments[last].what = Event::Shown { by: Who::Inspector, item };
-                let mut p = Play::new(night);
-                p.pause_at(last, 1.0);
+            let mut night = n.clone();
+            for (at, item) in crate::trial::show_all(&mut night).into_iter().enumerate() {
+                let mut p = Play::new(night.clone());
+                p.pause_at(at, 1.0);
                 game.screen = Screen::Play(Box::new(p));
                 shoot(&format!("paper-{item}{kind}{size}"), &mut game, w, h, text);
-            }
-            let mut night = n.clone();
-            for (i, item) in (0..script.items.len()).filter(|i| script.items[*i].how != How::Memory).enumerate() {
-                night.moments[i].what = Event::Shown { by: Who::Inspector, item };
             }
             for (what, sheet) in [("notebook", Sheet::Notebook), ("papers", Sheet::Folder), ("menu", Sheet::Menu)] {
                 let mut p = Play::new(if sheet == Sheet::Folder { night.clone() } else { n.clone() });
@@ -961,13 +954,16 @@ mod tests {
         c
     }
 
-    /// The whole of a night, every line and every moment of it, at one size.
-    fn read_a_night(script: Arc<Script>, size: (f32, f32, i32), look: Look, seed: u64) {
+    /// The whole of a night, every line and every moment of it, at one size. Returns the size of the
+    /// smallest letters in it, in pixels.
+    fn read_a_night(script: Arc<Script>, size: (f32, f32, i32), look: Look, seed: u64) -> f32 {
         let fonts = fonts();
+        let mut smallest = f32::MAX;
         let (w, h, text) = size;
         let mut g = game(text, look, Some(script.clone()));
         let mut d = players::Dice::new(seed);
-        let v = View::of(w, h, text as f32 / 100.0);
+        let (fit, u) = units(w, h, text);
+        let v = View::of(w, h, u / fit);
         let mut n = Night::new(script);
         let mut seen = 0;
         while !n.over() {
@@ -978,6 +974,7 @@ mod tests {
                     p.pause_at(at, into);
                     g.screen = Screen::Play(Box::new(p));
                     let c = inspect(&mut g, &fonts, size, "listening");
+                    smallest = c.written.iter().map(|t| t.size).fold(smallest, f32::min);
                     let paper = matches!(n.moments[at].what, Event::Shown { .. });
                     for t in c.written.iter().filter(|_| look == Look::Room && !paper) {
                         assert!(t.rect.y >= v.hands - 1.0, "a caption lies over the hands: {:?}, {size:?}", t.rect);
@@ -1001,6 +998,7 @@ mod tests {
                     p.set_focus(stop);
                     g.screen = Screen::Play(Box::new(p));
                     let c = inspect(&mut g, &fonts, size, "choosing");
+                    smallest = c.written.iter().map(|t| t.size).fold(smallest, f32::min);
                     if look == Look::Room {
                         for t in &c.written {
                             assert!(t.rect.y >= v.faces - 1.0, "text lies over the faces: {:?}, {size:?}", t.rect);
@@ -1013,6 +1011,14 @@ mod tests {
             }
             let c = players::choose(Player::Reckless, &n, &mut d);
             n.choose(&c).unwrap();
+        }
+        // Every kind of paper, held up and in the folder.
+        let papers = crate::trial::show_all(&mut n);
+        for at in 0..papers.len() {
+            let mut p = Play::new(n.clone());
+            p.pause_at(at, 1.0);
+            g.screen = Screen::Play(Box::new(p));
+            inspect(&mut g, &fonts, size, "a paper");
         }
         // What can be opened over it.
         for sheet in [Sheet::Menu, Sheet::Notebook, Sheet::Folder] {
@@ -1033,30 +1039,33 @@ mod tests {
             g.page = page;
             inspect(&mut g, &fonts, size, "the ending");
         }
+        smallest
+    }
+
+    fn read_nights(script: Arc<Script>, least: f32) {
+        for look in [Look::Room, Look::Text] {
+            std::thread::scope(|s| {
+                for (i, size) in HARD.into_iter().enumerate() {
+                    let script = script.clone();
+                    s.spawn(move || {
+                        let smallest = read_a_night(script, size, look, i as u64);
+                        println!("{look:?}, {size:?}: the smallest letters are {smallest:.1} pixels");
+                        assert!(smallest >= least, "{look:?}, {size:?}: letters of {smallest:.1} pixels");
+                    });
+                }
+            });
+        }
     }
 
     #[test]
     fn no_text_is_cut_off_or_overlaps_at_the_hardest_sizes() {
-        let hard = crate::trial::stretched(&content::load());
-        for look in [Look::Room, Look::Text] {
-            std::thread::scope(|s| {
-                for (i, size) in HARD.into_iter().enumerate() {
-                    let hard = hard.clone();
-                    s.spawn(move || read_a_night(hard, size, look, i as u64));
-                }
-            });
-        }
+        // Hints and numbers are the smallest; the choices are a third larger.
+        read_nights(crate::trial::stretched(&crate::trial::with_papers(&content::load())), 8.5);
     }
 
     #[test]
     fn no_text_of_the_real_writing_is_cut_off_or_overlaps() {
-        for look in [Look::Room, Look::Text] {
-            std::thread::scope(|s| {
-                for (i, size) in HARD.into_iter().enumerate() {
-                    s.spawn(move || read_a_night(content::load(), size, look, i as u64));
-                }
-            });
-        }
+        read_nights(crate::trial::with_papers(&content::load()), 10.0);
     }
 
     #[test]

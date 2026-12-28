@@ -6,6 +6,7 @@ use crate::ui::*;
 use crate::voices::{self, Cue, Saying};
 use interp_gfx::*;
 use interp_sim::*;
+use interp_sound::Noises;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sheet {
@@ -311,8 +312,16 @@ impl Play {
             return;
         }
         if self.choosing() && self.rise < 1.0 {
-            self.rise = (self.rise + ui.dt / 0.2).min(1.0);
+            // When a lie is caught, the two papers are put down one after the other.
+            let caught = self.caught();
+            let was = self.rise;
+            self.rise = (was + ui.dt / if caught { 1.1 } else { 0.2 }).min(1.0);
             ui.moving = true;
+            for (n, at) in [0.0, 0.45].into_iter().enumerate() {
+                if caught && self.aloud && was <= at && self.rise > at {
+                    self.cues.push(Cue::Noise { which: Noises::Paper, take: n as u32, pan: 0.2 });
+                }
+            }
         }
         let len = self.night.moments.len();
         if self.seen >= len {

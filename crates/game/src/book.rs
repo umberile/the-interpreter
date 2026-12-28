@@ -96,6 +96,13 @@ impl Pages {
                 }
             }
         }
+        // A few words do not need a whole sheet around them.
+        let (mut sheet, mut inner) = (sheet, inner);
+        if pages.len() == 1 {
+            let spare = (room - y - 34.0 * u).max(0.0).min(tall * 0.42);
+            (sheet.y, sheet.h) = (sheet.y + spare * 0.5, sheet.h - spare);
+            (inner.y, inner.h) = (inner.y + spare * 0.5, inner.h - spare);
+        }
         Pages { pages, inner, sheet, buttons, title_h }
     }
 

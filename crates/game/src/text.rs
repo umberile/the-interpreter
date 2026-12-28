@@ -130,9 +130,18 @@ impl Play {
                 }
                 Event::Shown { item, .. } => {
                     let wide = tw.min(620.0 * u);
-                    let h = crate::sheets::slip(ui, &self.night, *item, tx, None, wide, 0.0);
+                    let h = crate::sheets::slip(ui, &self.night, *item, tx, None, wide, 0.0, 0.0);
                     y -= h + 26.0 * u;
-                    crate::sheets::slip(ui, &self.night, *item, tx, Some(y), wide, crate::sheets::lie(*item) * 0.6);
+                    crate::sheets::slip(
+                        ui,
+                        &self.night,
+                        *item,
+                        tx,
+                        Some(y),
+                        wide,
+                        crate::sheets::lie(*item) * 0.6,
+                        0.0,
+                    );
                     continue;
                 }
             };
@@ -169,16 +178,21 @@ impl Play {
         let cur = self.night.current.clone().unwrap();
         self.choose_with_keys(ui, &cur);
         // Long lines get smaller type rather than running off the screen.
-        for k in [1.0, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52] {
+        for k in [1.0, 0.94, 0.88, 0.82, 0.76, 0.7] {
+            if full * k < 0.66 {
+                break;
+            }
             ui.u = full * k;
             let (h, broken) = self.panel_at(ui, &cur, None, leave);
-            if (h <= room * 0.74 && !broken) || (h <= room * 0.93 && k < 0.6) || k == 0.52 {
+            if h <= room * 0.74 && !broken || h <= room * 0.93 && !broken && (k == 0.7 || full * k < 0.71) {
                 self.panel_at(ui, &cur, Some(ui.c.h - h), leave);
                 ui.u = full;
                 return h;
             }
         }
-        unreachable!()
+        // And when that is not enough, the choices of one piece at a time.
+        ui.u = full;
+        self.turn_on_ink(ui, &cur, room * 0.93, leave)
     }
 
     /// Measure when `top` is None, draw and react otherwise. Says how tall it is, and whether a word
@@ -386,7 +400,7 @@ impl Play {
         // When a lie is caught, the game shows what caught it.
         if let Some(a) = self.night.accusations.iter().find(|a| a.moment == cur.moment) {
             let (a, b) = self.night.cards(a.by, &a.clash);
-            y += crate::sheets::evidence(ui, &a, &b, left, draw.then_some(y), wide) + 20.0 * u;
+            y += crate::sheets::evidence(ui, &a, &b, left, draw.then_some(y), wide, 38.0, self.rise) + 20.0 * u;
         }
 
         let side = 300.0 * u;

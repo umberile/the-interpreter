@@ -43,11 +43,13 @@ impl Play {
         let (w, h) = (ui.c.w, ui.c.h);
         ui.u = ui.u.min(ui.fit * 1.45);
         let u = ui.u;
-        let r = Rect::new((w - 470.0 * u) * 0.5, (h - 470.0 * u) * 0.5, 470.0 * u, 470.0 * u);
+        // Between the two of them, if there is room.
+        let middle = if self.look == crate::save::Look::Room { w * 0.5 + h * 0.03 } else { w * 0.5 };
+        let r = Rect::new(middle - 235.0 * u, (h - 470.0 * u) * 0.5, 470.0 * u, 470.0 * u);
         let r = ui.page(r, 301);
         let s = ui.style(FELL, 38.0, ink::TYPE);
         ui.text_center("The night waits", s, r.x, r.y - 4.0 * u, r.w);
-        ui.flourish(w * 0.5, r.y + 62.0 * u, 17.0 * u, ink::AMBER);
+        ui.flourish(middle, r.y + 62.0 * u, 17.0 * u, ink::AMBER);
         ui.begin_menu(self.cursor);
         let b = |i: f32| Rect::new(r.x + 38.0 * u, r.y + (100.0 + i * 60.0) * u, r.w - 76.0 * u, 48.0 * u);
         let close = ui.button(id(&[60]), b(0.0), "Go on", "Esc", true);
@@ -76,18 +78,25 @@ impl Play {
                 items.push(i);
             }
         }
-        let (gap, edge) = (44.0 * ui.fit, 50.0 * ui.fit);
-        let (top, room) = (34.0 * ui.fit, h - 118.0 * ui.fit);
+        // The table, in long cuts along the grain.
+        for i in 0..11u32 {
+            let y = h * (0.06 + 0.088 * i as f32);
+            let from = w * [0.02, 0.31, 0.12, 0.55, 0.05, 0.42, 0.2, 0.63, 0.08, 0.36, 0.5][i as usize];
+            let long = w * [0.34, 0.5, 0.28, 0.4, 0.45, 0.3, 0.52, 0.33, 0.38, 0.55, 0.27][i as usize];
+            ui.c.gouge((from, y), (from + long, y + 6.0 * ui.fit), 4.0 * ui.fit, (0.3, 0.6), ink::DARK_WOOD, 470 + i);
+        }
+        let (gap, edge) = (48.0 * ui.fit, 50.0 * ui.fit);
+        let (top, room) = (34.0 * ui.fit, h - 34.0 * ui.fit - 84.0 * size.min(ui.fit * 1.3));
         // Pages of columns of papers, never cut.
-        let mut lay = |k: f32| -> (Vec<Vec<(usize, Rect)>>, bool) {
+        let mut lay = |k: f32, shape: f32| -> (Vec<Vec<(usize, Rect)>>, bool) {
             ui.u = size * k;
             let columns =
                 (((w - 2.0 * edge + gap) / (430.0 * ui.u + gap)) as usize).clamp(1, 3).min(items.len().max(1));
-            let col = ((w - 2.0 * edge + gap) / columns as f32 - gap).min(620.0 * ui.u);
+            let col = ((w - 2.0 * edge + gap) / columns as f32 - gap).min(560.0 * ui.u);
             let mut pages = vec![vec![]];
             let (mut c, mut y, mut fits) = (0, 0.0, true);
             for i in &items {
-                let tall = slip(ui, &self.night, *i, 0.0, None, col, 0.0);
+                let tall = slip(ui, &self.night, *i, 0.0, None, col, 0.0, shape);
                 fits &= tall <= room;
                 if y > 0.0 && y + tall > room {
                     c += 1;
@@ -97,25 +106,31 @@ impl Play {
                     pages.push(vec![]);
                     c = 0;
                 }
-                pages.last_mut().unwrap().push((*i, Rect::new(c as f32 * (col + gap), top + y, col, tall)));
-                y += tall + 34.0 * ui.fit;
+                pages.last_mut().unwrap().push((*i, Rect::new(c as f32 * (col + gap), y, col, tall)));
+                y += tall + 40.0 * ui.fit;
             }
             (pages, fits)
         };
-        let mut pages = vec![];
-        for k in [1.0, 0.9, 0.8, 0.7, 0.62, 0.55] {
-            let (p, fits) = lay(k);
-            pages = p;
+        let mut found = (vec![], 0.0);
+        for (k, shape) in
+            [(1.0, 1.0), (1.0, 0.7), (1.0, 0.0), (0.9, 0.0), (0.8, 0.0), (0.7, 0.0), (0.62, 0.0), (0.55, 0.0)]
+        {
+            let (p, fits) = lay(k, shape);
+            found = (p, shape);
             if fits {
                 break;
             }
         }
+        let (pages, shape) = found;
         // The newest page is the one that opens.
         self.turn_pages(ui, pages.len());
         let page = &pages[pages.len() - 1 - self.page];
         let wide = page.iter().map(|(_, r)| r.right()).fold(0.0, f32::max);
         for (i, r) in page {
-            slip(ui, &self.night, *i, r.x + (w - wide) * 0.5, Some(r.y), r.w, lie(*i));
+            // Each column stands in the middle of the table.
+            let tall = page.iter().filter(|(_, o)| o.x == r.x).map(|(_, o)| o.bottom()).fold(0.0, f32::max);
+            let y = top + r.y + (room - tall).max(0.0) * 0.45;
+            slip(ui, &self.night, *i, r.x + (w - wide) * 0.5, Some(y), r.w, lie(*i), shape);
         }
         ui.u = size.min(ui.fit * 1.3);
         let close = self.page_foot(ui, h - 34.0 * ui.u, 40.0 * ui.fit, w - 40.0 * ui.fit, pages.len(), "F");
@@ -398,29 +413,41 @@ pub fn lie(item: usize) -> f32 {
     [-0.013, 0.010, -0.008, 0.015, -0.017, 0.007][item % 6]
 }
 
-/// A paper on the table. Measures when `y` is None. Returns how tall it is.
-pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: f32, turn: f32) -> f32 {
+/// What a paper with a word cut in two counts as when it is measured, so that nobody settles for it.
+const BROKEN: f32 = 1e5;
+
+/// A paper on the table. Measures when `y` is None. Returns how tall it is. `shape` is how much of a
+/// whole sheet it is: 1 leaves it as tall as such a paper is, 0 cuts it off below the words.
+#[allow(clippy::too_many_arguments)]
+pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: f32, turn: f32, shape: f32) -> f32 {
     let u = ui.u;
     let i = &night.script().items[item];
     let make = make(i);
     let photo = make == Make::Photograph;
     let pad = (30.0 * u).min(w * 0.09);
-    let inner = w - 2.0 * pad;
-    let (title, from, body) = match make {
-        Make::Typed => ((TYPED, 21.0), (TYPED, 15.0), (TYPED, 18.0)),
-        Make::Form => ((FELL, 27.0), (FELL_ITALIC, 18.0), (SCRIPT, 23.0)),
-        Make::Written => ((SCRIPT, 28.0), (SCRIPT, 19.0), (SCRIPT, 23.0)),
-        Make::Photograph => ((FELL, 24.0), (FELL_ITALIC, 18.0), (FELL_ITALIC, 23.0)),
+    // Room for the holes it hangs by in its file, and for the frame of a form.
+    let (left, inner) = match make {
+        Make::Typed => (pad + 16.0 * u, w - 2.0 * pad - 16.0 * u),
+        Make::Form => (pad + 8.0 * u, w - 2.0 * pad - 16.0 * u),
+        _ => (pad, w - 2.0 * pad),
+    };
+    let (title, from, body, ratio) = match make {
+        Make::Typed => ((TYPED, 21.0), (TYPED, 15.0), (TYPED, 18.0), 1.12),
+        Make::Form => ((FELL, 28.0), (FELL_ITALIC, 18.0), (SCRIPT, 24.0), 0.92),
+        Make::Written => ((SCRIPT, 28.0), (SCRIPT, 19.0), (SCRIPT, 24.0), 0.8),
+        Make::Photograph => ((FELL, 24.0), (FELL_ITALIC, 18.0), (FELL_ITALIC, 24.0), 0.84),
     };
     let style = |f: (FontId, f32), c: Color| Style::new(f.0, f.1 * u, c);
     let mut out: Vec<(Layout, f32)> = vec![];
     let mut lines: Vec<f32> = vec![];
-    let mut h = pad * 0.85;
+    let mut h = pad * if make == Make::Form { 1.1 } else { 0.85 };
     let mut put = |ui: &Ui, t: &str, s: Style, leading: f32, align: Align, h: &mut f32| {
         let l = layout(ui.fonts, &[Span::new(t, s)], inner, leading, align);
-        let tall = l.h;
-        out.push((l, *h));
-        *h += tall;
+        let at = *h;
+        *h += l.h;
+        let bases: Vec<f32> = l.rows.iter().map(|r| at + r.base).collect();
+        out.push((l, at));
+        bases
     };
     let align = if make == Make::Form { Align::Center } else { Align::Left };
     let head = capital(&i.title);
@@ -429,27 +456,32 @@ pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: 
         if !i.from.is_empty() {
             put(ui, &i.from, style(from, ink::SOFT), 1.25, align, &mut h);
         }
-        h += 8.0 * u;
-        if make == Make::Form {
-            lines.push(h - 2.0 * u);
-            h += 6.0 * u;
+        if make != Make::Written {
+            h += 8.0 * u;
+            lines.push(h);
         }
+        h += 14.0 * u;
     }
     let plate = h - 8.0 * u;
     let on_plate = if photo { ink::PAPER } else { ink::TYPE };
     if photo {
         h += 20.0 * u;
     }
+    let step = body.1 * 1.3 * u;
     for e in &i.excerpts {
-        put(ui, &e.words, style(body, on_plate), if make == Make::Typed { 1.36 } else { 1.2 }, Align::Left, &mut h);
-        if make == Make::Form {
-            lines.push(h + 1.0 * u);
+        let leading = if make == Make::Typed { 1.36 } else { 1.3 };
+        let bases = put(ui, &e.words, style(body, on_plate), leading, Align::Left, &mut h);
+        if matches!(make, Make::Form | Make::Written) {
+            lines.extend(bases.iter().map(|b| b + 5.0 * u));
         }
         h += 8.0 * u;
     }
     let mut dark = 0.0;
     if photo {
         h += 14.0 * u;
+        // The picture takes whatever a whole print would leave for it.
+        let foot = 12.0 * u + 1.2 * title.1 * u + 1.25 * from.1 * u + pad * 0.75;
+        h = h.max(w * ratio * shape - foot);
         dark = h - plate;
         h += 12.0 * u;
         put(ui, &head, style(title, ink::TYPE), 1.2, Align::Left, &mut h);
@@ -457,17 +489,22 @@ pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: 
             put(ui, &i.from, style(from, ink::SOFT), 1.25, Align::Left, &mut h);
         }
     }
-    h += pad * 0.75;
-    let Some(y) = y else { return h };
+    h += pad * if make == Make::Form { 1.0 } else { 0.75 };
+    h = h.max(w * ratio * shape);
+    let broken = out.iter().any(|(l, _)| l.broken > 0);
+    let Some(y) = y else { return if broken { h + BROKEN } else { h } };
     let r = Rect::new(x, y, w, h);
     let mid = (x + w * 0.5, y + h * 0.5);
-    let seed = 500 + item as u32 * 20;
-    ui.paper(r, turn, seed);
+    let seed = 500 + item as u32 * 40;
     let (sin, cos) = turn.sin_cos();
     let at = |px: f32, py: f32| {
         let (a, b) = (px - mid.0, py - mid.1);
         (mid.0 + a * cos - b * sin, mid.1 + a * sin + b * cos)
     };
+    let stroke = |ui: &mut Ui, a: (f32, f32), b: (f32, f32), wide: f32, c: Color, seed: u32| {
+        ui.c.gouge(at(a.0, a.1), at(b.0, b.1), (wide * u).max(1.0), (0.004, 0.008), c, seed);
+    };
+    ui.paper(r, turn, seed);
     match make {
         Make::Photograph => {
             let plate = Rect::new(x + pad * 0.6, y + plate, w - pad * 1.2, dark);
@@ -476,80 +513,144 @@ pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: 
             let plate = Rect { x: plate.x + to.0 - c.0, y: plate.y + to.1 - c.1, ..plate };
             ui.c.cut_turned(plate, ink::INK, 1.2 * u, 14.0 * u, seed + 9, turn, (0.0, 0.0));
         }
-        Make::Form => {
-            for (k, dy) in lines.iter().enumerate() {
-                let (a, b) = (at(x + pad, y + dy), at(x + w - pad, y + dy));
-                let (c, wide) = if k == 0 { (ink::TYPE, 2.4) } else { (ink::FOLD, 1.3) };
-                ui.c.gouge(a, b, (wide * u).max(1.0), (0.004, 0.008), c, seed + 10 + k as u32);
+        Make::Typed => {
+            stroke(ui, (x + left, y + lines[0]), (x + left + inner, y + lines[0]), 1.8, ink::TYPE, seed + 10);
+            for k in [0.5 - 0.17 / ratio, 0.5 + 0.17 / ratio] {
+                let d = 11.0 * u;
+                let c = at(x + 20.0 * u, y + h * k);
+                ui.c.round(Rect::new(c.0 - d * 0.5, c.1 - d * 0.5, d, d), ink::INK, d * 0.5);
             }
         }
-        _ => {}
+        Make::Form => {
+            let o = 14.0 * u;
+            let (l, t, r, b) = (x + o, y + o, x + w - o, y + h - o);
+            for (k, (p, q)) in
+                [((l, t), (r, t)), ((r, t), (r, b)), ((r, b), (l, b)), ((l, b), (l, t))].into_iter().enumerate()
+            {
+                stroke(ui, p, q, 2.2, ink::TYPE, seed + 12 + k as u32);
+            }
+            stroke(ui, (l, y + lines[0]), (r, y + lines[0]), 2.2, ink::TYPE, seed + 10);
+            // Lines to write on, whether they were used or not.
+            let mut dy = *lines.last().unwrap();
+            while dy + 1.4 * step < h - o {
+                dy += step;
+                lines.push(dy);
+            }
+            for (k, dy) in lines.iter().enumerate().skip(1) {
+                stroke(ui, (x + left, y + dy), (x + left + inner, y + dy), 1.3, ink::FOLD, seed + 16 + k as u32);
+            }
+        }
+        Make::Written => {
+            let mut dy = lines.last().copied().unwrap_or(h);
+            while dy + 1.2 * step < h {
+                dy += step;
+                lines.push(dy);
+            }
+            for (k, dy) in lines.iter().enumerate() {
+                stroke(ui, (x + pad * 0.3, y + dy), (x + w - pad * 0.3, y + dy), 1.3, ink::FOLD, seed + 16 + k as u32);
+            }
+        }
     }
     for (l, dy) in &out {
-        ui.c.text_turned(l, x + pad, y + dy, mid, turn);
+        ui.c.text_turned(l, x + left, y + dy, mid, turn);
     }
     h
 }
 
-/// The two things that cannot both be true, side by side: who said each, when, and what. Measures
-/// when `y` is None. Returns how tall it is.
-pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: f32) -> f32 {
+/// The two things that cannot both be true, side by side: who said each, when, and what. `large` is
+/// the size of what was said. They are put down one after the other and then underlined, as `t` goes
+/// from 0 to 1. Measures when `y` is None. Returns how tall it is.
+#[allow(clippy::too_many_arguments)]
+pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: f32, large: f32, t: f32) -> f32 {
     let u = ui.u;
     let gap = 52.0 * u;
-    let cw = ((w - gap) * 0.5).min(640.0 * u);
+    let cw = ((w - gap) * 0.5).min(700.0 * u);
     let x = x + (w - gap) * 0.5 - cw;
-    let pad = 26.0 * u;
-    let lay = |ui: &Ui, cards: &[Card]| -> (Vec<(Layout, Layout, bool)>, f32) {
-        let mut h = pad * 0.8;
+    let pad = 28.0 * u;
+    let inner = cw - 2.0 * pad;
+    // Who it was, when, and what was said.
+    type Lines = Vec<(Layout, Option<(Layout, bool)>, Layout)>;
+    let lay = |ui: &Ui, cards: &[Card]| -> (Lines, f32) {
+        let mut h = pad * 0.7;
         let mut v = vec![];
         for (n, c) in cards.iter().enumerate() {
             if n > 0 {
-                h += 12.0 * u;
+                h += 16.0 * u;
             }
-            let how = match c.clock {
-                Some(t) => format!("{}, at {}", c.how, clock_text(t)),
-                None => c.how.clone(),
-            };
-            let s = ui.style(ITALIC, 18.0, ink::SOFT);
-            let mut spans = vec![Span::new(&how, s)];
-            if c.taped {
-                spans.push(Span::new(", on tape", s.color(ink::WRONG)));
-            }
-            let l = ui.lay(&spans, cw - 2.0 * pad, 1.25);
-            let m = ui.lay(&[Span::new(&c.words, ui.style(FELL, 29.0, ink::TYPE))], cw - 2.0 * pad, 1.2);
-            h += l.h + m.h + 3.0 * u;
-            v.push((l, m, c.taped));
+            let clock = c.clock.map(|t| {
+                let s = ui.style(FELL, 25.0, ink::TYPE);
+                let mut spans = vec![Span::new("on tape   ", ui.style(ITALIC, 18.0, ink::WRONG))];
+                if !c.taped {
+                    spans.clear();
+                }
+                let t = clock_text(t);
+                spans.push(Span::new(&t, s));
+                (ui.lay(&spans, inner, 1.2), c.taped)
+            });
+            let taken = clock.as_ref().map_or(0.0, |(l, taped)| l.w + if *taped { 40.0 } else { 20.0 } * u);
+            let how = ui.lay(&[Span::new(&c.how, ui.style(ITALIC, 20.0, ink::SOFT))], inner - taken, 1.25);
+            let words = ui.lay(&[Span::new(&c.words, ui.style(FELL, large, ink::TYPE))], inner, 1.26);
+            h += how.h.max(clock.as_ref().map_or(0.0, |c| c.0.h)) + words.h + 2.0 * u;
+            v.push((how, clock, words));
         }
-        (v, h + pad * 0.8)
+        (v, h + pad * 0.85)
     };
     let (la, ha) = lay(ui, a);
     let (lb, hb) = lay(ui, b);
     let h = ha.max(hb);
     let Some(y) = y else { return h };
     // Two halves that were never one sheet: the torn edges do not meet.
-    for (k, (list, x, turn)) in [(la, x, -0.008), (lb, x + cw + gap, 0.006)].into_iter().enumerate() {
+    for (k, (list, x, turn)) in [(la, x, -0.010f32), (lb, x + cw + gap, 0.008)].into_iter().enumerate() {
+        let down = ((t - 0.45 * k as f32) / 0.14).clamp(0.0, 1.0);
+        if down == 0.0 {
+            continue;
+        }
+        // It lands: quick, and only the last bit of the way.
+        let y = y + (1.0 - down) * (1.0 - down) * 26.0 * u;
         let r = Rect::new(x, y, cw, h);
         let mid = (x + cw * 0.5, y + h * 0.5);
+        let (sin, cos) = turn.sin_cos();
+        let at = |px: f32, py: f32| {
+            let (a, b) = (px - mid.0, py - mid.1);
+            (mid.0 + a * cos - b * sin, mid.1 + a * sin + b * cos)
+        };
         let torn = if k == 0 { (0.0, 13.0 * u) } else { (13.0 * u, 0.0) };
         let seed = 801 + k as u32 * 40;
         ui.c.cut_turned(r.grow(4.0 * u), ink::INK, 1.5 * u, 16.0 * u, seed + 7, turn, torn);
         ui.c.cut_turned(r, ink::PAPER, 1.3 * u, 15.0 * u, seed + 7, turn, torn);
-        let mut yy = y + pad * 0.8;
-        for (n, (l, m, _)) in list.iter().enumerate() {
+        let pencil = ((t - 0.72 - 0.14 * k as f32) / 0.14).clamp(0.0, 1.0);
+        let left = x + pad;
+        let mut yy = y + pad * 0.7;
+        for (n, (how, clock, words)) in list.iter().enumerate() {
             if n > 0 {
-                ui.c.gouge(
-                    (x + pad, yy + 5.0 * u),
-                    (x + cw * 0.5, yy + 5.0 * u),
-                    1.6 * u,
-                    (0.03, 0.3),
-                    ink::FOLD,
-                    seed + 3,
-                );
-                yy += 12.0 * u;
+                let y = yy + 5.0 * u;
+                ui.c.gouge(at(left, y), at(left + inner * 0.4, y), 1.8 * u, (0.03, 0.3), ink::FOLD, seed + 3);
+                yy += 16.0 * u;
             }
-            ui.c.text_turned(l, x + pad, yy, mid, turn);
-            ui.c.text_turned(m, x + pad, yy + l.h + 3.0 * u, mid, turn);
-            yy += l.h + m.h + 3.0 * u;
+            let mut head = how.h;
+            // Everything on the first line stands on one height.
+            let base = clock.as_ref().map_or(how.rows[0].base, |c| c.0.rows[0].base.max(how.rows[0].base));
+            ui.c.text_turned(how, left, yy + base - how.rows[0].base, mid, turn);
+            if let Some((l, taped)) = clock {
+                let cx = left + inner - l.w;
+                ui.c.text_turned(l, cx, yy + base - l.rows[0].base, mid, turn);
+                if *taped {
+                    let d = 11.0 * u;
+                    let c = at(cx - 14.0 * u, yy + base - 6.0 * u);
+                    ui.c.round(Rect::new(c.0 - d * 0.5, c.1 - d * 0.5, d, d), ink::LIGHT, d * 0.5);
+                }
+                head = head.max(l.h);
+            }
+            yy += head + 2.0 * u;
+            ui.c.text_turned(words, left, yy, mid, turn);
+            // A red pencil under every line of it.
+            for (i, r) in words.rows.iter().enumerate().filter(|_| pencil > 0.0) {
+                let y = yy + r.base + 0.235 * r.size;
+                let (a, b) = (left + r.x - 3.0 * u, left + r.x + r.w * pencil + 5.0 * u);
+                let c = seed + 11 + (n * 5 + i) as u32;
+                ui.c.gouge(at(a, y + 1.0 * u), at(b, y - 1.5 * u), 0.085 * large * u, (0.02, 0.12), ink::LIGHT, c);
+            }
+            yy += words.h;
         }
     }
     h

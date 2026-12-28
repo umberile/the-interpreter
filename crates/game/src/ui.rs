@@ -57,6 +57,8 @@ pub mod ink {
     pub const TYPE: Color = Color::hex(0x1b1613);
     pub const SOFT: Color = Color::hex(0x5c5040);
     pub const FOLD: Color = Color::hex(0xb9a785);
+    /// The table, where nothing but papers is on it.
+    pub const DARK_WOOD: Color = Color::hex(0x2a211a);
     pub const HERS: Color = TYPE;
     pub const HIS: Color = Color::hex(0x6b3805);
     pub const WRONG: Color = Color::hex(0xa32014);
@@ -123,7 +125,7 @@ pub struct Ui<'a> {
     pub u: f32,
     /// The same before the player's text size.
     pub fit: f32,
-    /// The player's text size, 1 being the usual.
+    /// How large text is compared with everything else, 1 being the usual.
     pub text: f32,
     pub dt: f32,
     pub warm: &'a mut HashMap<u64, f32>,
@@ -138,6 +140,14 @@ pub struct Ui<'a> {
     menu: Option<(Cursor, usize)>,
 }
 
+/// How large one design unit is in a window: before the player's text size, and with it. In a small
+/// window letters stop shrinking before they become hard to read.
+pub fn units(w: f32, h: f32, text: i32) -> (f32, f32) {
+    let fit = (w / 1600.0).min(h / 900.0);
+    let text = text as f32 / 100.0;
+    (fit, (fit * text).max(0.75 * text.min(1.0)))
+}
+
 impl<'a> Ui<'a> {
     pub fn new(
         w: f32,
@@ -148,14 +158,14 @@ impl<'a> Ui<'a> {
         dt: f32,
         warm: &'a mut HashMap<u64, f32>,
     ) -> Ui<'a> {
-        let fit = (w / 1600.0).min(h / 900.0);
+        let (fit, u) = units(w, h, text);
         Ui {
             c: Canvas::new(w, h),
             fonts,
             input,
-            u: fit * text as f32 / 100.0,
+            u,
             fit,
-            text: text as f32 / 100.0,
+            text: u / fit,
             dt,
             warm,
             moving: false,
