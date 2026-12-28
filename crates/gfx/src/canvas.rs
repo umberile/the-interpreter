@@ -69,7 +69,49 @@ pub enum Shape {
         x: f32,
         y: f32,
         color: Color,
+        /// Leaning, in radians, clockwise.
+        turn: f32,
     },
+    /// A field cut by hand: its edges wander by up to `rough` pixels, the same way every time for
+    /// the same `seed`. `grain` is how many pixels long a wobble is. `torn` makes the left and the
+    /// right edge ragged by that many pixels more.
+    Cut {
+        rect: Rect,
+        color: Color,
+        rough: f32,
+        grain: f32,
+        turn: f32,
+        torn: (f32, f32),
+        seed: u32,
+    },
+    /// One stroke of the gouge. Each end runs out over that share of its length.
+    Gouge {
+        from: (f32, f32),
+        to: (f32, f32),
+        width: f32,
+        ends: (f32, f32),
+        color: Color,
+        seed: u32,
+    },
+}
+
+/// A line of text that was drawn, for tests: is it all there, and is it on top of another?
+#[derive(Clone, Debug)]
+pub struct Written {
+    /// From the top of the tall letters to the bottom of the low ones.
+    pub rect: Rect,
+    pub clip: Rect,
+    pub size: f32,
+    /// How many shapes were drawn before it.
+    pub order: usize,
+    /// Everything drawn in one go shares a number.
+    pub block: usize,
+    /// It is in a part that scrolls, where a line may be half out of sight.
+    pub scrolls: bool,
+    /// A word of this text was too long for its line.
+    pub broken: bool,
+    /// The font has no such letter.
+    pub missing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -83,9 +125,16 @@ pub struct Canvas {
     pub h: f32,
     pub batches: Vec<Batch>,
     clips: Vec<Rect>,
+    /// How many of the clips scroll.
+    scrolling: usize,
     /// Everything drawn is multiplied by this.
     pub alpha: f32,
     pub shift: (f32, f32),
+    pub written: Vec<Written>,
+    /// Solid fields and when they were drawn: they hide what was there before.
+    pub fields: Vec<(usize, Rect)>,
+    count: usize,
+    blocks: usize,
 }
 
 impl Canvas {
@@ -95,8 +144,13 @@ impl Canvas {
             h,
             batches: vec![Batch { clip: None, shapes: vec![] }],
             clips: vec![],
+            scrolling: 0,
             alpha: 1.0,
             shift: (0.0, 0.0),
+            written: vec![],
+            fields: vec![],
+            count: 0,
+            blocks: 0,
         }
     }
 
@@ -109,12 +163,28 @@ impl Canvas {
         self.clips.push(r);
         self.batches.push(Batch { clip: Some(r), shapes: vec![] });
     }
+    /// A clip around something that scrolls.
+    pub fn push_scroll(&mut self, r: Rect) {
+        self.scrolling += 1;
+        self.push_clip(r);
+    }
+    pub fn pop_scroll(&mut self) {
+        self.scrolling -= 1;
+        self.pop_clip();
+    }
     pub fn pop_clip(&mut self) {
         self.clips.pop();
         self.batches.push(Batch { clip: self.clips.last().copied(), shapes: vec![] });
     }
 
     fn add(&mut self, s: Shape) {
+        self.count += 1;
+        if let Shape::Fill { rect, color, soft: 0.0, .. } | Shape::Cut { rect, color, .. } = s {
+            if color.0[3] > 0.95 {
+                let r = self.clips.last().map_or(rect, |c| rect.cut(*c));
+                self.fields.push((self.count, r));
+            }
+        }
         self.batches.last_mut().unwrap().shapes.push(s);
     }
     fn at(&self, r: Rect) -> Rect {
@@ -151,9 +221,82 @@ impl Canvas {
         self.add(s);
     }
 
-    pub fn text(&mut self, l: &Layout, x: f32, y: f32) {
+    pub fn cut(&mut self, rect: Rect, color: Color, rough: f32, grain: f32, seed: u32) {
+        self.cut_turned(rect, color, rough, grain, seed, 0.0, (0.0, 0.0));
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn cut_turned(
+        &mut self,
+        rect: Rect,
+        color: Color,
+        rough: f32,
+        grain: f32,
+        seed: u32,
+        turn: f32,
+        torn: (f32, f32),
+    ) {
+        let (rect, color) = (self.at(rect), color.alpha(self.alpha));
+        self.add(Shape::Cut { rect, color, rough, grain, turn, torn, seed });
+    }
+    pub fn gouge(&mut self, from: (f32, f32), to: (f32, f32), width: f32, ends: (f32, f32), color: Color, seed: u32) {
+        let (dx, dy) = self.shift;
+        let (from, to) = ((from.0 + dx, from.1 + dy), (to.0 + dx, to.1 + dy));
+        self.add(Shape::Gouge { from, to, width, ends, color: color.alpha(self.alpha), seed });
+    }
+
+    fn note(&mut self, l: &Layout, x: f32, y: f32) {
+        let clip = self.clips.last().copied().unwrap_or(Rect::new(0.0, 0.0, self.w, self.h));
+        self.blocks += 1;
+        for r in l.rows.iter().filter(|r| r.w > 0.0) {
+            let rect = self.at(Rect::new(x + r.x, y + r.base - 0.68 * r.size, r.w, 0.88 * r.size));
+            self.written.push(Written {
+                rect,
+                clip,
+                size: r.size,
+                order: self.count,
+                block: self.blocks,
+                scrolls: self.scrolling > 0,
+                broken: l.broken > 0,
+                missing: l.glyphs.iter().any(|g| g.glyph == 0),
+            });
+        }
+    }
+
+    /// Text on something that does not lie straight: turned about `pivot`.
+    pub fn text_turned(&mut self, l: &Layout, x: f32, y: f32, pivot: (f32, f32), turn: f32) {
+        self.note(l, x, y);
+        let (sin, cos) = turn.sin_cos();
+        let (px, py) = (pivot.0 + self.shift.0, pivot.1 + self.shift.1);
+        let (x, y) = (x + self.shift.0 - px, y + self.shift.1 - py);
+        let at = |gx: f32, gy: f32| {
+            let (a, b) = (x + gx, y + gy);
+            (px + a * cos - b * sin, py + a * sin + b * cos)
+        };
         for m in &l.marks {
             if let Some(c) = m.under {
+                let k = m.base + m.h * 0.09;
+                let color = c.alpha(0.8 * self.alpha);
+                let width = (m.h * 0.035).max(1.0);
+                self.add(Shape::Stroke { from: at(m.x, k), to: at(m.x + m.w, k), width, color });
+            }
+        }
+        for g in &l.glyphs {
+            let (x, y) = at(g.x, g.y);
+            let color = g.color.alpha(self.alpha);
+            self.add(Shape::Glyph { font: g.font, glyph: g.glyph, size: g.size, x, y, color, turn });
+        }
+    }
+
+    pub fn text(&mut self, l: &Layout, x: f32, y: f32) {
+        self.text_as(l, x, y, |g| g.color);
+    }
+
+    /// The same words in other colours: how letters appear one after another.
+    pub fn text_as(&mut self, l: &Layout, x: f32, y: f32, color: impl Fn(&Placed) -> Color) {
+        self.note(l, x, y);
+        for m in &l.marks {
+            let first = l.glyphs.iter().find(|g| g.y == m.base && g.x >= m.x - 0.5).map(&color);
+            if let (Some(_), Some(c)) = (m.under, first) {
                 let y = (y + m.base + m.h * 0.09).round() + 0.5;
                 self.stroke((x + m.x, y), (x + m.x + m.w, y), (m.h * 0.035).max(1.0), c.alpha(0.8));
             }
@@ -166,7 +309,8 @@ impl Canvas {
                 size: g.size,
                 x: x + g.x + dx,
                 y: y + g.y + dy,
-                color: g.color.alpha(self.alpha),
+                color: color(g).alpha(self.alpha),
+                turn: 0.0,
             };
             self.add(s);
         }

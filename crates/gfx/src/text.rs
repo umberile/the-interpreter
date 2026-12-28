@@ -71,6 +71,8 @@ pub struct Placed {
     pub x: f32,
     /// Baseline.
     pub y: f32,
+    /// Which word of the text it belongs to, counting everything between spaces.
+    pub word: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -84,13 +86,57 @@ pub struct Mark {
     pub base: f32,
 }
 
+/// One line of a laid out text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub base: f32,
+    pub size: f32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Layout {
     pub glyphs: Vec<Placed>,
     pub marks: Vec<Mark>,
+    pub rows: Vec<Row>,
     pub w: f32,
     pub h: f32,
     pub lines: usize,
+    /// How many times a word had to be cut because it was wider than the column.
+    pub broken: usize,
+}
+
+impl Layout {
+    /// Lines `a` to `b` by themselves, starting at the top.
+    pub fn slice(&self, a: usize, b: usize) -> Layout {
+        let b = b.min(self.rows.len());
+        if a >= b {
+            return Layout::default();
+        }
+        let (top, end) = (self.rows[a].y, self.rows[b - 1].y + self.rows[b - 1].h);
+        let within = |y: f32| y > top && y < end;
+        Layout {
+            glyphs: self.glyphs.iter().filter(|g| within(g.y)).map(|g| Placed { y: g.y - top, ..*g }).collect(),
+            marks: self
+                .marks
+                .iter()
+                .filter(|m| within(m.base))
+                .map(|m| Mark { y: m.y - top, base: m.base - top, ..*m })
+                .collect(),
+            rows: self.rows[a..b].iter().map(|r| Row { y: r.y - top, base: r.base - top, ..*r }).collect(),
+            w: self.rows[a..b].iter().map(|r| r.x + r.w).fold(0.0, f32::max),
+            h: end - top,
+            lines: b - a,
+            broken: 0,
+        }
+    }
+    /// Where the words with this tag are, one box for each line they are on.
+    pub fn boxes(&self, tag: u32) -> impl Iterator<Item = &Mark> {
+        self.marks.iter().filter(move |m| m.tag == tag)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -105,12 +151,27 @@ struct Item {
     breaks: bool,
     hard: bool,
     span: usize,
+    word: u32,
 }
 
 /// Lay out spans one after another in a column `width` wide.
 /// `leading` is the line height as a multiple of the text size.
 pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: Align) -> Layout {
+    layout_beside(fonts, spans, width, leading, align, (0, 0.0))
+}
+
+/// The same, with the first lines moved aside to leave room for something: how many, and how far.
+pub fn layout_beside(
+    fonts: &[Font],
+    spans: &[Span],
+    width: f32,
+    leading: f32,
+    align: Align,
+    beside: (usize, f32),
+) -> Layout {
+    let aside = |line: usize| if line < beside.0 { beside.1 } else { 0.0 };
     let mut items: Vec<Item> = Vec::new();
+    let (mut word, mut in_word) = (0, false);
     let mut x = 0.0;
     let mut last: Option<(FontId, u16, f32)> = None;
     for (si, s) in spans.iter().enumerate() {
@@ -123,6 +184,9 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
                 }
             }
             let w = if c == '\n' { 0.0 } else { f.advance(g) * s.style.size };
+            let space = c == ' ' || c == '\n';
+            word += (space && in_word) as u32;
+            in_word = !space;
             items.push(Item {
                 font: s.style.font,
                 glyph: g,
@@ -130,10 +194,11 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
                 color: s.style.color,
                 x,
                 w,
-                space: c == ' ' || c == '\n',
+                space,
                 breaks: c == ' ' || c == '-',
                 hard: c == '\n',
                 span: si,
+                word,
             });
             x += w;
             last = Some((s.style.font, g, s.style.size));
@@ -144,6 +209,7 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
     let mut good: Option<usize> = None;
+    let mut broken = 0;
     let mut i = 0;
     while i < items.len() {
         let it = items[i];
@@ -154,7 +220,8 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
             i += 1;
             continue;
         }
-        if !it.space && it.x + it.w - items[start].x > width && i > start {
+        if !it.space && it.x + it.w - items[start].x > width - aside(lines.len()) && i > start {
+            broken += good.is_none() as usize;
             let end = good.unwrap_or(i);
             lines.push((start, end));
             start = end;
@@ -174,10 +241,10 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
         lines.push((start, items.len()));
     }
 
-    let mut out = Layout { lines: lines.len(), ..Default::default() };
+    let mut out = Layout { lines: lines.len(), broken, ..Default::default() };
     let mut y = 0.0;
     let fallback = spans.first().map(|s| (s.style.font, s.style.size)).unwrap_or((FontId(0), 16.0));
-    for (a, mut b) in lines {
+    for (line, (a, mut b)) in lines.into_iter().enumerate() {
         while b > a && items[b - 1].space {
             b -= 1;
         }
@@ -194,7 +261,7 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
         let x0 = row.first().map(|i| i.x).unwrap_or(0.0);
         let w = row.last().map(|i| i.x + i.w - x0).unwrap_or(0.0);
         let shift = match align {
-            Align::Left => 0.0,
+            Align::Left => aside(line),
             Align::Center => (width - w) * 0.5,
             Align::Right => width - w,
         };
@@ -229,11 +296,13 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
                     color: it.color,
                     x: gx,
                     y: base,
+                    word: it.word,
                 });
             }
         }
         close(&mut open, w + shift);
         out.w = out.w.max(w);
+        out.rows.push(Row { x: shift, y, w, h: height, base, size });
         y += height;
     }
     out.h = y;
@@ -269,6 +338,7 @@ mod tests {
         let l = layout(&f, &[Span::new("Unverzagtheitlichkeit", style())], 40.0, 1.0, Align::Left);
         assert_eq!(l.glyphs.len(), 21);
         assert!(l.lines > 1);
+        assert_eq!(l.broken, l.lines - 1);
     }
 
     #[test]
@@ -280,6 +350,26 @@ mod tests {
         let marks: Vec<_> = l.marks.iter().filter(|m| m.tag == 7).collect();
         assert_eq!(marks.len(), 2, "one box on each line");
         assert!(marks[0].y < marks[1].y);
+    }
+
+    #[test]
+    fn room_can_be_left_beside_the_first_lines() {
+        let f = fonts();
+        let text = "The boat was tied when I left it, and it was tied when the bell went, and not before that.";
+        let l = layout_beside(&f, &[Span::new(text, style())], 260.0, 1.4, Align::Left, (2, 90.0));
+        assert!(l.rows[0].x == 90.0 && l.rows[1].x == 90.0 && l.rows[2].x == 0.0);
+        assert!(l.rows.iter().all(|r| r.x + r.w <= 260.5));
+        assert_eq!(l.glyphs.last().unwrap().word as usize, text.split(' ').count() - 1);
+    }
+
+    #[test]
+    fn a_text_can_be_carried_over_to_the_next_page() {
+        let f = fonts();
+        let text = "The boat was tied when I left it, and it was tied when the bell went, and not before that.";
+        let l = layout(&f, &[Span::new(text, style())], 200.0, 1.4, Align::Left);
+        let (a, b) = (l.slice(0, 2), l.slice(2, 99));
+        assert_eq!(a.glyphs.len() + b.glyphs.len(), l.glyphs.len());
+        assert!((a.h + b.h - l.h).abs() < 0.01 && b.rows[0].y == 0.0);
     }
 
     #[test]

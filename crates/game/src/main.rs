@@ -1,11 +1,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod backdrop;
+mod book;
 mod content;
 mod ears;
 mod icon;
 mod play;
+mod print;
+mod room;
 mod save;
+mod sheets;
+mod text;
+mod trial;
 mod ui;
 mod voices;
 

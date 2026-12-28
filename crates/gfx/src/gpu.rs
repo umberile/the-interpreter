@@ -119,6 +119,19 @@ pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io
     Ok(())
 }
 
+/// A picture file as rows of RGBA, and how large it is.
+pub fn read_picture(path: &std::path::Path) -> std::io::Result<(u32, u32, Vec<u8>)> {
+    let bad = |e: png::DecodingError| std::io::Error::other(e);
+    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let r = png::Decoder::new(file).read_info().map_err(bad)?;
+    let (w, h, step) = (r.info().width, r.info().height, r.output_color_type().0.samples());
+    let data = read_png(path)?;
+    if step < 3 {
+        return Err(std::io::Error::other("a picture without colours"));
+    }
+    Ok((w, h, data.chunks(step).flat_map(|c| [c[0], c[1], c[2], 255]).collect()))
+}
+
 pub fn read_png(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     let bad = |e: png::DecodingError| std::io::Error::other(e);
     let file = std::io::BufReader::new(std::fs::File::open(path)?);
@@ -155,8 +168,13 @@ pub struct Painter {
     layout: BindGroupLayout,
     screen: Buffer,
     ink: Texture,
-    spots: HashMap<(FontId, u16, u32, u8), Option<Spot>>,
+    /// Where each glyph is in the ink: by font, glyph, size, part of a pixel, and lean.
+    spots: HashMap<(FontId, u16, u32, u8, i32), Option<Spot>>,
     shelf: (u32, u32, u32),
+    /// The ink ran out while drawing.
+    dry: bool,
+    /// The ink holds nothing but what this picture needs.
+    fresh: bool,
     buffer: Buffer,
     room: u64,
 }
@@ -240,9 +258,27 @@ impl Painter {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let ink = d.create_texture(&TextureDescriptor {
+        let ink = Self::make_ink(d, INK);
+        let room = 4096 * std::mem::size_of::<Instance2>() as u64;
+        let buffer = Self::make_buffer(d, room);
+        Painter {
+            pipeline,
+            layout,
+            screen,
+            ink,
+            spots: HashMap::new(),
+            shelf: (0, 0, 0),
+            dry: false,
+            fresh: false,
+            buffer,
+            room,
+        }
+    }
+
+    fn make_ink(d: &Device, side: u32) -> Texture {
+        d.create_texture(&TextureDescriptor {
             label: Some("ink"),
-            size: Extent3d { width: INK, height: INK, depth_or_array_layers: 1 },
+            size: Extent3d { width: side, height: side, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: TextureDimension::D2,
@@ -250,10 +286,7 @@ impl Painter {
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
-        });
-        let room = 4096 * std::mem::size_of::<Instance2>() as u64;
-        let buffer = Self::make_buffer(d, room);
-        Painter { pipeline, layout, screen, ink, spots: HashMap::new(), shelf: (0, 0, 0), buffer, room }
+        })
     }
 
     fn make_buffer(d: &Device, size: u64) -> Buffer {
@@ -265,20 +298,33 @@ impl Painter {
         })
     }
 
-    fn spot(&mut self, gpu: &Gpu, fonts: &[Font], font: FontId, glyph: u16, size: f32, part: u8) -> Option<Spot> {
-        let key = (font, glyph, (size * 8.0) as u32, part);
+    #[allow(clippy::too_many_arguments)]
+    fn spot(
+        &mut self,
+        gpu: &Gpu,
+        fonts: &[Font],
+        font: FontId,
+        glyph: u16,
+        size: f32,
+        part: (u8, u8),
+        turn: f32,
+    ) -> Option<Spot> {
+        let key = (font, glyph, (size * 8.0) as u32, part.0 * 4 + part.1, (turn * 8192.0).round() as i32);
         if let Some(s) = self.spots.get(&key) {
             return *s;
         }
-        let made = fonts[font.0 as usize].raster(glyph, size, part as f32 / 4.0).and_then(|b| {
+        let shift = (part.0 as f32 / 4.0, part.1 as f32 / 4.0);
+        let side = self.ink.width();
+        let made = fonts[font.0 as usize].raster(glyph, size, shift, turn).and_then(|b| {
             let (w, h) = (b.w as u32, b.h as u32);
             let (mut x, mut y, mut row) = self.shelf;
-            if x + w + 1 > INK {
+            if x + w + 1 > side {
                 x = 0;
                 y += row + 1;
                 row = 0;
             }
-            if y + h > INK {
+            if y + h > side {
+                self.dry = true;
                 return None;
             }
             gpu.queue.write_texture(
@@ -299,13 +345,9 @@ impl Painter {
         made
     }
 
-    /// Draw a canvas on top of what is there, or on a clean colour.
-    pub fn paint(&mut self, gpu: &Gpu, fonts: &[Font], c: &Canvas, view: &TextureView, clear: Option<Tint>) {
-        // Start the ink over when it is nearly full: only what is on screen comes back.
-        if self.shelf.1 > INK - 160 {
-            self.spots.clear();
-            self.shelf = (0, 0, 0);
-        }
+    /// Everything on the canvas as the graphics card wants it, and which clip belongs to which part.
+    #[allow(clippy::type_complexity)]
+    fn shapes(&mut self, gpu: &Gpu, fonts: &[Font], c: &Canvas) -> (Vec<Instance2>, Vec<(Option<Rect>, u32, u32)>) {
         let mut all: Vec<Instance2> = Vec::new();
         let mut runs: Vec<(Option<Rect>, u32, u32)> = Vec::new();
         for b in &c.batches {
@@ -341,12 +383,32 @@ impl Painter {
                         other: z,
                         kind: 3,
                     }),
-                    Shape::Glyph { font, glyph, size, x, y, color } => {
-                        let whole = x.floor();
-                        let part = (((x - whole) * 4.0) as u8).min(3);
-                        if let Some(s) = self.spot(gpu, fonts, font, glyph, size, part) {
+                    Shape::Cut { rect: r, color, rough, grain, turn, torn, seed } => all.push(Instance2 {
+                        rect: [r.x, r.y, r.w, r.h],
+                        data: [rough, turn, torn.0, torn.1],
+                        color: linear(color),
+                        other: [grain.max(1.0), (seed & 0xffff) as f32, 0.0, 0.0],
+                        kind: 5,
+                    }),
+                    Shape::Gouge { from, to, width, ends, color, seed } => all.push(Instance2 {
+                        rect: [from.0, from.1, to.0, to.1],
+                        data: [width, ends.0, ends.1, (seed & 0xffff) as f32],
+                        color: linear(color),
+                        other: z,
+                        kind: 6,
+                    }),
+                    Shape::Glyph { font, glyph, size, x, y, color, turn } => {
+                        // Where between two pixels it sits only shows in small letters, and between
+                        // two lines only when they are not level.
+                        let split = |v: f32, fine: bool| {
+                            let v = if fine { v } else { v.round() };
+                            (v.floor(), (((v - v.floor()) * 4.0) as u8).min(3))
+                        };
+                        let (whole, px) = split(x, size < 48.0);
+                        let (line, py) = split(y, turn != 0.0 && size < 48.0);
+                        if let Some(s) = self.spot(gpu, fonts, font, glyph, size, (px, py), turn) {
                             all.push(Instance2 {
-                                rect: [whole + s.left as f32, y.round() + s.top as f32, s.w as f32, s.h as f32],
+                                rect: [whole + s.left as f32, line + s.top as f32, s.w as f32, s.h as f32],
                                 data: [s.x as f32, s.y as f32, 0.0, 0.0],
                                 color: linear(color),
                                 other: z,
@@ -358,6 +420,31 @@ impl Painter {
             }
             runs.push((b.clip, start, all.len() as u32));
         }
+        (all, runs)
+    }
+
+    /// Draw a canvas on top of what is there, or on a clean colour.
+    pub fn paint(&mut self, gpu: &Gpu, fonts: &[Font], c: &Canvas, view: &TextureView, clear: Option<Tint>) {
+        let (mut all, mut runs) = self.shapes(gpu, fonts, c);
+        while self.dry {
+            // The ink is full. Start over with only what is on screen, and with more room if
+            // even that is too much.
+            let side = self.ink.width();
+            if self.spots.is_empty() || self.fresh {
+                let more = (side * 2).min(gpu.device.limits().max_texture_dimension_2d);
+                if more == side {
+                    break;
+                }
+                self.ink = Self::make_ink(&gpu.device, more);
+            }
+            self.spots.clear();
+            self.shelf = (0, 0, 0);
+            self.dry = false;
+            self.fresh = true;
+            (all, runs) = self.shapes(gpu, fonts, c);
+        }
+        self.dry = false;
+        self.fresh = false;
         let bytes: &[u8] = bytemuck::cast_slice(&all);
         if bytes.len() as u64 > self.room {
             self.room = (bytes.len() as u64).next_power_of_two();
@@ -409,6 +496,114 @@ impl Painter {
                 p.set_scissor_rect(x, y, right - x, bottom - y);
                 p.draw(0..4, a..b);
             }
+        }
+        gpu.queue.submit([e.finish()]);
+    }
+}
+
+/// Prints a finished picture into a part of the window: what is behind the page while there is
+/// no room, and pictures in tests.
+pub struct Plate {
+    pipeline: RenderPipeline,
+    group: BindGroup,
+    place: Buffer,
+    pub size: (u32, u32),
+}
+
+impl Plate {
+    /// `rgba` holds rows of pixels as they are in a picture file.
+    pub fn new(gpu: &Gpu, format: TextureFormat, w: u32, h: u32, rgba: &[u8]) -> Plate {
+        let d = &gpu.device;
+        let module = d.create_shader_module(ShaderModuleDescriptor {
+            label: Some("plate"),
+            source: ShaderSource::Wgsl(include_str!("plate.wgsl").into()),
+        });
+        let pipeline = d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("plate"),
+            layout: None,
+            vertex: VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: PrimitiveState { topology: PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let texture = d.create_texture(&TextureDescriptor {
+            label: Some("plate"),
+            size: Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: FORMAT,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            rgba,
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            texture.size(),
+        );
+        let place = d.create_buffer(&BufferDescriptor {
+            label: None,
+            size: 32,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = d.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let group = d.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                BindGroupEntry { binding: 0, resource: place.as_entire_binding() },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&texture.create_view(&Default::default())),
+                },
+                BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&sampler) },
+            ],
+        });
+        Plate { pipeline, group, place, size: (w, h) }
+    }
+
+    /// Clear the window and print the picture so that it fills `to`, which may reach past the edges.
+    pub fn print(&self, gpu: &Gpu, view: &TextureView, window: (f32, f32), to: Rect, clear: Tint) {
+        let place = [to.x, to.y, to.w, to.h, window.0, window.1, 0.0, 0.0];
+        gpu.queue.write_buffer(&self.place, 0, bytemuck::cast_slice(&place));
+        let l = linear(clear);
+        let mut e = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(wgpu::Color { r: l[0] as f64, g: l[1] as f64, b: l[2] as f64, a: 1.0 }),
+                        store: StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            p.set_pipeline(&self.pipeline);
+            p.set_bind_group(0, &self.group, &[]);
+            p.draw(0..4, 0..1);
         }
         gpu.queue.submit([e.finish()]);
     }
