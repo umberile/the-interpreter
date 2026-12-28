@@ -782,7 +782,8 @@ impl Press {
         let Some(p) = &self.plates else { return };
         let linear = format.remove_srgb_suffix() != format
             || matches!(format, TextureFormat::Rgba16Float | TextureFormat::Rgba32Float);
-        let w = [at[0], at[1], scale, scale, veil, linear as u32 as f32, 0.0, 0.0];
+        let exact = scale == 1.0 && at.iter().all(|a| a.fract() == 0.0);
+        let w = [at[0], at[1], scale, scale, veil, linear as u32 as f32, exact as u32 as f32, 0.0];
         gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&w));
         let mut e = gpu.device.create_command_encoder(&Default::default());
         {

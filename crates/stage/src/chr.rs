@@ -180,7 +180,7 @@ impl Asset {
     pub fn build_telling(spec: Spec, meter: &Meter) -> Asset {
         let sc = spec.sculpt;
         let f = spec.face;
-        let q = quality("LINO_MESH", 1.0);
+        let q = quality("LINO_MESH", 1.3);
 
         let skin = |g: fn(Vec3) -> f32,
                     lo: Vec3,

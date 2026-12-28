@@ -356,13 +356,14 @@ fn walls(g: &mut Geo, lamp: Vec3) {
     );
     g.boxm(&id, v(0., -1.6, -34.2), v(160., 1.5, 0.3), DARK, TABLE_ID + 1);
     let mut bar = |c: Vec3, h: Vec3| g.boxm(&id, c + v(0., 0., WZ + 1.0), h, LINE, WALLS);
+    // everything upright ends behind the table: a tall window sees under it
     // the door behind the prisoner: only its near post, its edge and its handle are cut out of the black
-    bar(v(-105.0, 0., 0.), v(0.65, 126., 0.3));
-    bar(v(-101.0, 0., 0.), v(0.32, 123., 0.3));
+    bar(v(-105.0, 42.0, 0.), v(0.65, 84.0, 0.3));
+    bar(v(-101.0, 40.5, 0.), v(0.32, 82.5, 0.3));
     bar(v(-108.5, 6.5, 0.), v(0.5, 1.5, 0.3));
     // the water pipe
-    bar(v(-23.0, 0., 0.), v(0.32, 123., 0.3));
-    bar(v(-19.0, 0., 0.), v(0.65, 126., 0.3));
+    bar(v(-23.0, 40.5, 0.), v(0.32, 82.5, 0.3));
+    bar(v(-19.0, 42.0, 0.), v(0.65, 84.0, 0.3));
     let kn = at(-109.5, 12.5, WZ + 3.0) * Mat4::from_rotation_x(PI / 2.0);
     g.lathe(&kn, &[(0.9, 2.4), (2.0, 2.0), (2.2, 1.0)], 20, LINE, WALLS + 4);
     window(g);

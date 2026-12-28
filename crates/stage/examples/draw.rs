@@ -154,10 +154,165 @@ fn main() {
             let c = [if side == 0 { 0 } else { wu - 960 }, 60, 960, 840];
             sheet(&mut st, &gpu, &views, 3, c, wu)
         }
+        "turn" | "nod" | "lean" | "speech" => {
+            // twelve prints that follow each other, and under them what changed from one to the next
+            let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+            let who = arg(3, "0").parse::<usize>().unwrap();
+            let views: Vec<View> = (0..12)
+                .map(|k| {
+                    let t = ease(k as f32 / 11.0);
+                    let mut v = hero.clone();
+                    let p = &mut v.people[who];
+                    match what.as_str() {
+                        "turn" => p.yaw += if who == 0 { -24.0 } else { 24.0 } * t,
+                        "nod" => p.pitch += 14.0 * (t * std::f32::consts::PI).sin(),
+                        "lean" => p.lean[0] -= 9.0 * t,
+                        _ => {
+                            let a = [0.0, 0.35, 0.7, 0.4, 0.1, 0.5, 0.9, 0.6, 0.2, 0.0, 0.3, 0.1][k];
+                            p.jaw = a;
+                            p.wide = 0.3 - a * 0.4;
+                            p.pitch += a * 1.5;
+                            p.brow_out = [0.2 * a; 2];
+                        }
+                    }
+                    v
+                })
+                .collect();
+            let c = if what == "lean" { [who * 900, 100, 1000, 800] } else { head(&st, who, 160) };
+            let s = sheet(&mut st, &gpu, &views, 6, c, wu);
+            let mut o = Sheet::new(s.w, s.h * 2 + 6);
+            o.lay(&s.px, s.w, [0, 0, s.w, s.h], [0, 0]);
+            let (cw, ch) = (c[2] + 6, c[3] + 6);
+            for k in 1..12 {
+                let at = |k: usize, x: usize, y: usize| (((k / 6) * ch + y) * s.w + (k % 6) * cw + x) * 4;
+                for y in 0..c[3] {
+                    for x in 0..c[2] {
+                        let (a, b) = (at(k, x, y), at(k - 1, x, y));
+                        let d = (0..3).map(|i| s.px[a + i].abs_diff(s.px[b + i])).max().unwrap();
+                        let q = a + (s.h + 6) * s.w * 4;
+                        o.px[q..q + 3].copy_from_slice(&[d; 3]);
+                    }
+                }
+            }
+            o
+        }
+        "sizes" => {
+            // every shape of window, each made small enough to lie next to the others
+            let all: [(u32, u32); 8] = [
+                (960, 600),
+                (1280, 720),
+                (1366, 768),
+                (1024, 768),
+                (1920, 1200),
+                (2560, 1080),
+                (3440, 1440),
+                (3840, 2160),
+            ];
+            let high = 420;
+            let wide = |(w, h): (u32, u32)| (w * high / h) as usize;
+            let row = |r: usize| all.iter().skip(r * 3).take(3).map(|s| wide(*s) + 6).sum::<usize>();
+            let mut o = Sheet::new((0..3).map(row).max().unwrap(), 3 * (high as usize + 6));
+            let mut x = 0;
+            for (k, (w, h)) in all.into_iter().enumerate() {
+                if k % 3 == 0 {
+                    x = 0;
+                }
+                let t = Instant::now();
+                st.resize(&gpu, w, h);
+                st.print(&gpu, &hero);
+                let px = st.picture(&gpu);
+                println!("{w}x{h}: {:?}, {:.1} M samples", t.elapsed(), st.account().samples as f32 / 1e6);
+                if let Ok(d) = std::env::var("STAGE_KEEP") {
+                    interp_gfx::write_png(std::path::Path::new(&format!("{d}/{w}x{h}.png")), w, h, &px).unwrap();
+                }
+                let (nw, nh) = (wide((w, h)), high as usize);
+                let mut small = vec![255u8; nw * nh * 4];
+                for y in 0..nh {
+                    for i in 0..nw {
+                        // the mean of the pixels that fall on this one
+                        let (y0, y1) = (y * h as usize / nh, ((y + 1) * h as usize).div_ceil(nh));
+                        let (x0, x1) = (i * w as usize / nw, ((i + 1) * w as usize).div_ceil(nw).min(w as usize));
+                        let mut sum = [0u32; 3];
+                        for a in y0..y1 {
+                            for b in x0..x1 {
+                                (0..3).for_each(|c| sum[c] += px[(a * w as usize + b) * 4 + c] as u32);
+                            }
+                        }
+                        let n = ((y1 - y0) * (x1 - x0)) as u32;
+                        (0..3).for_each(|c| small[(y * nw + i) * 4 + c] = (sum[c] / n) as u8);
+                    }
+                }
+                o.lay(&small, nw, [0, 0, nw, nh], [x, k / 3 * (nh + 6)]);
+                x += nw + 6;
+            }
+            o
+        }
+        "bench" => {
+            bench(&mut st, &gpu, &hero);
+            return;
+        }
         _ => {
             println!("I do not know how to draw {what}");
             return;
         }
     };
     sheet.save(&out);
+}
+
+/// What a print costs here, and in numbers that hold for any machine.
+fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
+    let mut poser = work::Poser::default();
+    let m = st.model().clone();
+    let mut old = poser.make(&m, Box::new(hero.clone()), Default::default());
+    let mut bend = |what: &str, f: &dyn Fn(&mut View, f32)| {
+        let mut ms = vec![];
+        let mut sent = 0;
+        for k in 0..12 {
+            let mut v = hero.clone();
+            f(&mut v, k as f32 + 1.0);
+            let o = std::mem::take(&mut old);
+            old = poser.make(&m, Box::new(v), o);
+            ms.push(old.ms);
+            sent = old.bent.iter().map(|b| b.2.len() * 20).sum();
+        }
+        ms.sort_by(f32::total_cmp);
+        println!("bending, {what:<22} best {:5.1} ms, usual {:5.1} ms, {:4} kB of points", ms[0], ms[6], sent / 1024);
+    };
+    bend("nothing moves", &|_, _| {});
+    bend("only the reels", &|v, k| v.room.reels += k * 0.1);
+    bend("one face speaks", &|v, k| v.people[1].jaw = k * 0.07);
+    bend("one head turns", &|v, k| v.people[0].yaw -= k);
+    bend("one hand writes", &|v, k| v.people[1].arm[1].wrist.x += k * 0.1);
+    bend("one person leans", &|v, k| v.people[0].lean[0] += k * 0.3);
+    bend("everything moves", &|v, k| v.people.iter_mut().for_each(|p| p.breath += k * 0.05));
+    let size = st.size();
+    for (q, name) in Quality::ALL.into_iter().zip(["low", "medium", "high"]) {
+        st.quality(gpu, Choice::Fixed(q));
+        st.print(gpu, hero);
+        let t = st.time(gpu, 4);
+        let a = st.account();
+        println!(
+            "{name:<6} {}x{}: shadows {:.0}, carving {:.0}, contours and paper {:.0} ms; {:.2} M samples, {} + {} thousand triangles, {:.0} MB of textures, {:.0} MB of triangles",
+            size.0,
+            size.1,
+            t[0],
+            t[1],
+            t[2],
+            a.samples as f32 / 1e6,
+            a.drawn.triangles / 1000,
+            a.drawn.shadow_triangles / 1000,
+            a.textures as f32 / 1048576.0,
+            a.triangles as f32 / 1048576.0
+        );
+    }
+    let target = gpu.target(size.0, size.1);
+    let view = target.create_view(&Default::default());
+    let mut best = f32::MAX;
+    for k in 0..8 {
+        let t = Instant::now();
+        st.show(gpu, &view, target.format(), [k as f32 * 0.1, 0.3], 0.0);
+        gpu.device.poll(interp_gfx::wgpu::PollType::wait_indefinitely()).ok();
+        best = best.min(t.elapsed().as_secs_f32() * 1000.0);
+    }
+    println!("laying the print under the window: {best:.1} ms");
 }

@@ -171,6 +171,14 @@ impl Stage {
         }
     }
 
+    pub fn model(&self) -> &Arc<Model> {
+        &self.model
+    }
+    /// The window's size in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
     // ------------------------------------------------------------ size and quality
     /// The window has this many pixels now. Prints again if its size is new.
     pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) {

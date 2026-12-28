@@ -208,7 +208,7 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
     let ln = aast(v.a.w * (.35 + 1.1 * vn(v.rest.xy * 1.7 + v.rest.z)) - abs(v.a.z));
     if (kind != 13) { cut = min(cut, 1. - ln); } else { cut = max(cut, ln * f32(cut < .5)); }
   }
-  if (kind == 8) { let k = fract(v.st.x / 1.25); let e = min(k, 1. - k) * 1.25; cut = min(cut, 1. - aast(.045 - e) * f32(abs(v.st.y) > 1.2)); }
+  if (kind == 8) { let k = fract(v.st.x / 1.25); let e = min(k, 1. - k) * 1.25; cut = min(cut, 1. - aast(.045 - e) * f32(abs(v.st.y) > 1.2 && tone > M.key.y)); } // ruled, where the page is light enough to show it
   if (kind == 9) { // reel flange: three windows show the tape wound inside
     let q = v.rest.xz; let r = length(q); let a3 = abs(fract(atan2(q.x, q.y) / 6.28318 * 3.) - .5) * 2.;
     let win = min(min(r - 1.75, 4.15 - r), (a3 - .30) * r * .9);
