@@ -5,6 +5,9 @@
 //!   lab stats  <files or folder> [nights]
 //!   lab play   <files or folder>
 //!   lab show   <files or folder> <player> <seed>    a whole night as a transcript
+//!   lab step   <files or folder> <record> [choice]  play one line at a time: the
+//!              choice is `say as soft 0 out`, `say as quiet 0`, `answer 1` or `undo`,
+//!              and the night so far is kept in the record
 
 use interp_sim::players::*;
 use interp_sim::trace::clock_text;
@@ -75,6 +78,7 @@ fn main() {
     match cmd {
         "stats" => stats(&script, args.get(2).and_then(|n| n.parse().ok()).unwrap_or(2000)),
         "play" => play_here(&script),
+        "step" => step(&script, args.get(2).expect("a file to keep the night in"), &args[3..]),
         "show" => {
             let who = args.get(2).map(String::as_str).unwrap_or("honest");
             let p = PLAYERS.into_iter().find(|p| format!("{p:?}").to_lowercase() == who).expect("which player?");
@@ -257,4 +261,59 @@ fn play_here(script: &Arc<Script>) {
     }
     say(&n, seen);
     finish(&n);
+}
+
+/// Play a night one command at a time, keeping it in a file between commands.
+fn step(script: &Arc<Script>, record: &str, words: &[String]) {
+    let mut choices = match std::fs::read_to_string(record) {
+        Ok(t) => record::decode(&t).expect("that is not a night").1,
+        Err(_) => vec![],
+    };
+    let mut n = Night::replay(script.clone(), &choices).expect("the writing has changed since: start a new record");
+    let mut from = if choices.is_empty() { 0 } else { n.moments.len() - 1 };
+    match words.join(" ").as_str() {
+        "" => {}
+        "undo" => {
+            choices.pop();
+            n = Night::replay(script.clone(), &choices).unwrap();
+            from = n.moments.len() - 1;
+        }
+        w => {
+            let c = record::read(w).expect("say as|soft|sharp|out|0.. for each piece, or answer 0..");
+            from = n.moments.len();
+            if let Err(e) = n.choose(&c) {
+                println!("{e:?}");
+                std::process::exit(1);
+            }
+            choices.push(c);
+        }
+    }
+    std::fs::write(record, record::encode(0, &choices)).expect("could not keep the night");
+    say(&n, from);
+    let Some(c) = &n.current else {
+        finish(&n);
+        return;
+    };
+    println!("\n--- your turn {} ---", n.turn + 1);
+    for (i, p) in c.pieces.iter().enumerate() {
+        if !c.replies.is_empty() {
+            break;
+        }
+        println!(
+            "  piece {}: {}",
+            i + 1,
+            p.text.as_ref().map(|t| t.words.as_str()).unwrap_or("(nothing was said here)")
+        );
+        for k in p.picks() {
+            let t = p.get(k).map(|t| t.words.as_str()).unwrap_or("(leave it out)");
+            let k = record::line(&Choice::Render { picks: vec![k], quiet: None });
+            println!("      {:<6} {t}", &k[4..]);
+        }
+    }
+    for (i, q) in c.quiet.iter().enumerate() {
+        println!("  quiet {i}  {}", q.words);
+    }
+    for (i, r) in c.replies.iter().enumerate() {
+        println!("  answer {i}  {}", r.words);
+    }
 }

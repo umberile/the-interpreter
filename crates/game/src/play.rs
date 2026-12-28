@@ -343,6 +343,21 @@ impl Play {
         let label = 128.0 * u;
         let (tx, tw) = (left + label, column - label);
         let mut y = r.bottom() - 26.0 * u + self.scroll;
+        if self.night.turn == 0 && self.choosing() {
+            // How to play, in the empty space before anything has been said.
+            let tips = [
+                "What they say comes to you in pieces. For each piece, choose what comes out: click, or use the arrow keys.",
+                "The whole sentence is at the bottom, before you say it.",
+                "Underlined names are heard by everyone, whatever you say. So is how long you talk.",
+            ];
+            let mut y = r.y + r.h * 0.5 - 70.0 * u;
+            for t in tips {
+                let s = ui.style(SERIF, 19.0, ink::DIM);
+                let l = layout(ui.fonts, &[Span::new(t, s)], column, 1.4, Align::Center);
+                ui.c.text(&l, left, y);
+                y += l.h + 12.0 * u;
+            }
+        }
         // The line on the table is drawn below, not here.
         let end = if self.choosing() { self.seen - 1 } else { (self.seen + 1).min(self.night.moments.len()) };
         let mut reached_top = true;

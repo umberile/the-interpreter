@@ -6,6 +6,7 @@ pub mod mind;
 pub mod night;
 pub mod parse;
 pub mod players;
+pub mod record;
 pub mod script;
 pub mod trace;
 pub mod world;

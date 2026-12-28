@@ -1,6 +1,7 @@
 //! Settings and saved nights: small text files in the usual place for them.
 
-use interp_sim::*;
+use interp_sim::Choice;
+use interp_sim::record::{decode, encode};
 use std::path::PathBuf;
 
 pub fn folder() -> PathBuf {
@@ -24,63 +25,6 @@ fn write(name: &str, text: &str) -> std::io::Result<()> {
     let temp = dir.join(format!("{name}.new"));
     std::fs::write(&temp, text)?;
     std::fs::rename(&temp, dir.join(name))
-}
-
-pub fn encode(content: u64, choices: &[Choice]) -> String {
-    let mut out = format!("interpreter 1\ncontent {content:016x}\n");
-    for c in choices {
-        match c {
-            Choice::Answer(i) => out += &format!("answer {i}\n"),
-            Choice::Render { picks, quiet } => {
-                out += "say";
-                for p in picks {
-                    out += &match p {
-                        Pick::AsIs => " as".to_string(),
-                        Pick::Soft => " soft".to_string(),
-                        Pick::Sharp => " sharp".to_string(),
-                        Pick::Omit => " out".to_string(),
-                        Pick::Alt(i) => format!(" {i}"),
-                    };
-                }
-                if let Some(q) = quiet {
-                    out += &format!(" quiet {q}");
-                }
-                out += "\n";
-            }
-        }
-    }
-    out
-}
-
-pub fn decode(text: &str) -> Option<(u64, Vec<Choice>)> {
-    let mut lines = text.lines();
-    if lines.next()? != "interpreter 1" {
-        return None;
-    }
-    let content = u64::from_str_radix(lines.next()?.strip_prefix("content ")?, 16).ok()?;
-    let mut out = Vec::new();
-    for l in lines {
-        let mut w = l.split(' ');
-        match w.next()? {
-            "answer" => out.push(Choice::Answer(w.next()?.parse().ok()?)),
-            "say" => {
-                let (mut picks, mut quiet) = (vec![], None);
-                while let Some(x) = w.next() {
-                    match x {
-                        "as" => picks.push(Pick::AsIs),
-                        "soft" => picks.push(Pick::Soft),
-                        "sharp" => picks.push(Pick::Sharp),
-                        "out" => picks.push(Pick::Omit),
-                        "quiet" => quiet = Some(w.next()?.parse().ok()?),
-                        n => picks.push(Pick::Alt(n.parse().ok()?)),
-                    }
-                }
-                out.push(Choice::Render { picks, quiet });
-            }
-            _ => return None,
-        }
-    }
-    Some((content, out))
 }
 
 pub fn store_night(content: u64, choices: &[Choice]) {
@@ -127,23 +71,5 @@ impl Settings {
     }
     pub fn store(&self) {
         let _ = write("settings.txt", &format!("text {}\nfull {}\n", self.text, if self.full { "yes" } else { "no" }));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_night_comes_back_the_same() {
-        let c = vec![
-            Choice::Render { picks: vec![Pick::AsIs, Pick::Soft, Pick::Sharp, Pick::Omit, Pick::Alt(2)], quiet: None },
-            Choice::Answer(3),
-            Choice::Render { picks: vec![Pick::Omit], quiet: Some(1) },
-        ];
-        assert_eq!(decode(&encode(77, &c)), Some((77, c)));
-        assert_eq!(decode("something else"), None);
-        assert_eq!(decode("interpreter 1\ncontent zz"), None);
-        assert_eq!(decode("interpreter 1\ncontent 00\nsay 1 2 quiet"), None);
     }
 }
