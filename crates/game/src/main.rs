@@ -2,6 +2,7 @@
 
 mod app;
 mod content;
+mod icon;
 mod play;
 mod save;
 mod ui;

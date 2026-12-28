@@ -1577,6 +1577,7 @@ version = "0.1.0"
 dependencies = [
  "interp_gfx",
  "interp_sim",
+ "png",
  "pollster",
  "winit",
 ]

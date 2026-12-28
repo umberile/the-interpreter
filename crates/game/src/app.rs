@@ -422,6 +422,7 @@ impl ApplicationHandler for App {
             .unwrap_or((1440, 810));
         let attrs = Window::default_attributes()
             .with_title("The Interpreter")
+            .with_window_icon(winit::window::Icon::from_rgba(crate::icon::draw(64), 64, 64).ok())
             .with_inner_size(winit::dpi::PhysicalSize::new(size.0, size.1))
             .with_min_inner_size(winit::dpi::PhysicalSize::new(960, 600));
         let window = Arc::new(el.create_window(attrs).expect("could not open a window"));
@@ -550,6 +551,7 @@ pub fn pictures(dir: &str) {
         write_png(&path, w, h, &gpu.read(&t)).expect("could not write a picture");
         println!("{}", path.display());
     };
+    write_png(&dir.join("icon.png"), 256, 256, &crate::icon::draw(256)).expect("could not write a picture");
     let mut game = Game::new(Settings::default());
     shoot("title", &mut game, 1600, 900);
     game.options = true;
