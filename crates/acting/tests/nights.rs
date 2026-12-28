@@ -36,7 +36,8 @@ fn film(text: &str, seed: u64, hurry: f32) -> Vec<(i64, [Pose; 2])> {
 fn everybody_knows_every_word() {
     for who in [Who::Prisoner, Who::Inspector] {
         for pencil in [false, true] {
-            let s = Scene { who, pencil: pencil && who == Who::Inspector, lines: 2.4, papers: 1, take: 5 };
+            let s =
+                Scene { who, pencil: pencil && who == Who::Inspector, lines: 2.4, papers: 1, stays: pencil, take: 5 };
             for w in GESTURES {
                 let g = gesture(w, &s).unwrap_or_else(|| panic!("{w}"));
                 assert!(g.len > 0.4 && g.len < 9.0, "{w} takes {}", g.len);
@@ -254,4 +255,41 @@ fn feelings_change_the_body() {
     n.inspector.feel(Feel::Tired, 7, 1);
     let tired: Look = heart(&n.inspector, Who::Inspector, 9).look(Who::Inspector);
     assert!(tired.lean[0] > calm.lean[0] + 4.0);
+}
+
+/// A paper that is pushed across is in a hand until it lies where the room keeps it, and there is only one of it.
+#[test]
+fn a_paper_lands_where_it_stays() {
+    use interp_acting::things::Kind;
+    // One with the word for it, one without.
+    let text = format!(
+        "{PRACTICE}\npaper letter \"a letter\"\n  known prisoner\n  - Monday.\n    claim where(tam, monday) = mill\n\n\
+         beat x.one\n  by inspector\n  does slide\n  text .\n  shows report\n\n\
+         beat x.two\n  by prisoner\n  text .\n  shows letter\n"
+    );
+    let mut landed = 0;
+    for seed in 0..16 {
+        let mut r = Rehearsal::new(script(&text), PLAYERS[seed as usize % 5], seed, 0.0, false);
+        let mut before: Option<(Vec<(usize, glam::Mat4)>, Vec<glam::Mat4>)> = None;
+        while let Some(f) = r.next() {
+            let sheets: Vec<_> = f.things.iter().filter(|t| t.kind == Kind::Sheet).map(|t| t.at).collect();
+            if let Some((papers, held)) = &before {
+                assert!(papers.iter().all(|p| f.papers.contains(p)), "night {seed}: a paper is gone");
+                for (_, at) in f.papers.iter().filter(|p| !papers.contains(p)) {
+                    // It may be turned end for end: nobody can see that.
+                    let corners = [glam::vec3(-7.0, 0.0, 5.0), glam::vec3(7.0, 0.0, 5.0)];
+                    let far = |a: &glam::Mat4, s: f32| {
+                        let gap = |c: glam::Vec3| a.transform_point3(c * s).distance(at.transform_point3(c));
+                        gap(corners[0]).max(gap(corners[1]))
+                    };
+                    let jump = held.iter().map(|a| far(a, 1.0).min(far(a, -1.0))).fold(99.0, f32::min);
+                    assert!(jump < 0.6, "night {seed}: a paper jumps {jump:.1}");
+                    assert!(sheets.len() < held.len(), "night {seed}: a paper is there twice");
+                    landed += 1;
+                }
+            }
+            before = Some((f.papers.clone(), sheets));
+        }
+    }
+    assert!(landed >= 32, "only {landed} papers");
 }

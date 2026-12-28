@@ -28,6 +28,8 @@ pub struct Scene {
     pub lines: f32,
     /// Papers put on the table so far.
     pub papers: usize,
+    /// A paper that is pushed across stays there. Otherwise it is only shown and taken back.
+    pub stays: bool,
     /// Any number: no two of the same gesture are quite the same.
     pub take: u32,
 }
@@ -371,7 +373,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             let (c, t) = fetch(s);
             let at = |p: Vec3| sheet_tips(p);
             let start = s.pick(vec3(-20.0, 0.5, 11.0), vec3(-14.0, 0.5, 11.0));
-            c.eyes(0.0, At::Paper, 0.5)
+            let c = c
+                .eyes(0.0, At::Paper, 0.5)
                 .body(0.0, 0.35, Look { pitch: 6.0, lean: [1.0, 0.0], ..Z })
                 .hand(NEAR, t, 0.33, at(start))
                 .hand_by(NEAR, t + 0.35, 0.7, at(end), Pace::Late)
@@ -386,10 +389,15 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .eyes(t + 1.0, At::Other, 0.6)
                 .hand_by(NEAR, t + 1.55, 0.15, at(end + vec3(0.0, 1.6, 0.0)), Pace::Quick)
                 .hand_by(NEAR, t + 1.72, 0.12, at(end), Pace::Fall)
-                .home(NEAR, t + 2.15, 0.5)
                 .eyes_free(t + 2.3)
-                .body(t + 2.15, 0.55, Z)
-                .lasting(t + 2.8)
+                .body(t + 2.15, 0.55, Z);
+            if s.stays {
+                c.home(NEAR, t + 2.15, 0.5).lasting(t + 2.8)
+            } else {
+                // Seen. Back with it.
+                let c = c.thing(t + 2.05, Take(Kind::Sheet, NEAR)).hand(NEAR, t + 2.1, 0.5, at(start));
+                stow(s, c, t + 2.65).away(t + 2.05)
+            }
         }
         "fold" => {
             // In three: over, press, over, press.

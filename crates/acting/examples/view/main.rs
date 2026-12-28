@@ -18,7 +18,7 @@ use interp_acting::measure;
 use interp_acting::rehearse::*;
 use interp_acting::room;
 use interp_acting::score::*;
-use interp_acting::things::Thing;
+use interp_acting::things::{Kind, Thing};
 use interp_sim::*;
 use interp_stage::chr::Pose;
 use std::sync::Arc;
@@ -255,7 +255,10 @@ fn main() {
                 break;
             }
             last = f.print;
-            cells.push(v.draw([Some(&f.pose[0]), Some(&f.pose[1])], &f.things, f.clock, f.reel, c));
+            // What was put on the table looks the same as what is still held.
+            let lying = f.papers.iter().map(|(_, at)| Thing { kind: Kind::Sheet, at: *at, amount: 0.0 });
+            let things: Vec<Thing> = f.things.iter().copied().chain(lying).collect();
+            cells.push(v.draw([Some(&f.pose[0]), Some(&f.pose[1])], &things, f.clock, f.reel, c));
             if std::env::var("SAY").is_ok() {
                 let a = r.acting.actors().unwrap();
                 let what = r.night.moments.get(r.moment).map(|m| match &m.what {

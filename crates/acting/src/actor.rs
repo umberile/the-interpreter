@@ -126,7 +126,7 @@ pub struct Actor {
     changes: Vec<Change>,
     orders: [Option<(u64, Order)>; 2],
     /// Wants to begin, but something has to be put down first.
-    waiting: Option<(String, f32, usize, u32)>,
+    waiting: Option<(String, Scene)>,
     pub pose: Pose,
     pub print: i64,
     /// The last thing each hand was told, for reports.
@@ -274,13 +274,13 @@ impl Actor {
         self.count
     }
     /// Play a word of the night. If a hand holds something it is put down first. False if nobody knows the word.
-    pub fn perform(&mut self, print: i64, word: &str, lines: f32, papers: usize, take: u32) -> bool {
+    pub fn perform(&mut self, print: i64, word: &str, scene: &Scene) -> bool {
         self.waiting = None;
         if self.put_away(print, false) {
-            self.waiting = Some((word.to_string(), lines, papers, take));
+            self.waiting = Some((word.to_string(), *scene));
             return GESTURES.contains(&word);
         }
-        let scene = Scene { who: self.p.who, pencil: self.pencil, lines, papers, take };
+        let scene = Scene { who: self.p.who, pencil: self.pencil, ..*scene };
         let Some(mut score) = gesture(word, &scene) else { return false };
         score.name = GESTURES.iter().find(|g| **g == word).copied().unwrap_or("");
         self.play(print, Rank::Deed, score);
@@ -345,7 +345,7 @@ impl Actor {
         self.limbs.iter().all(|l| !l.moving())
     }
     pub fn scene(&mut self, lines: f32, papers: usize) -> Scene {
-        Scene { who: self.p.who, pencil: self.pencil, lines, papers, take: self.dice.next() }
+        Scene { who: self.p.who, pencil: self.pencil, lines, papers, stays: true, take: self.dice.next() }
     }
     /// The face, in the room.
     pub fn face(&self) -> Vec3 {
@@ -467,8 +467,8 @@ impl Actor {
         }
         self.clear_up(print);
         if self.held.is_empty() {
-            if let Some((word, lines, papers, take)) = self.waiting.take() {
-                self.perform(print, &word, lines, papers, take);
+            if let Some((word, scene)) = self.waiting.take() {
+                self.perform(print, &word, &scene);
             }
         }
         // --- the body
