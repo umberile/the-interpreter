@@ -539,6 +539,13 @@ name = "interp_sim"
 version = "0.1.0"
 
 [[package]]
+name = "interp_sound"
+version = "0.1.0"
+dependencies = [
+ "png",
+]
+
+[[package]]
 name = "jni"
 version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

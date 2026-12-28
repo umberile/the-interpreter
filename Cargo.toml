@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sim", "crates/gfx", "crates/game"]
+members = ["crates/sim", "crates/gfx", "crates/sound", "crates/game"]
 exclude = ["mockups"]
 
 [workspace.package]

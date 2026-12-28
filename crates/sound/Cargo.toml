@@ -1,0 +1,9 @@
+[package]
+name = "interp_sound"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Two invented languages, the voices that speak them, and the sounds of the room."
+
+[dev-dependencies]
+png = "0.18"
