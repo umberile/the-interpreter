@@ -19,6 +19,7 @@ pub enum Sheet {
 pub enum Leave {
     Stay,
     Title,
+    Settings,
     Quit,
     Ended,
     Spoke,
@@ -853,7 +854,7 @@ impl Play {
                 close |= ui.input.clicked && !r.has(ui.input.mouse.0, ui.input.mouse.1);
             }
             Sheet::Menu => {
-                let r = Rect::new((w - 420.0 * u) * 0.5, (h - 330.0 * u) * 0.5, 420.0 * u, 330.0 * u);
+                let r = Rect::new((w - 420.0 * u) * 0.5, (h - 390.0 * u) * 0.5, 420.0 * u, 390.0 * u);
                 ui.c.round(r, ink::PANEL, 8.0 * u);
                 ui.c.outline(r, ink::RULE, 8.0 * u, u.max(1.0));
                 let s = ui.style(SERIF, 26.0, ink::BONE);
@@ -864,6 +865,10 @@ impl Play {
                 y += 60.0 * u;
                 if ui.button(id(&[61]), b(y), "Leave for now", "", false) {
                     leave = Leave::Title;
+                }
+                y += 60.0 * u;
+                if ui.button(id(&[64]), b(y), "Settings", "", false) {
+                    leave = Leave::Settings;
                 }
                 y += 60.0 * u;
                 if ui.button(id(&[62]), b(y), "Quit the game", "", false) {

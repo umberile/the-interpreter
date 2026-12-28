@@ -34,6 +34,8 @@ pub struct Game {
     warm: HashMap<u64, f32>,
     scroll: f32,
     quit: bool,
+    /// The settings are open on top of whatever is there.
+    options: bool,
     spots: Vec<(u64, Rect)>,
     /// Tests must not touch the player's own saves.
     keep: bool,
@@ -49,6 +51,7 @@ impl Game {
             warm: HashMap::new(),
             scroll: 0.0,
             quit: false,
+            options: false,
             spots: vec![],
             keep: true,
         }
@@ -75,15 +78,23 @@ impl Game {
             }
         }
         let mut next = None;
+        // What is underneath stays in sight but does not react.
+        let options = self.options;
+        let input = ui.input.clone();
+        if options {
+            ui.input = Input { mouse: (-9.0, -9.0), ..Default::default() };
+        }
         match &mut self.screen {
             Screen::Title => {
+                // Few words here, so there is no need for them to grow off the page.
+                ui.u = ui.u.min(fit * 1.3);
                 let u = ui.u;
                 let s = ui.style(SERIF, 74.0, ink::BONE);
                 ui.text_center("The Interpreter", s, 0.0, h * 0.24, w);
                 let s = ui.style(ITALIC, 21.0, ink::DIM);
                 ui.text_center("One room. Two languages. Only you speak both.", s, 0.0, h * 0.24 + 112.0 * u, w);
                 let saved = if self.keep { save::load_night(self.content) } else { None };
-                let mut y = h * 0.55;
+                let mut y = h * 0.52;
                 let b = |y: f32| Rect::new((w - 320.0 * u) * 0.5, y, 320.0 * u, 54.0 * u);
                 if let Some(c) = saved {
                     if ui.button(id(&[100]), b(y), "Go on with the night", "Enter", true) || ui.key(Key::Enter) {
@@ -103,11 +114,15 @@ impl Game {
                     next = Some(Screen::Intro);
                 }
                 y += 68.0 * u;
+                if ui.button(id(&[104]), b(y), "Settings", "", false) {
+                    self.options = true;
+                }
+                y += 68.0 * u;
                 if ui.button(id(&[102]), b(y), "Quit", "", false) {
                     self.quit = true;
                 }
                 let s = ui.style(SERIF, 15.0, ink::FAINT);
-                ui.text_center("F11 full screen     Ctrl + and Ctrl \u{2212} text size", s, 0.0, h - 44.0 * u, w);
+                ui.text_center("F11 full screen     Ctrl + and Ctrl \u{2212} text size", s, 0.0, h - 36.0 * u, w);
             }
             Screen::Intro => {
                 let u = ui.u;
@@ -149,6 +164,7 @@ impl Game {
                 }
                 Leave::Title => next = Some(Screen::Title),
                 Leave::Quit => self.quit = true,
+                Leave::Settings => self.options = true,
                 Leave::Ended => {
                     let night = p.night.clone();
                     let mut p = Play::new(night);
@@ -197,7 +213,16 @@ impl Game {
                 }
             }
         }
-        let moving = ui.moving || next.is_some();
+        if options {
+            ui.input = input;
+            ui.blocked = false;
+            ui.spots.clear();
+            self.options = !settings_page(&mut ui, &mut self.settings);
+            if self.keep && !self.options {
+                self.settings.store();
+            }
+        }
+        let moving = ui.moving || next.is_some() || options != self.options;
         self.spots = std::mem::take(&mut ui.spots);
         let c = ui.c;
         if let Some(s) = next {
@@ -207,6 +232,51 @@ impl Game {
         }
         (c, moving)
     }
+}
+
+/// Returns true when it is done.
+fn settings_page(ui: &mut Ui, set: &mut Settings) -> bool {
+    // Its own size, so that the buttons stay put while the text size changes.
+    let (w, h) = (ui.c.w, ui.c.h);
+    let text = ui.u;
+    ui.u = (w / 1600.0).min(h / 900.0) * 1.1;
+    let u = ui.u;
+    ui.c.fill(Rect::new(0.0, 0.0, w, h), Color::hex(0x070605).alpha(0.8));
+    let r = Rect::new((w - 620.0 * u) * 0.5, (h - 400.0 * u) * 0.5, 620.0 * u, 400.0 * u);
+    ui.c.round(r, ink::PANEL, 8.0 * u);
+    ui.c.outline(r, ink::RULE, 8.0 * u, u.max(1.0));
+    let s = ui.style(SERIF, 26.0, ink::BONE);
+    ui.text_center("Settings", s, r.x, r.y + 22.0 * u, r.w);
+    let (left, right) = (r.x + 48.0 * u, r.right() - 48.0 * u);
+    let label = ui.style(SERIF, 20.0, ink::BONE);
+    let mut y = r.y + 88.0 * u;
+
+    ui.text("Text size", label, left, y + 9.0 * u, 300.0 * u);
+    let b = 46.0 * u;
+    if ui.button(id(&[121]), Rect::new(right - 210.0 * u, y, b, b), "\u{2212}", "", false) {
+        set.text = (set.text - 10).max(70);
+    }
+    if ui.button(id(&[122]), Rect::new(right - b, y, b, b), "+", "", false) {
+        set.text = (set.text + 10).min(170);
+    }
+    ui.text_center(&format!("{} %", set.text), label, right - 210.0 * u + b, y + 9.0 * u, 210.0 * u - 2.0 * b);
+    y += 58.0 * u;
+    // Shown at the size it will have.
+    ui.c.push_clip(Rect::new(r.x, y, r.w, 74.0 * u));
+    let s = Style::new(SERIF, 21.0 * text, ink::HASKAN);
+    ui.text("Where were you that night?", s, left, y, r.w);
+    ui.c.pop_clip();
+    y += 78.0 * u;
+
+    ui.text("Window", label, left, y + 9.0 * u, 300.0 * u);
+    for (i, (name, full)) in [("In a window", false), ("Full screen", true)].into_iter().enumerate() {
+        let b = Rect::new(right - 330.0 * u + i as f32 * 170.0 * u, y, 160.0 * u, b);
+        if ui.button(id(&[123, i as u64]), b, name, "", set.full == full) {
+            set.full = full;
+        }
+    }
+    let b = Rect::new(r.x + (r.w - 220.0 * u) * 0.5, r.bottom() - 74.0 * u, 220.0 * u, 50.0 * u);
+    ui.button(id(&[124]), b, "Done", "Esc", true) || ui.key(Key::Escape) || ui.key(Key::Enter)
 }
 
 // ---- the window ----------------------------------------------------------------
@@ -264,6 +334,8 @@ struct App {
     awake: u32,
     /// Close by itself after this long: for the build machines.
     until: Option<Instant>,
+    /// Whether the window is full screen right now.
+    full: bool,
     drawn: u32,
 }
 
@@ -275,7 +347,11 @@ impl App {
         }
     }
 
-    fn apply_full(&self) {
+    fn apply_full(&mut self) {
+        if self.full == self.game.settings.full {
+            return;
+        }
+        self.full = self.game.settings.full;
         if let Some(s) = &self.screen {
             s.window.set_fullscreen(self.game.settings.full.then_some(Fullscreen::Borderless(None)));
         }
@@ -328,6 +404,7 @@ impl App {
         if self.awake > 0 {
             s.window.request_redraw();
         }
+        self.apply_full();
     }
 }
 
@@ -441,6 +518,7 @@ pub fn run(trial: Option<u64>) {
         awake: 0,
         until: trial.map(|s| Instant::now() + std::time::Duration::from_secs(s)),
         drawn: 0,
+        full: false,
     };
     el.run_app(&mut app).expect("the window system stopped");
     if trial.is_some() && app.drawn == 0 {
@@ -474,6 +552,9 @@ pub fn pictures(dir: &str) {
     };
     let mut game = Game::new(Settings::default());
     shoot("title", &mut game, 1600, 900);
+    game.options = true;
+    shoot("settings", &mut game, 1600, 900);
+    game.options = false;
     game.screen = Screen::Intro;
     shoot("intro", &mut game, 1600, 900);
     // A reckless night, stopping at interesting places.
@@ -620,7 +701,7 @@ mod tests {
                     let on: Vec<_> = g
                         .spots
                         .iter()
-                        .filter(|(i, _)| [9, 40, 41, 60, 101, 103, 110].iter().any(|k| *i == id(&[*k])))
+                        .filter(|(i, _)| [9, 40, 41, 60, 101, 103, 110, 124].iter().any(|k| *i == id(&[*k])))
                         .collect();
                     let (_, r) =
                         if !on.is_empty() && d.below(3) > 0 { *on[0] } else { g.spots[d.below(g.spots.len())] };
