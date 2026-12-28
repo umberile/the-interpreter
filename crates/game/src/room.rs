@@ -613,7 +613,9 @@ impl Play {
         }
 
         let pieces: Vec<Option<&Live>> = cur.pieces.iter().map(|p| p.text.as_ref()).collect();
-        let mut line = self.line(ui, (cur.by, cur.to), &pieces, large, caption_w, cur.replies.is_empty());
+        // The marks that say there is more of the line stand opposite the speaker's.
+        let line_w = caption_w - if fit.around { 38.0 * u } else { 0.0 };
+        let mut line = self.line(ui, (cur.by, cur.to), &pieces, large, line_w, cur.replies.is_empty());
         let mut rows = (0, line.words.lines, line.words.lines);
         if fit.around && cur.pieces.len() > 1 && cur.replies.is_empty() {
             // The same number of rows for every piece, so that nothing below them moves.
@@ -757,7 +759,8 @@ impl Play {
         }
         if let (Some(rows), true) = (rows, flat) {
             let h = rows.min(most) as f32 * row;
-            if h <= best.0 + row * 0.5 {
+            // Whole lines are worth a little height.
+            if h <= best.0 + row * 1.25 {
                 let v = single.into_iter().nth(now).unwrap();
                 let c = columns(&v, rows);
                 let place = |i: usize| {
@@ -837,7 +840,7 @@ impl Play {
                 let c = l.glyphs.first().map_or(ink::PLAIN, |g| g.color);
                 ui.notch(tx - 18.0 * u, ty + l.rows[0].base - 6.0 * u, c);
             } else {
-                let s = ui.style(SERIF, 14.0, ink::QUIET);
+                let s = ui.style(SERIF, 15.0, ink::QUIET);
                 let n = ui.lay(&[Span::new(&(i + 1).to_string(), s)], 90.0 * u, LEADING);
                 ui.c.text(&n, tx - 14.0 * u - n.w, ty + l.rows[0].base - n.rows[0].base);
             }

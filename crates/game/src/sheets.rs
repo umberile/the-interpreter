@@ -7,9 +7,10 @@ use crate::ui::*;
 use interp_gfx::*;
 use interp_sim::trace::clock_text;
 use interp_sim::*;
+use std::rc::Rc;
 
 /// One exchange in the notebook: what was said, what you made of it and how it was taken.
-struct Entry {
+pub struct Entry {
     clock: i32,
     taped: bool,
     rows: Vec<Row>,
@@ -17,7 +18,7 @@ struct Entry {
 }
 
 /// What stands beside each other, his side first.
-struct Row {
+pub struct Row {
     sides: [Option<Layout>; 2],
     /// On this side you made something of it.
     yours: Option<usize>,
@@ -226,14 +227,28 @@ impl Play {
         ui.rule(hers.x, r.right() - pad, head, 1.8 * f, ink::SOFT, 405);
 
         let (top, room) = (head + 7.0 * f, r.bottom() - 14.0 * f - head - 7.0 * f);
-        let mut entries = vec![];
-        for k in [1.0, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52] {
-            ui.u = size * k;
-            entries = self.entries(ui, his.w.min(hers.w) - 12.0 * f);
-            if entries.iter().all(|e| e.h <= room) {
-                break;
+        // A whole night takes a while to lay out, and it only changes when something is added to it.
+        let col = his.w.min(hers.w) - 12.0 * f;
+        let key = [
+            self.so_far().len() as u32,
+            self.night.choices.len() as u32,
+            self.filter as u32,
+            size.to_bits(),
+            col.to_bits(),
+            room.to_bits(),
+        ];
+        if self.notes.as_ref().is_none_or(|n| n.0 != key) {
+            let mut entries = vec![];
+            for k in [1.0, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52] {
+                ui.u = size * k;
+                entries = self.entries(ui, col);
+                if entries.iter().all(|e| e.h <= room) {
+                    break;
+                }
             }
+            self.notes = Some((key, Rc::new(entries)));
         }
+        let entries = self.notes.as_ref().unwrap().1.clone();
         // Whole entries on every page, the newest at the end of the last one.
         let mut pages: Vec<(usize, usize)> = vec![];
         let mut end = entries.len();
@@ -295,7 +310,7 @@ impl Play {
         for (i, t) in FILTERS.iter().enumerate() {
             let on = self.filter == i;
             let s = ui.style(SERIF, 17.0, if on { ink::PLAIN } else { ink::QUIET });
-            let n = ui.style(SERIF, 13.0, ink::QUIET);
+            let n = ui.style(SERIF, 14.0, ink::QUIET);
             let l = ui.lay(&[Span::new(&(i + 1).to_string(), n), Span::new("  ", n), Span::new(t, s)], 4000.0, 1.3);
             let b = Rect::new(x - 8.0 * u, middle - 18.0 * u, l.w + 16.0 * u, 36.0 * u);
             let k = ui.warmth(id(&[70, i as u64]), ui.over(b) || on);

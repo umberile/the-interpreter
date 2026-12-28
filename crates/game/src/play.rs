@@ -8,6 +8,7 @@ use interp_gfx::*;
 use interp_sim::*;
 use interp_sound::Noises;
 use std::cell::Cell;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sheet {
@@ -58,6 +59,8 @@ pub struct Play {
     pub(crate) glance: (f32, f32),
     /// How small the lines had to be to fit: found once for each line, window and text size.
     pub(crate) fitted: Cell<([u32; 5], crate::room::Fit)>,
+    /// The notebook as it was laid out last, and for what.
+    pub(crate) notes: Option<([u32; 6], Rc<Vec<crate::sheets::Entry>>)>,
     /// Where the buttons that are always there were: a click on them does not hurry anybody.
     pub(crate) links: Rect,
     /// Where the clock and the word beside the light end.
@@ -225,6 +228,7 @@ impl Play {
             calm: 0.0,
             glance: (0.0, 0.0),
             fitted: Cell::default(),
+            notes: None,
             links: Rect::default(),
             clock_end: 0.0,
             still: false,
@@ -728,7 +732,7 @@ impl Play {
         {
             let y = middle + (k as f32 * 20.0 - 10.0) * u;
             // Red when your version is so short or long that anyone would wonder.
-            let s = ui.style(SERIF, 14.0, if k == 1 && odd { ink::RED } else { ink::QUIET });
+            let s = ui.style(SERIF, 15.0, if k == 1 && odd { ink::RED } else { ink::QUIET });
             ui.text_beside(&[Span::new(who, s)], x, y);
             let seconds = format!("{} s", interp_sim::trace::seconds(n));
             let l = ui.lay(&[Span::new(&seconds, s)], 200.0 * u, 1.3);

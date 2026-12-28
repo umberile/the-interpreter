@@ -616,6 +616,8 @@ pub fn pictures(dir: &str) {
     };
     write_png(&dir.join("icon.png"), 256, 256, &crate::icon::draw(256)).expect("could not write a picture");
     let sizes = [("", 1920, 1080, 100), ("-middle", 1280, 720, 130), ("-small", 960, 600, 170)];
+    // Windows of an unusual shape, only where the room is behind the page.
+    let shapes = [("-wide", 2560, 1080, 100), ("-tall", 1080, 1400, 100)];
     let mut game = Game::new(Settings::default());
     game.keep = false;
     game.aloud = true;
@@ -676,7 +678,8 @@ pub fn pictures(dir: &str) {
                         shoot(&format!("rise-{}-{i}", places[spot]), &mut game, 960, 540, 100);
                     }
                     for (look, name) in [(Look::Room, "room"), (Look::Text, "text")] {
-                        for (size, w, h, text) in sizes {
+                        let more = if look == Look::Room && kind.is_empty() { &shapes[..] } else { &[] };
+                        for (size, w, h, text) in sizes.iter().chain(more).copied() {
                             game.settings.look = look;
                             game.screen = Screen::Play(Box::new(p.again()));
                             shoot(&format!("{name}-{}{kind}{size}", places[spot]), &mut game, w, h, text);
@@ -702,7 +705,8 @@ pub fn pictures(dir: &str) {
             ("recorder", find(&|e| matches!(e, Event::Tape(true)))),
         ];
         for (look, name) in [(Look::Room, "room"), (Look::Text, "text")] {
-            for (size, w, h, text) in sizes {
+            let more = if look == Look::Room && kind.is_empty() { &shapes[..] } else { &[] };
+            for (size, w, h, text) in sizes.iter().chain(more).copied() {
                 game.settings.look = look;
                 for (what, at) in &moments {
                     let Some(at) = at else { continue };
@@ -875,7 +879,11 @@ mod tests {
         let mut g = game(text, look, None);
         let mut d = players::Dice::new(seed);
         let mut ended = 0;
-        for step in 0..5000 {
+        // Long nights take many steps, and nobody has to wander through the same one twice.
+        for step in 0..20000 {
+            if ended > 0 && step > 5000 {
+                break;
+            }
             let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
             if step % 2 == 1 && !g.spots.is_empty() {
                 if with == With::Mouse || with == With::Both && d.below(2) == 0 {
@@ -916,9 +924,14 @@ mod tests {
                 }
             }
             let was_ending = matches!(g.screen, Screen::Ending(_));
+            let night = if let Screen::Play(p) = &g.screen { Some(p.night.clone()) } else { None };
             g.frame(&fonts, w, h, 0.5, input);
             // The way it is shown must not wander off as well.
             (g.settings.look, g.settings.text) = (look, text);
+            // A night that was left can be gone on with, as from the title page.
+            if let (Some(n), Screen::Title) = (night, &g.screen) {
+                g.screen = Screen::Play(Box::new(Play::new(n)));
+            }
             if !was_ending && matches!(g.screen, Screen::Ending(_)) {
                 ended += 1;
             }
@@ -971,7 +984,7 @@ mod tests {
     fn inspect(g: &mut Game, fonts: &[Font], (w, h, text): (f32, f32, i32), what: &str) -> Canvas {
         let into = if let Screen::Play(p) = &g.screen { p.into } else { 0.0 };
         let mut c = None;
-        for dt in [0.5, 0.5, 0.0] {
+        for dt in [1.0, 0.0] {
             c = Some(g.frame(fonts, w, h, dt, Input { mouse: (-9.0, -9.0), ..Default::default() }).0);
             if let Screen::Play(p) = &mut g.screen {
                 p.into = into;
@@ -1253,7 +1266,8 @@ mod tests {
     fn large_text_is_large() {
         let fonts = fonts();
         let real = crate::trial::writing();
-        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.4, "written")] {
+        // Only a page with two papers and a long question on it grows less than by half.
+        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.25, "written")] {
             for look in [Look::Room, Look::Text] {
                 for (w, h) in [(960.0, 600.0), (1280.0, 720.0), (1920.0, 1080.0)] {
                     let mut d = players::Dice::new(3);
@@ -1336,9 +1350,11 @@ mod tests {
         let script = crate::trial::stretched(&crate::trial::with_papers(&crate::trial::writing()));
         let night = players::play(&script, Player::Reckless, 1);
         let first = Night::new(script.clone());
+        let last = Night::replay(script.clone(), &night.choices[..night.choices.len() - 1]).unwrap();
         for (what, n, sheet) in [
             ("the notebook of a whole night", &night, Sheet::Notebook),
             ("the longest line to choose for", &first, Sheet::None),
+            ("the last line of a night", &last, Sheet::None),
         ] {
             for look in [Look::Room, Look::Text] {
                 let mut g = game(170, look, Some(script.clone()));

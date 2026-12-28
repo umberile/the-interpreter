@@ -221,7 +221,7 @@ impl<'a> Ui<'a> {
     /// The unit for what is always there: buttons, the clock. It grows with the text, but only so far
     /// that all of it still fits beside each other.
     pub fn small(&self) -> f32 {
-        (self.fit * self.text).min(self.fit * 1.3).min(self.c.w / 1230.0)
+        (self.fit.max(0.75) * self.text).min(self.fit * 1.3).min(self.c.w / 1230.0)
     }
     pub fn text(&mut self, t: &str, s: Style, x: f32, y: f32, w: f32) -> f32 {
         let l = layout(self.fonts, &[Span::new(t, s)], w, 1.36, Align::Left);
@@ -322,7 +322,7 @@ impl<'a> Ui<'a> {
         let g = self.ground;
         let u = self.u;
         let l = |ui: &Ui, c: Color| {
-            let (s, h) = (ui.style(SERIF, 16.0, c), ui.style(SERIF, 13.0, g.soft));
+            let (s, h) = (ui.style(SERIF, 16.0, c), ui.style(SERIF, 14.0, g.soft));
             ui.lay(&[Span::new(label, s), Span::new("  ", h), Span::new(hint, h)], 4000.0, 1.3)
         };
         let size = l(self, g.soft);

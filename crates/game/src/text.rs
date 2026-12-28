@@ -163,7 +163,7 @@ impl Play {
                 *leave = Leave::Ended;
             }
         } else if self.night.turn < 3 {
-            let s = ui.style(SERIF, 14.0, ink::QUIET);
+            let s = ui.style(SERIF, 15.0, ink::QUIET);
             ui.text_center("click to hurry them along", s, r.x, r.bottom() - 32.0 * u, r.w);
         }
     }
@@ -175,7 +175,7 @@ impl Play {
         self.choose_with_keys(ui, &cur);
         // Long lines get slightly smaller type rather than running off the screen.
         for k in [1.0, 0.95, 0.9, 0.86, 0.83] {
-            if k < 1.0 && full * k < 0.66 {
+            if k < 1.0 && full * k < 0.7 {
                 break;
             }
             ui.u = full * k;
@@ -267,7 +267,7 @@ impl Play {
                 let mut spans = if own { vec![Span::new(&o.words, s)] } else { with_names(&self.night, &o.words, s) };
                 if !o.tag.is_empty() {
                     spans.push(Span::new("   ", s));
-                    spans.push(Span::new(o.tag, ui.style(ITALIC, 14.0, ink::QUIET)));
+                    spans.push(Span::new(o.tag, ui.style(ITALIC, 15.0, ink::QUIET)));
                 }
                 let l = ui.lay(&spans, col - 26.0 * u, 1.3);
                 broken |= l.broken > 0;
