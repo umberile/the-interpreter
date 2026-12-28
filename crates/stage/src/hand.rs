@@ -92,7 +92,7 @@ pub const CLAW: HandPose = HandPose {
     t: [0.1, 0.2, 0.3, 0.6],
 };
 
-fn joints(s: &HandSpec) -> [[Vec3; 4]; 4] {
+pub fn joints(s: &HandSpec) -> [[Vec3; 4]; 4] {
     let mut o = [[Vec3::ZERO; 4]; 4];
     for i in 0..4 {
         let d = v(s.fan[i].sin(), 0.0, s.fan[i].cos());

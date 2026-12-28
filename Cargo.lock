@@ -611,6 +611,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "interp_acting"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "interp_gfx",
+ "interp_sim",
+ "interp_sound",
+ "interp_stage",
+]
+
+[[package]]
 name = "interp_gfx"
 version = "0.1.0"
 dependencies = [

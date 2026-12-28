@@ -11,6 +11,7 @@ pub mod light;
 pub mod press;
 pub mod props;
 pub mod rib;
+pub mod rig;
 pub mod sdf;
 
 use glam::{Mat4, Vec3};

@@ -88,6 +88,8 @@ pub struct Pose {
     pub flare: f32,
     pub shoulder: [f32; 2],
     pub lean: [f32; 2],
+    /// The trunk turned on the chair, degrees to own left. The head goes with it.
+    pub twist: f32,
     pub breath: f32,
     pub arm: [Arm; 2],
 }
@@ -116,7 +118,7 @@ pub struct Spec {
     pub hair_marks: fn(&mut Ribs),
     pub light_edit: fn(Vec3, Vec3, Vec3, f32) -> f32,
 }
-fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
+pub fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
     let fz = a.fingers.normalize();
     let by = (a.back - fz * a.back.dot(fz)).normalize();
     let bx = by.cross(fz);
@@ -167,7 +169,7 @@ fn inside_collar(p: Vec3) -> bool {
 }
 /// Past this the iris would be jammed into the corner and the eye would stare.
 const MAX_GAZE: f32 = 21.0;
-fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
+pub fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
     let q = (p - c) / s;
     let r = q.length_squared();
     if r > 6.0 { 0.0 } else { (-r).exp() }
@@ -333,11 +335,7 @@ impl Asset {
     pub fn head_mat(&self, p: &Pose) -> Mat4 {
         let sp = &self.spec;
         let d = std::f32::consts::PI / 180.0;
-        let piv = v(0., -22., -4.);
-        let spine = Mat4::from_translation(piv)
-            * Mat4::from_rotation_z(-p.lean[1] * d)
-            * Mat4::from_rotation_x(p.lean[0] * d)
-            * Mat4::from_translation(-piv);
+        let spine = sp.spine(p);
         let rn = Quat::from_rotation_z(-p.neck[1] * d) * Quat::from_rotation_x(p.neck[0] * d);
         let rh =
             Quat::from_rotation_y(p.yaw * d) * Quat::from_rotation_x(p.pitch * d) * Quat::from_rotation_z(-p.roll * d);
@@ -437,11 +435,7 @@ impl Asset {
         let ci = sp.idx << 8;
         let d = std::f32::consts::PI / 180.0;
         // --- spine, shoulders, breath
-        let piv = v(0., -22., -4.);
-        let spine = Mat4::from_translation(piv)
-            * Mat4::from_rotation_z(-p.lean[1] * d)
-            * Mat4::from_rotation_x(p.lean[0] * d)
-            * Mat4::from_translation(-piv);
+        let spine = sp.spine(p);
         let sh = [p.shoulder[0] + p.breath * 0.35, p.shoulder[1] + p.breath * 0.35];
         let bend = |q: Vec3| -> Vec3 {
             let s = if q.x > 0.0 { 0 } else { 1 };
@@ -617,28 +611,7 @@ impl Asset {
             let side = if s == 0 { 1.0 } else { -1.0 };
             let a = &p.arm[s];
             let sj = spine.transform_point3(bend(v(sp.shoulder.x * side, sp.shoulder.y, sp.shoulder.z)));
-            let mut w = a.wrist;
-            let mut dv = w - sj;
-            let max = (sp.upper + sp.fore) * 0.995;
-            if dv.length() > max {
-                dv = dv.normalize() * max;
-                w = sj + dv;
-            }
-            let l = dv.length();
-            let ca = (sp.upper * sp.upper + l * l - sp.fore * sp.fore) / (2.0 * l);
-            let hgt = (sp.upper * sp.upper - ca * ca).max(0.0).sqrt();
-            let dn = dv / l;
-            let pole0 = (a.pole - dn * a.pole.dot(dn)).normalize_or(Vec3::NEG_Y);
-            let fz = a.fingers.normalize();
-            // A wrist bends about 35 degrees before it hurts: swing the elbow round until it does not have to.
-            let el = |t: f32| sj + dn * ca + Quat::from_axis_angle(dn, t) * pole0 * hgt;
-            let cost = |t: f32| {
-                let e = el(t);
-                ((w - e).normalize().dot(fz).clamp(-1., 1.).acos() - 0.6).max(0.0) * 2.0
-                    + t.abs() * 0.3
-                    + (2.0 - e.y).max(0.0) * 0.08
-            };
-            let e = el((-20..=20).map(|k| k as f32 * 0.08).min_by(|x, y| cost(*x).total_cmp(&cost(*y))).unwrap());
+            let [_, e, w] = crate::rig::arm_joints(sp.upper, sp.fore, sj, a);
             self.sleeve(
                 g,
                 sj,

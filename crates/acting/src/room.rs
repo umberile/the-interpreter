@@ -1,0 +1,70 @@
+//! Where things stand that hands and eyes go to. Room space: x to the right of the picture, y up from the
+//! table top, z towards you, in centimetres. Whoever draws the room should take the places from here, or
+//! move them here: the hands go where these say.
+
+use glam::{Mat4, Vec3, vec3};
+use interp_sim::Who;
+
+/// Between your eyes, and your mouth: you sit behind the camera.
+pub const YOU: Vec3 = vec3(0.0, 42.0, 168.0);
+pub const YOUR_MOUTH: Vec3 = vec3(0.0, 35.0, 166.0);
+/// High on the wall to the left of your chair. Nobody sees it, but they look at it.
+pub const WINDOW: Vec3 = vec3(-150.0, 62.0, 60.0);
+/// The rim of the hanging lamp, and the middle of its shade.
+pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
+pub const LAMP_RADIUS: f32 = 9.3;
+/// The recorder: its own space is 33 wide, 7.2 high in front, 15 deep.
+pub fn recorder() -> Mat4 {
+    Mat4::from_translation(vec3(13.0, 0.0, -21.0)) * Mat4::from_rotation_y(-0.30) * Mat4::from_scale(Vec3::splat(0.78))
+}
+/// Its red light and the first of its three knobs.
+pub fn tape_light() -> Vec3 {
+    recorder().transform_point3(vec3(-12.4, 3.9, 8.0))
+}
+pub fn tape_knob() -> Vec3 {
+    recorder().transform_point3(vec3(-6.6, 3.6, 9.0))
+}
+/// The sheet she writes on. Its own x runs down the page (towards her), its z from the end of a line to the
+/// beginning, y out of the paper.
+pub fn pad() -> Mat4 {
+    let f = Mat4::from_translation(vec3(24.0, 0.0, 10.0)) * Mat4::from_rotation_y(0.30);
+    let open = f * Mat4::from_translation(vec3(-10.5, 0.9, 0.0)) * Mat4::from_rotation_z(0.05);
+    open * Mat4::from_translation(vec3(11.4, 0.2, -0.9)) * Mat4::from_rotation_y(-0.10)
+}
+pub const PAD_LINES: usize = 8;
+const LINE: f32 = 1.5;
+/// Where the pencil is after `lines` lines, on a sheet that takes `PAD_LINES` of them.
+pub fn pad_at(lines: f32) -> Vec3 {
+    let l = lines.rem_euclid(PAD_LINES as f32);
+    pad().transform_point3(vec3(-6.2 + LINE * l.floor(), 0.05, 4.6 - 9.0 * l.fract()))
+}
+/// The folder under the sheet, closed. Its own x is the long side; it opens along the edge far from you.
+pub fn folder() -> Mat4 {
+    Mat4::from_translation(vec3(24.0, 0.3, 10.0)) * Mat4::from_rotation_y(0.30)
+}
+pub const FOLDER_HALF: Vec3 = vec3(10.5, 0.4, 7.4);
+
+/// Their cups, standing.
+pub fn cup(who: Who) -> Vec3 {
+    if who == Who::Inspector { vec3(13.0, 0.0, -3.0) } else { vec3(-13.0, 0.0, 15.0) }
+}
+pub const CUP_RADIUS: f32 = 3.5;
+pub const CUP_HEIGHT: f32 = 7.0;
+pub const PLATE: Vec3 = vec3(-3.0, 0.0, 6.0);
+/// The kettle on the stove behind her, by its handle.
+pub const KETTLE: Vec3 = vec3(69.0, 15.0, -30.0);
+/// Where the pencil lies when nobody holds it: tip and end.
+pub fn pencil_down() -> (Vec3, Vec3) {
+    let p = pad();
+    (p.transform_point3(vec3(-7.0, 0.6, -7.2)), p.transform_point3(vec3(8.0, 0.6, -6.4)))
+}
+/// Papers and pictures put on the table, in the order they come: the first ones go where all can see them.
+pub fn paper(n: usize) -> Mat4 {
+    let (x, z, a) = [(1.0, 9.0, -0.22), (-6.0, 1.0, 0.18), (5.0, 17.0, 0.10), (-4.0, 22.0, -0.12)][n % 4];
+    Mat4::from_translation(vec3(x, 0.15 + 0.06 * n as f32, z)) * Mat4::from_rotation_y(a)
+}
+
+/// The same place for the person on the left, and back.
+pub fn turned(p: Vec3) -> Vec3 {
+    vec3(-p.x, p.y, p.z)
+}

@@ -1,0 +1,1921 @@
+//! The library: one score for every word that `does` knows in the content files. Written for the person on
+//! the left; the same score plays turned round for the one on the right, with her own differences.
+//!
+//! A gesture is a few strong drawings with short ways between them: something small in the other direction
+//! first, the thing itself, a hold long enough to read, and back.
+
+use crate::hold::*;
+use crate::look::Look;
+use crate::room;
+use crate::score::{At, Gaze, Pace, Score};
+use crate::shape::*;
+use crate::things::{Handling::*, Kind};
+use glam::{Vec3, vec3};
+use interp_sim::Who;
+use interp_stage::hand::HandPose;
+
+const Z: Look = Look::ZERO;
+const FAR: usize = 0;
+const NEAR: usize = 1;
+
+/// What a gesture has to know about the moment it begins in.
+#[derive(Clone, Copy, Debug)]
+pub struct Scene {
+    pub who: Who,
+    /// The pencil is in her far hand.
+    pub pencil: bool,
+    /// Lines on the pad so far.
+    pub lines: f32,
+    /// Papers put on the table so far.
+    pub papers: usize,
+    /// Any number: no two of the same gesture are quite the same.
+    pub take: u32,
+}
+
+impl Scene {
+    pub fn dice(&self, salt: u32) -> f32 {
+        let mut h = self.take.wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA77) ^ 0x2F6B;
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2C1B_3C6D);
+        h ^= h >> 12;
+        h = h.wrapping_mul(0x297A_2D39);
+        h ^= h >> 15;
+        (h & 0xFFFF) as f32 / 65536.0
+    }
+    /// Around `x`, up to `by` either way.
+    fn about(&self, salt: u32, x: f32, by: f32) -> f32 {
+        x + (self.dice(salt) * 2.0 - 1.0) * by
+    }
+    fn hers(&self) -> bool {
+        self.who == Who::Inspector
+    }
+    fn pick<T>(&self, his: T, hers: T) -> T {
+        if self.hers() { hers } else { his }
+    }
+}
+
+/// Places on the skull.
+struct Face {
+    mouth: Vec3,
+    chin: Vec3,
+    eye: Vec3,
+}
+fn face(who: Who) -> Face {
+    if who == Who::Inspector {
+        Face { mouth: vec3(0.0, -6.2, 8.6), chin: vec3(0.0, -10.2, 7.8), eye: vec3(3.0, 0.0, 7.6) }
+    } else {
+        Face { mouth: vec3(0.0, -7.15, 9.0), chin: vec3(0.0, -10.9, 8.4), eye: vec3(3.25, 0.0, 8.0) }
+    }
+}
+fn on(k: On, by: By, at: Vec3, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
+    hold(k, by, at.to_array(), f, b, p)
+}
+/// A place in the room as the person on the left would have it.
+fn left(who: Who, p: Vec3) -> Vec3 {
+    if who == Who::Inspector { room::turned(p) } else { p }
+}
+
+/// On the table in front of them, palm down.
+fn lay(s: &Scene, side: usize, x: f32, z: f32, y: f32, p: HandPose) -> Hold {
+    let d = s.pick(0.0, -2.0);
+    if side == FAR {
+        hold(On::Room, By::Wrist, [x + d, y, z], s.pick([-0.45, -0.08, 0.86], [0.45, -0.08, 0.86]), [0.0, 1.0, 0.1], p)
+    } else {
+        hold(On::Room, By::Wrist, [x + d, y, z], [0.95, -0.10, 0.30], [0.0, 1.0, 0.18], p)
+    }
+}
+/// A hand in the air in front of the chest: `side` 1 is the near one.
+fn air(side: usize, x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
+    let k = if side == FAR { 1.0 } else { -1.0 };
+    hold(On::Chest, By::Wrist, [x * k, y, z], [f[0] * k, f[1], f[2]], [b[0] * k, b[1], b[2]], p)
+}
+
+/// She lays the pencil down before the hand can do something else.
+fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
+    if !(s.pencil && side == FAR) { score } else { score.after(0.42, lay_pencil(s)) }
+}
+pub fn lay_pencil(s: &Scene) -> Score {
+    let (tip, end) = room::pencil_down();
+    let at = left(s.who, tip.lerp(end, 0.3)) + vec3(0.0, 0.4, 0.0);
+    Score::new(0.42)
+        .hand(FAR, 0.0, 0.25, on(On::Room, By::Pinch, at, [0.80, -0.30, 0.52], [-0.15, 0.85, -0.45], PINCH))
+        .thing(0.27, Leave(Kind::Pencil))
+}
+pub fn take_pencil(s: &Scene) -> Score {
+    let (tip, end) = room::pencil_down();
+    let at = left(s.who, tip.lerp(end, 0.3)) + vec3(0.0, 0.4, 0.0);
+    Score::new(0.75)
+        .hand(FAR, 0.0, 0.42, on(On::Room, By::Pinch, at, [0.80, -0.30, 0.52], [-0.15, 0.85, -0.45], PINCH))
+        .thing(0.43, Take(Kind::Pencil, FAR))
+        .eyes(0.0, At::Paper, 0.3)
+        .eyes_free(0.5)
+        .body(0.0, 0.3, Look { pitch: 5.0, ..Z })
+        .body(0.45, 0.3, Z)
+}
+
+pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
+    let f = face(s.who);
+    let his = !s.hers();
+    let look = |at, turn| Gaze { at, turn };
+    let _ = look;
+    Some(match word {
+        // ------------------------------------------------------------------ with paper
+        "note" if his => {
+            // He has no pencil. He goes over it with a finger on the table, as if it were written there.
+            let p =
+                |x: f32, y: f32| hold(On::Room, By::Index, [x, y, 18.0], [0.75, -0.45, 0.5], [-0.3, 0.8, 0.5], POINT);
+            Score::new(2.6)
+                .eyes(0.0, At::Hands, 0.8)
+                .body(
+                    0.0,
+                    0.5,
+                    Look {
+                        pitch: 9.0,
+                        neck: [5.0, 0.0],
+                        frown: 0.35,
+                        brow_in: [0.3; 2],
+                        lid: [-0.1; 2],
+                        lean: [2.0, 0.0],
+                        ..Z
+                    },
+                )
+                .hand(NEAR, 0.1, 0.4, p(-24.0, 0.8))
+                .hand(NEAR, 0.7, 0.6, p(-15.0, 0.6))
+                .hand(NEAR, 1.4, 0.2, p(-15.0, 2.6))
+                .hand(NEAR, 1.6, 0.2, p(-15.0, 0.6))
+                .eyes_free(1.9)
+                .body(2.0, 0.5, Z)
+                .home(NEAR, 2.05, 0.45)
+        }
+        "note" => {
+            let words = 3 + (s.dice(1) * 2.99) as usize;
+            let mut c = Score::new(0.0).eyes(0.0, At::Paper, 0.55).body(
+                0.0,
+                0.42,
+                Look {
+                    pitch: 13.0,
+                    roll: -3.0,
+                    neck: [6.0, 0.0],
+                    lean: [3.0, 0.0],
+                    lid: [-0.16; 2],
+                    frown: 0.18,
+                    press: 0.35,
+                    shoulder: [1.0, 0.0],
+                    ..Z
+                },
+            );
+            let mut t = 0.42;
+            let mut line = s.lines;
+            let at = |l: f32, up: f32| {
+                let q = left(s.who, room::pad_at(l)) + vec3(0.0, up, 0.0);
+                on(On::Room, By::Pencil, q, [0.80, -0.20, 0.55], [-0.10, 0.62, -0.78], PENCIL)
+            };
+            c = c.hand(FAR, 0.05, 0.33, at(line, 0.6));
+            for w in 0..words {
+                let strokes = 2 + (s.dice(20 + w as u32) * 3.0) as usize;
+                for k in 0..strokes {
+                    line += 0.045;
+                    let up = if k % 2 == 0 { 0.0 } else { 0.35 };
+                    c = c.hand_by(FAR, t, 0.08, at(line, up), Pace::Even);
+                    t += 0.085;
+                }
+                line += 0.02;
+                c = c.hand_by(FAR, t, 0.12, at(line, 1.1), Pace::Soft);
+                t += s.about(40 + w as u32, 0.17, 0.05);
+            }
+            // The full stop, then the pencil stays where it is while the eyes come up.
+            c = c.hand_by(FAR, t, 0.08, at(line, 0.0), Pace::Fall);
+            t += 0.25;
+            c = c.eyes_free(t).body(t, 0.5, Look { pitch: 4.0, lid: [0.05; 2], press: 0.3, ..Z });
+            c = c.hand(FAR, t + 0.1, 0.35, at(line, 3.0)).body(t + 0.8, 0.5, Z).home(FAR, t + 0.8, 0.5);
+            c.len = t + 1.3;
+            c.things.push((0.0, Turn(Kind::Pencil, line, 0.0)));
+            if s.pencil { c } else { c.after(0.75, take_pencil(s)) }
+        }
+        "reread" if his => return gesture("look_paper", s),
+        "reread" => {
+            // Turns the top sheet back by its corner and reads what was under it.
+            let q = room::pad();
+            let corner = |x: f32, y: f32, z: f32| left(s.who, q.transform_point3(vec3(x, y, z)));
+            let c = |p: Vec3, up: f32| on(On::Room, By::Pinch, p, [0.90, 0.10 + up, -0.25], [-0.05, 0.90, 0.35], PINCH);
+            let read = |x: f32, z: f32| {
+                on(On::Room, By::Index, corner(x, 0.3, z), [0.85, -0.35, -0.30], [-0.2, 0.9, 0.2], POINT)
+            };
+            Score::new(3.9)
+                .eyes(0.0, At::Paper, 0.6)
+                .body(
+                    0.0,
+                    0.5,
+                    Look { pitch: 13.0, neck: [6.0, 0.0], lean: [3.0, 2.0], lid: [-0.12; 2], frown: 0.3, ..Z },
+                )
+                .hand(NEAR, 0.05, 0.4, c(corner(7.4, 0.3, 5.0), 0.0))
+                .thing(0.45, Turn(Kind::Page, 1.0, 0.6))
+                .hand_by(NEAR, 0.45, 0.3, c(corner(2.0, 7.5, 4.8), 0.5), Pace::Soft)
+                .hand_by(NEAR, 0.75, 0.32, c(corner(-6.0, 3.0, 4.6), 0.0), Pace::Fall)
+                .hand(NEAR, 1.15, 0.25, read(-4.0, 3.6))
+                .hand_by(NEAR, 1.45, 0.55, read(-4.0, -1.5), Pace::Even)
+                .body(
+                    1.5,
+                    0.3,
+                    Look {
+                        pitch: 14.0,
+                        neck: [7.0, 0.0],
+                        lean: [4.0, 2.0],
+                        lid: [-0.12; 2],
+                        frown: 0.55,
+                        brow_in: [-0.2, -0.3],
+                        ..Z
+                    },
+                )
+                .hand_by(NEAR, 2.0, 0.3, read(-2.4, 2.6), Pace::Soft)
+                // Found it: the finger stays, the eyes come up.
+                .eyes_free(2.55)
+                .body(
+                    2.5,
+                    0.35,
+                    Look {
+                        pitch: 2.0,
+                        neck: [4.0, 0.0],
+                        lean: [3.0, 2.0],
+                        frown: 0.3,
+                        brow_out: [0.3, 0.9],
+                        lid: [0.08; 2],
+                        ..Z
+                    },
+                )
+                .thing(3.2, Turn(Kind::Page, 0.0, 0.5))
+                .home(NEAR, 3.2, 0.5)
+                .body(3.2, 0.5, Z)
+        }
+        "folder" if his => {
+            // It is not his to open. He puts his hand near it and takes it back.
+            Score::new(2.4)
+                .eyes(0.0, At::Paper, 0.7)
+                .body(0.0, 0.5, Look { lean: [5.0, 0.0], pitch: 8.0, brow_in: [0.5; 2], ..Z })
+                .hand(
+                    NEAR,
+                    0.15,
+                    0.5,
+                    hold(On::Room, By::Tips, [-2.0, 1.2, 13.0], [0.92, -0.25, 0.1], [0.0, 1.0, 0.2], REST),
+                )
+                .eyes(0.95, At::Other, 0.4)
+                .home(NEAR, 1.35, 0.4)
+                .body(1.35, 0.5, Look { lean: [-1.0, 0.0], shoulder: [2.0, 2.0], ..Z })
+                .eyes_free(1.6)
+                .body(1.95, 0.4, Z)
+        }
+        "folder" => {
+            // Lifts the cover by its edge, sheet and all, and looks in without showing it.
+            let edge = |a: f32| {
+                let p = room::folder().transform_point3(vec3(-10.5 + 21.0 * a.cos(), 0.6 + 21.0 * a.sin(), 3.4));
+                on(
+                    On::Room,
+                    By::Pinch,
+                    left(s.who, p),
+                    [0.75, 0.45 * a.sin(), -0.45],
+                    [-0.45 * a.sin(), 0.8, 0.35],
+                    PINCH,
+                )
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(3.7)
+                    .eyes(0.0, At::Paper, 0.6)
+                    .body(0.0, 0.4, Look { pitch: 8.0, lean: [2.0, 1.0], ..Z })
+                    .hand(NEAR, 0.05, 0.4, edge(0.05))
+                    .thing(0.48, Turn(Kind::Folder, 0.85, 0.5))
+                    .hand(NEAR, 0.48, 0.5, edge(0.85))
+                    .body(
+                        0.5,
+                        0.5,
+                        Look {
+                            pitch: 15.0,
+                            roll: -9.0,
+                            neck: [9.0, -3.0],
+                            lean: [6.0, 3.0],
+                            lid: [-0.1; 2],
+                            frown: 0.4,
+                            press: 0.4,
+                            ..Z
+                        },
+                    )
+                    .body(
+                        1.6,
+                        0.3,
+                        Look {
+                            pitch: 16.0,
+                            roll: -9.0,
+                            neck: [9.0, -3.0],
+                            lean: [6.0, 3.0],
+                            lid: [0.05; 2],
+                            frown: 0.2,
+                            brow_out: [0.6, 0.5],
+                            press: 0.5,
+                            ..Z
+                        },
+                    )
+                    .eyes(2.15, At::Other, 0.3)
+                    .body(2.2, 0.35, Look { pitch: 6.0, neck: [5.0, 0.0], lean: [4.0, 2.0], brow_out: [0.2, 0.5], ..Z })
+                    .thing(2.65, Turn(Kind::Folder, 0.0, 0.42))
+                    .hand_by(NEAR, 2.65, 0.42, edge(0.02), Pace::Fall)
+                    .eyes_free(3.0)
+                    .home(NEAR, 3.15, 0.45)
+                    .body(3.05, 0.5, Z),
+            )
+        }
+        "slide" => {
+            // Fingertips on it, a look, and across the table with a straight arm.
+            let from = left(s.who, room::paper(s.papers).transform_point3(Vec3::ZERO));
+            let start = s.pick(vec3(-17.0, 0.4, 12.0), vec3(-19.0, 1.0, 11.0));
+            let end = vec3(from.x + s.pick(-1.0, -4.0), 0.4, from.z - 1.0);
+            let h = |p: Vec3| on(On::Room, By::Tips, p, [0.92, -0.32, 0.12], [-0.25, 0.95, 0.1], FLAT);
+            let side = NEAR;
+            Score::new(3.0)
+                .eyes(0.0, At::Paper, 0.5)
+                .body(0.0, 0.35, Look { pitch: 6.0, lean: [1.0, 0.0], ..Z })
+                .thing(0.0, Bring(Kind::Sheet, start.to_array()))
+                .hand(side, 0.05, 0.35, h(start + vec3(-3.0, 0.4, 0.0)))
+                .thing(0.42, Take(Kind::Sheet, side))
+                .hand_by(side, 0.55, 0.7, h(end), Pace::Late)
+                .body_by(
+                    0.55,
+                    0.6,
+                    Look { pitch: 5.0, lean: [9.0, 0.0], neck: [4.0, 0.0], shoulder: [0.0, 3.0], twist: 8.0, ..Z },
+                    Pace::Late,
+                )
+                .thing(1.32, Leave(Kind::Sheet))
+                // It stays under the fingers until the other one has seen it.
+                .eyes(1.2, At::Other, 0.6)
+                .hand_by(side, 1.75, 0.15, h(end + vec3(0.0, 1.6, 0.0)), Pace::Quick)
+                .hand_by(side, 1.92, 0.12, h(end), Pace::Fall)
+                .home(side, 2.35, 0.5)
+                .eyes_free(2.5)
+                .body(2.35, 0.55, Z)
+        }
+        "fold" => {
+            // In three: over, press, over, press.
+            let c = s.pick(vec3(-23.0, 0.4, 15.0), vec3(-22.0, 1.3, 9.0));
+            let at = |dx: f32, dy: f32, dz: f32| c + vec3(dx, dy, dz);
+            let far = |p: Vec3| {
+                on(On::Room, By::Pinch, p, s.pick([-0.35, -0.30, 0.88], [0.25, -0.30, 0.90]), [0.0, 0.95, 0.3], PINCH)
+            };
+            let near = |p: Vec3| on(On::Room, By::Tips, p, [0.92, -0.35, -0.1], [-0.2, 0.95, 0.15], FLAT);
+            free_hand(
+                s,
+                FAR,
+                Score::new(3.6)
+                    .eyes(0.0, At::Hands, 0.75)
+                    .body(
+                        0.0,
+                        0.4,
+                        Look { pitch: 12.0, neck: [5.0, 0.0], lean: [3.0, 0.0], lid: [-0.12; 2], press: 0.5, ..Z },
+                    )
+                    .thing(0.0, Bring(Kind::Sheet, c.to_array()))
+                    .both(0.05, 0.4, far(at(6.0, 0.6, -4.0)), near(at(-7.0, 0.5, 2.0)))
+                    .thing(0.5, Turn(Kind::Sheet, 1.0, 0.35))
+                    .hand_by(FAR, 0.5, 0.2, far(at(3.0, 4.6, -4.0)), Pace::Soft)
+                    .hand_by(FAR, 0.7, 0.18, far(at(-0.5, 0.8, -4.0)), Pace::Fall)
+                    // The crease, with the side of the thumb.
+                    .hand(NEAR, 0.9, 0.2, near(at(-1.5, 0.6, -3.0)))
+                    .hand_by(NEAR, 1.12, 0.3, near(at(-1.5, 0.6, 4.0)), Pace::Even)
+                    .thing(1.5, Turn(Kind::Sheet, 2.0, 0.35))
+                    .hand(FAR, 1.3, 0.2, far(at(4.5, 1.4, -4.0)))
+                    .hand_by(FAR, 1.52, 0.18, far(at(1.0, 4.2, -4.0)), Pace::Soft)
+                    .hand_by(FAR, 1.7, 0.18, far(at(-2.0, 0.9, -4.0)), Pace::Fall)
+                    .hand(NEAR, 1.8, 0.18, near(at(-3.0, 0.7, -3.0)))
+                    .hand_by(NEAR, 2.0, 0.3, near(at(-3.0, 0.7, 4.0)), Pace::Even)
+                    .eyes_free(2.4)
+                    .body(2.35, 0.5, Look { pitch: 3.0, press: 0.4, ..Z })
+                    .home(FAR, 2.35, 0.45)
+                    .home(NEAR, 2.9, 0.45)
+                    .body(3.0, 0.5, Z)
+                    .thing(3.5, Gone(Kind::Sheet)),
+            )
+        }
+        "pencil_down" if his => {
+            // Whatever his hands were doing, they stop. Flat on the table.
+            Score::new(2.2)
+                .hand_by(NEAR, 0.0, 0.33, lay(s, NEAR, -38.0, 15.0, 4.0, FLAT), Pace::Fall)
+                .body(0.0, 0.3, Look { neck: [-3.0, 0.0], brow_out: [0.4; 2], shoulder: [1.5; 2], ..Z })
+                .eyes(0.2, At::Other, 0.75)
+                .body(1.4, 0.6, Z)
+                .home(NEAR, 1.6, 0.5)
+                .eyes_free(1.9)
+        }
+        "pencil_down" => {
+            // Laid down parallel to the page. Then there is nothing between her and them.
+            let c = Score::new(2.6)
+                .body(0.0, 0.4, Look { pitch: 6.0, ..Z })
+                .eyes(0.0, At::Paper, 0.3)
+                .eyes(0.35, At::You, 0.8)
+                .hand(FAR, 0.05, 0.4, lay(s, FAR, -23.0, 3.0, 3.9, RELAX))
+                .body(
+                    0.4,
+                    0.45,
+                    Look { pitch: -2.0, neck: [-2.0, 0.0], lean: [-2.0, 0.0], brow_out: [0.3; 2], press: 0.3, ..Z },
+                )
+                .eyes_free(2.1)
+                .body(2.0, 0.6, Z)
+                .home(FAR, 2.1, 0.5);
+            if s.pencil { c.after(0.42, lay_pencil(s)) } else { c }
+        }
+        "tap" => {
+            let mut c = Score::new(0.0).eyes(0.0, At::You, 0.45).body(
+                0.0,
+                0.3,
+                Look { roll: -4.0, press: 0.5, lid: [-0.08; 2], brow_out: [0.0, 0.5], frown: 0.2, ..Z },
+            );
+            let at = |up: f32| {
+                if s.pencil {
+                    let q = left(s.who, room::pad().transform_point3(vec3(-1.0, 0.05, 0.0)));
+                    on(
+                        On::Room,
+                        By::Pencil,
+                        q + vec3(0.0, up, 0.0),
+                        [0.78, -0.16 + up * 0.07, 0.58],
+                        [-0.10, 0.62, -0.78],
+                        PENCIL,
+                    )
+                } else {
+                    let mut p = REST;
+                    p.f[0] = [0.05 - up * 0.16, 0.42, 0.2, 0.05];
+                    let w = s.pick([-40.0, 4.4, 14.5], [-45.0, 3.9, 13.5]);
+                    hold(On::Room, By::Wrist, w, [0.95, -0.10, 0.28], [0.0, 1.0, 0.2], p)
+                }
+            };
+            let side = if s.pencil { FAR } else { NEAR };
+            c = c.hand(side, 0.0, 0.3, at(2.4));
+            let mut t = 0.38;
+            // Three even ones, a wait, and two more that mean it.
+            for (k, gap) in [0.33, 0.33, 0.62, 0.25, 0.5].into_iter().enumerate() {
+                let high = if k > 2 { 3.6 } else { 2.4 };
+                c = c.hand_by(side, t, 0.085, at(0.0), Pace::Fall).hand_by(side, t + 0.1, 0.13, at(high), Pace::Quick);
+                t += gap;
+            }
+            c = c.hand_by(side, t - 0.2, 0.085, at(0.0), Pace::Fall);
+            c = c.body(t, 0.5, Z).eyes_free(t).home(side, t + 0.1, 0.4);
+            c.len = t + 0.6;
+            c
+        }
+        "count" => {
+            // Fingers up one after another, back of the hand to you, and he looks at them as if they might disagree.
+            let n = 3 + (s.dice(3) * 2.99) as usize;
+            let at = |k: usize, up: f32| {
+                air(
+                    NEAR,
+                    8.0,
+                    17.0 + up,
+                    21.0,
+                    [0.10, 0.96, 0.10],
+                    [-0.35, 0.10, 0.93],
+                    if k == 0 { FIST } else { count(k) },
+                )
+            };
+            let mut c = Score::new(0.0)
+                .eyes(0.0, At::Hands, 0.7)
+                .body(
+                    0.0,
+                    0.4,
+                    Look { pitch: -2.0, neck: [-2.0, 0.0], brow_in: [0.4; 2], brow_out: [0.4; 2], roll: 4.0, ..Z },
+                )
+                .hand(NEAR, 0.0, 0.42, at(0, 0.0));
+            let mut t = 0.5;
+            for k in 1..=n {
+                c = c.hand_by(NEAR, t, 0.1, at(k, 1.2), Pace::Quick).hand_by(
+                    NEAR,
+                    t + 0.12,
+                    0.12,
+                    at(k, 0.0),
+                    Pace::Fall,
+                );
+                c = c.body(
+                    t,
+                    0.1,
+                    Look {
+                        pitch: 2.0,
+                        neck: [-2.0, 0.0],
+                        brow_in: [0.4; 2],
+                        brow_out: [0.4; 2],
+                        roll: 4.0,
+                        jaw: 0.08,
+                        ..Z
+                    },
+                );
+                c = c.body(
+                    t + 0.12,
+                    0.16,
+                    Look { pitch: -2.0, neck: [-2.0, 0.0], brow_in: [0.4; 2], brow_out: [0.4; 2], roll: 4.0, ..Z },
+                );
+                t += s.about(60 + k as u32, 0.36, 0.08);
+            }
+            c = c.eyes(t, At::Other, 0.6).eyes_free(t + 0.8).home(NEAR, t + 0.7, 0.5).body(t + 0.7, 0.5, Z);
+            c.len = t + 1.25;
+            c
+        }
+        // ------------------------------------------------------------------ eyes
+        "glance" => Score::new(1.35)
+            .eyes(0.0, At::You, 0.22)
+            .body(0.08, 0.25, Look { lid: [0.12; 2], brow_out: [0.25; 2], roll: -1.5, ..Z })
+            .eyes_free(0.85)
+            .body(0.95, 0.3, Z),
+        "stare" => Score::new(3.4)
+            .eyes(0.0, At::You, 0.92)
+            .still(0.3, 2.9)
+            .body(
+                0.1,
+                0.5,
+                Look {
+                    neck: [4.0, 0.0],
+                    lean: [3.0, 0.0],
+                    frown: 0.25,
+                    press: 0.45,
+                    lid: [0.12; 2],
+                    lower: [-0.1; 2],
+                    twist: -7.0,
+                    ..Z
+                },
+            )
+            .body(2.8, 0.55, Z)
+            .eyes_free(2.95),
+        "watch_mouth" => Score::new(2.8)
+            .eyes(0.0, At::Mouth, 0.8)
+            .body(
+                0.05,
+                0.4,
+                Look {
+                    roll: 6.0,
+                    neck: [4.0, -2.0],
+                    lean: [4.0, -2.0],
+                    lid: [-0.12; 2],
+                    lower: [-0.12; 2],
+                    frown: 0.35,
+                    brow_in: [-0.2; 2],
+                    ..Z
+                },
+            )
+            // The lips try it.
+            .body(
+                1.0,
+                0.12,
+                Look {
+                    roll: 6.0,
+                    neck: [4.0, -2.0],
+                    lean: [4.0, -2.0],
+                    lid: [-0.12; 2],
+                    lower: [-0.12; 2],
+                    frown: 0.35,
+                    brow_in: [-0.2; 2],
+                    jaw: 0.14,
+                    wide: -0.3,
+                    ..Z
+                },
+            )
+            .body(
+                1.2,
+                0.12,
+                Look {
+                    roll: 6.0,
+                    neck: [4.0, -2.0],
+                    lean: [4.0, -2.0],
+                    lid: [-0.12; 2],
+                    lower: [-0.12; 2],
+                    frown: 0.35,
+                    brow_in: [-0.2; 2],
+                    jaw: 0.02,
+                    wide: 0.2,
+                    ..Z
+                },
+            )
+            .body(
+                1.45,
+                0.12,
+                Look {
+                    roll: 6.0,
+                    neck: [4.0, -2.0],
+                    lean: [4.0, -2.0],
+                    lid: [-0.12; 2],
+                    lower: [-0.12; 2],
+                    frown: 0.35,
+                    brow_in: [-0.2; 2],
+                    jaw: 0.10,
+                    wide: -0.1,
+                    ..Z
+                },
+            )
+            .body(
+                1.65,
+                0.15,
+                Look {
+                    roll: 6.0,
+                    neck: [4.0, -2.0],
+                    lean: [4.0, -2.0],
+                    lid: [-0.12; 2],
+                    lower: [-0.12; 2],
+                    frown: 0.4,
+                    brow_in: [-0.2; 2],
+                    press: 0.4,
+                    ..Z
+                },
+            )
+            .eyes_free(2.35)
+            .body(2.3, 0.5, Z),
+        "look_across" => Score::new(2.7)
+            .eyes(0.0, At::Other, 0.95)
+            .body(
+                0.1,
+                0.45,
+                Look { neck: [2.0, 0.0], twist: 9.0, lean: [2.0, 1.5], brow_out: [0.7, 0.3], lid: [0.08; 2], ..Z },
+            )
+            .eyes_free(2.2)
+            .body(2.1, 0.55, Z),
+        "look_down" => Score::new(2.6)
+            .eyes(0.0, At::Hands, 0.7)
+            .body(
+                0.0,
+                0.5,
+                Look { pitch: 9.0, neck: [7.0, 0.0], lid: [-0.12; 2], brow_in: [0.4; 2], shoulder: [-1.0; 2], ..Z },
+            )
+            .eyes_free(2.05)
+            .body(2.0, 0.55, Z),
+        "look_window" => Score::new(3.0)
+            .eyes(0.0, At::Window, 0.9)
+            .body(
+                0.1,
+                0.6,
+                Look {
+                    neck: [-3.0, 0.0],
+                    twist: s.pick(-22.0, 4.0),
+                    lean: [-1.0, s.pick(-3.0, 1.0)],
+                    brow_in: [0.35; 2],
+                    brow_out: [0.35; 2],
+                    shoulder: [1.0, -1.0],
+                    jaw: 0.05,
+                    ..Z
+                },
+            )
+            .eyes_free(2.35)
+            .body(2.3, 0.6, Z),
+        "look_tape" => Score::new(2.4)
+            .eyes(0.0, At::Tape, 0.6)
+            .body(
+                0.1,
+                0.4,
+                Look { neck: [4.0, 0.0], lean: [2.0, 1.0], lid: [0.12; 2], brow_in: [0.2; 2], press: 0.3, ..Z },
+            )
+            // And to you, quickly: is it on?
+            .eyes(1.5, At::You, 0.25)
+            .eyes_free(2.0)
+            .body(1.9, 0.45, Z),
+        "look_paper" => Score::new(3.0)
+            .eyes(0.0, At::Paper, 0.75)
+            .body(0.0, 0.5, Look { pitch: 6.0, neck: [6.0, 0.0], lean: [4.0, 1.0], lid: [-0.1; 2], frown: 0.35, ..Z })
+            .body(
+                1.2,
+                0.35,
+                Look {
+                    pitch: 8.0,
+                    roll: 7.0,
+                    neck: [6.0, 3.0],
+                    lean: [5.0, 1.0],
+                    lid: [-0.1; 2],
+                    frown: 0.45,
+                    brow_in: [0.2, -0.2],
+                    ..Z
+                },
+            )
+            .eyes_free(2.5)
+            .body(2.4, 0.55, Z),
+        // ------------------------------------------------------------------ body
+        "lean_in" => Score::new(3.3)
+            .body(0.0, 0.2, Look { lean: [-1.0, 0.0], ..Z })
+            .body(
+                0.17,
+                0.5,
+                Look {
+                    lean: [10.0, 0.0],
+                    neck: [6.0, 0.0],
+                    shoulder: [1.5; 2],
+                    frown: 0.2,
+                    lid: [0.08; 2],
+                    pitch: -4.0,
+                    ..Z
+                },
+            )
+            .body(2.6, 0.7, Z),
+        "lean_back" => Score::new(3.6)
+            .body(0.0, 0.17, Look { lean: [1.5, 0.0], breath: 0.4, ..Z })
+            .body(
+                0.17,
+                0.6,
+                Look {
+                    lean: [-9.0, 0.0],
+                    neck: [-7.0, 0.0],
+                    pitch: -3.0,
+                    shoulder: [-1.5; 2],
+                    brow_out: [0.3, 0.5],
+                    lid: [-0.14; 2],
+                    breath: -0.4,
+                    ..Z
+                },
+            )
+            .both(
+                0.25,
+                0.55,
+                s.pick(lay(s, FAR, -23.0, 1.0, 4.0, RELAX), lay(s, FAR, -25.0, -1.0, 4.0, RELAX)),
+                s.pick(lay(s, NEAR, -44.5, 9.0, 4.0, RELAX), lay(s, NEAR, -46.0, 8.0, 3.8, RELAX)),
+            )
+            .body(2.8, 0.75, Z)
+            .both_home(2.9, 0.6)
+            .pencilled(s),
+        "sit_up" => Score::new(2.4)
+            .body(0.0, 0.17, Look { lean: [2.0, 0.0], neck: [2.0, 0.0], shoulder: [-1.0; 2], ..Z })
+            .body_by(
+                0.15,
+                0.36,
+                Look {
+                    lean: [-5.0, 0.0],
+                    neck: [-9.0, 0.0],
+                    pitch: -2.0,
+                    shoulder: [2.5; 2],
+                    breath: 0.8,
+                    brow_out: [0.7; 2],
+                    brow_in: [0.4; 2],
+                    lid: [0.22; 2],
+                    ..Z
+                },
+                Pace::Quick,
+            )
+            .body(
+                0.6,
+                0.3,
+                Look {
+                    lean: [-4.0, 0.0],
+                    neck: [-7.0, 0.0],
+                    shoulder: [0.0; 2],
+                    breath: 0.3,
+                    brow_out: [0.4; 2],
+                    lid: [0.12; 2],
+                    ..Z
+                },
+            )
+            .body(1.7, 0.7, Z),
+        "shift" => {
+            let k = if s.dice(5) < 0.5 { 1.0 } else { -1.0 };
+            Score::new(1.7)
+                .body(
+                    0.0,
+                    0.25,
+                    Look { lean: [2.0, 2.5 * k], shoulder: [2.5 + 1.5 * k, 2.5 - 1.5 * k], neck: [2.0, -2.0 * k], ..Z },
+                )
+                .body(
+                    0.28,
+                    0.35,
+                    Look {
+                        lean: [-1.5, -4.0 * k],
+                        twist: 5.0 * k,
+                        shoulder: [1.0 - 2.0 * k, 1.0 + 2.0 * k],
+                        neck: [0.0, 3.0 * k],
+                        press: 0.3,
+                        breath: 0.4,
+                        ..Z
+                    },
+                )
+                .body(0.75, 0.3, Look { lean: [0.0, -1.5 * k], twist: 2.0 * k, shoulder: [-1.0; 2], breath: -0.2, ..Z })
+                .body(1.1, 0.5, Z)
+        }
+        "freeze" => Score::new(2.7)
+            .still(0.0, 2.1)
+            .body_by(
+                0.0,
+                0.17,
+                Look {
+                    neck: [-3.0, 0.0],
+                    lean: [-1.5, 0.0],
+                    shoulder: [3.5; 2],
+                    lid: [0.45; 2],
+                    lower: [0.2; 2],
+                    brow_out: [0.35; 2],
+                    brow_in: [0.35; 2],
+                    press: 0.4,
+                    breath: 0.5,
+                    flare: 0.5,
+                    ..Z
+                },
+                Pace::Quick,
+            )
+            .body(2.05, 0.5, Look { breath: -0.5, shoulder: [-0.5; 2], ..Z })
+            .body(2.5, 0.2, Z),
+        "shrug" => {
+            let open =
+                |side: usize, up: f32| air(side, 23.0, 7.0 + up, 24.0, [0.70, 0.10, 0.70], [0.15, -0.97, 0.15], OFFER);
+            free_hand(
+                s,
+                FAR,
+                Score::new(2.3)
+                    .body(0.0, 0.17, Look { shoulder: [-1.0; 2], ..Z })
+                    .both(0.05, 0.33, open(FAR, 0.0), open(NEAR, 0.0))
+                    .body_by(
+                        0.12,
+                        0.33,
+                        Look {
+                            shoulder: [8.0, 9.0],
+                            roll: -10.0,
+                            neck: [2.0, -4.0],
+                            brow_in: [0.8; 2],
+                            brow_out: [0.9; 2],
+                            corner: [-0.8; 2],
+                            pout: 0.7,
+                            press: 0.3,
+                            lid: [-0.12; 2],
+                            ..Z
+                        },
+                        Pace::Quick,
+                    )
+                    .hand(FAR, 0.42, 0.2, open(FAR, -1.0))
+                    .hand(NEAR, 0.42, 0.2, open(NEAR, -1.0))
+                    .body(1.25, 0.35, Look { roll: -4.0, corner: [-0.3; 2], ..Z })
+                    .both_home(1.3, 0.42)
+                    .body(1.7, 0.5, Z),
+            )
+        }
+        "nod" => {
+            let k = s.pick(1.0, 0.75);
+            Score::new(1.7)
+                .body(0.0, 0.15, Look { pitch: -3.0 * k, ..Z })
+                .body(0.16, 0.18, Look { pitch: 13.0 * k, neck: [3.0, 0.0], lid: [-0.1; 2], ..Z })
+                .body(0.36, 0.2, Look { pitch: -2.0 * k, ..Z })
+                .body(0.6, 0.18, Look { pitch: 9.0 * k, neck: [2.0, 0.0], lid: [-0.1; 2], ..Z })
+                .body(0.8, 0.25, Look { pitch: 0.0, ..Z })
+                .body(1.1, 0.2, Look { pitch: 4.0 * k, ..Z })
+                .body(1.35, 0.3, Z)
+        }
+        "shake_head" => {
+            let k = s.pick(1.0, 0.8);
+            let l = |y: f32, r: f32| Look {
+                yaw: y * k,
+                roll: r,
+                pitch: 2.0,
+                brow_in: [0.2, 0.2],
+                press: 0.4,
+                corner: [-0.2; 2],
+                lid: [-0.1; 2],
+                ..Z
+            };
+            Score::new(2.0)
+                .body(0.0, 0.2, l(12.0, 1.0))
+                .body(0.22, 0.25, l(-14.0, -2.0))
+                .body(0.5, 0.25, l(12.0, 1.5))
+                .body(0.78, 0.25, l(-9.0, -1.0))
+                .body(1.06, 0.25, l(5.0, 0.5))
+                .body(1.35, 0.4, Z)
+        }
+        "wince" => Score::new(1.5)
+            .body_by(
+                0.0,
+                0.12,
+                Look {
+                    yaw: -12.0,
+                    roll: -7.0,
+                    pitch: 6.0,
+                    neck: [-3.0, -4.0],
+                    lid: [-1.3; 2],
+                    lower: [-0.35; 2],
+                    cheek: 0.9,
+                    corner: [0.25, 0.5],
+                    wide: 0.8,
+                    upper_lip: 0.8,
+                    frown: 1.1,
+                    brow_in: [-0.6; 2],
+                    brow_out: [-0.5; 2],
+                    shoulder: [5.0, 6.0],
+                    lean: [-3.0, -2.0],
+                    ..Z
+                },
+                Pace::Quick,
+            )
+            .body(
+                0.45,
+                0.25,
+                Look {
+                    yaw: -8.0,
+                    roll: -4.0,
+                    pitch: 4.0,
+                    lid: [-0.5; 2],
+                    cheek: 0.5,
+                    wide: 0.4,
+                    frown: 0.8,
+                    shoulder: [3.0, 3.0],
+                    lean: [-2.0, -1.0],
+                    ..Z
+                },
+            )
+            .body(0.95, 0.45, Z),
+        "whisper" => {
+            // Over to you, with the other hand between the words and whoever should not hear them.
+            let m = f.mouth;
+            let shield = on(On::Head, By::Palm, m + vec3(5.6, 1.6, 3.6), [-0.12, 0.95, 0.28], [0.97, 0.1, -0.2], PALM);
+            free_hand(
+                s,
+                FAR,
+                Score::new(3.0)
+                    .eyes(0.0, At::Other, 0.2)
+                    .eyes(0.4, At::You, 0.75)
+                    .body(
+                        0.05,
+                        0.6,
+                        Look {
+                            lean: [6.0, -9.0],
+                            twist: -14.0,
+                            neck: [6.0, -5.0],
+                            roll: -5.0,
+                            shoulder: [3.0, 1.0],
+                            lid: [-0.1; 2],
+                            brow_in: [0.3; 2],
+                            jaw: 0.08,
+                            ..Z
+                        },
+                    )
+                    .hand(FAR, 0.15, 0.55, shield)
+                    .eyes(1.7, At::Other, 0.1)
+                    .eyes_free(2.2)
+                    .home(FAR, 2.2, 0.5)
+                    .body(2.2, 0.65, Z),
+            )
+        }
+        // ------------------------------------------------------------------ hands
+        "hide_hands" => {
+            let lap = |side: usize| {
+                let k = if side == FAR { 1.0 } else { -1.0 };
+                hold(On::Seat, By::Wrist, [7.5 * k, -7.0, 11.5], [-0.75 * k, -0.35, 0.45], [0.2 * k, 0.9, 0.3], RELAX)
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(6.5)
+                    .hand(FAR, 0.0, 0.5, lap(FAR))
+                    .hand(NEAR, 0.1, 0.5, lap(NEAR))
+                    .body(0.0, 0.5, Look { shoulder: [2.5, 2.5], lean: [1.5, 0.0], neck: [2.0, 0.0], press: 0.3, ..Z })
+                    .eyes(0.0, At::Hands, 0.3)
+                    .eyes(0.5, At::Other, 0.4)
+                    .eyes_free(1.2)
+                    .body(5.4, 0.8, Z)
+                    .home(FAR, 5.5, 0.6)
+                    .home(NEAR, 5.7, 0.6),
+            )
+        }
+        "open_hands" => {
+            let palm = |side: usize| {
+                if side == FAR {
+                    hold(
+                        On::Room,
+                        By::Wrist,
+                        s.pick([-14.5, 5.6, 1.5], [-17.0, 5.4, 2.0]),
+                        [0.35, 0.05, 0.93],
+                        [0.1, -1.0, 0.1],
+                        OFFER,
+                    )
+                } else {
+                    hold(
+                        On::Room,
+                        By::Wrist,
+                        s.pick([-35.5, 5.6, 18.0], [-38.0, 5.4, 17.0]),
+                        [0.88, 0.05, 0.46],
+                        [-0.1, -1.0, 0.1],
+                        OFFER,
+                    )
+                }
+            };
+            let up = |h: Hold| h.moved([0.0, 5.0, 0.0]);
+            free_hand(
+                s,
+                FAR,
+                Score::new(3.0)
+                    .both(0.0, 0.33, up(palm(FAR)), up(palm(NEAR)))
+                    .both(0.36, 0.2, palm(FAR), palm(NEAR))
+                    .body(
+                        0.05,
+                        0.4,
+                        Look {
+                            shoulder: [2.0, 2.0],
+                            brow_in: [0.7; 2],
+                            brow_out: [0.5; 2],
+                            neck: [-2.0, 0.0],
+                            pitch: -2.0,
+                            lean: [2.0, 0.0],
+                            lid: [0.1; 2],
+                            ..Z
+                        },
+                    )
+                    .eyes(0.2, At::Other, 0.7)
+                    .eyes_free(1.6)
+                    .both_home(2.2, 0.5)
+                    .body(2.2, 0.6, Z),
+            )
+        }
+        "point" => {
+            // The whole arm behind one finger.
+            let (h0, h1) = (
+                air(NEAR, 13.0, 15.0, 19.0, [0.35, 0.25, 0.9], [0.0, 0.95, 0.2], POINT),
+                hold(
+                    On::Room,
+                    By::Index,
+                    s.pick([-2.0, 21.0, 9.0], [-6.0, 20.0, 9.0]),
+                    [0.95, 0.10, -0.12],
+                    [-0.1, 0.85, 0.5],
+                    POINT,
+                ),
+            );
+            Score::new(2.3)
+                .eyes(0.0, At::Other, 0.85)
+                .hand(NEAR, 0.0, 0.3, h0)
+                .hand_by(NEAR, 0.3, 0.25, h1, Pace::Quick)
+                .body_by(
+                    0.25,
+                    0.3,
+                    Look {
+                        lean: [5.0, 0.0],
+                        twist: 14.0,
+                        neck: [4.0, 0.0],
+                        shoulder: [0.0, 3.0],
+                        frown: 0.4,
+                        brow_in: [-0.3; 2],
+                        ..Z
+                    },
+                    Pace::Quick,
+                )
+                .hand_by(NEAR, 0.75, 0.12, h1.moved([0.0, 1.4, 0.0]), Pace::Quick)
+                .hand_by(NEAR, 0.9, 0.12, h1.moved([1.5, 0.0, 0.0]), Pace::Fall)
+                .home(NEAR, 1.55, 0.45)
+                .eyes_free(1.8)
+                .body(1.55, 0.6, Z)
+        }
+        "rub_knee" => {
+            let knee =
+                |z: f32| hold(On::Seat, By::Wrist, [-12.0, -7.5, z], [0.1, -0.35, 0.92], [-0.1, 0.95, 0.3], RELAX);
+            let mut c = Score::new(3.9).hand(NEAR, 0.0, 0.5, knee(9.0)).eyes(0.3, At::Nowhere, 0.5).body(
+                0.0,
+                0.5,
+                Look { lean: [4.0, -3.0], shoulder: [0.0, -3.0], neck: [3.0, 2.0], press: 0.4, ..Z },
+            );
+            for k in 0..4 {
+                let t = 0.6 + 0.55 * k as f32;
+                c = c
+                    .hand(NEAR, t, 0.25, knee(15.0))
+                    .hand(NEAR, t + 0.28, 0.25, knee(9.0))
+                    .body(t, 0.25, Look { lean: [6.5, -3.5], shoulder: [0.5, -4.5], neck: [4.0, 2.0], press: 0.4, ..Z })
+                    .body(
+                        t + 0.28,
+                        0.25,
+                        Look { lean: [3.0, -3.0], shoulder: [0.0, -1.0], neck: [3.0, 2.0], press: 0.4, ..Z },
+                    );
+            }
+            c.home(NEAR, 3.1, 0.55).eyes_free(3.0).body(3.0, 0.7, Z)
+        }
+        "touch_chin" => {
+            let at = |dx: f32, dy: f32| {
+                on(On::Head, By::Pinch, f.chin + vec3(dx, dy, 1.6), [0.50, 0.80, -0.30], [-0.45, 0.25, 0.85], CHIN)
+            };
+            Score::new(3.4)
+                .hand(NEAR, 0.0, 0.5, at(0.0, 0.0))
+                .eyes(0.2, At::Nowhere, 0.4)
+                .body(
+                    0.1,
+                    0.5,
+                    Look {
+                        lean: [4.0, -1.5],
+                        roll: -5.0,
+                        neck: [4.0, -2.0],
+                        pitch: 2.0,
+                        pout: 0.3,
+                        lid: [-0.08; 2],
+                        frown: 0.25,
+                        brow_out: [0.0, 0.5],
+                        ..Z
+                    },
+                )
+                .hand(NEAR, 1.0, 0.25, at(-1.2, -0.6))
+                .hand(NEAR, 1.35, 0.25, at(0.6, 0.0))
+                .hand(NEAR, 1.7, 0.25, at(-0.8, -0.6))
+                .eyes_free(2.2)
+                .home(NEAR, 2.65, 0.5)
+                .body(2.65, 0.6, Z)
+        }
+        "rub_eyes" => {
+            // Thumb and forefinger into the corners of the eyes; hers go under the glasses.
+            let at = |dx: f32, dy: f32| {
+                on(
+                    On::Head,
+                    By::Pinch,
+                    vec3(dx, -0.6 + dy, f.eye.z + 2.0),
+                    [0.28, 0.88, -0.38],
+                    [-0.25, 0.38, 0.9],
+                    CHIN,
+                )
+            };
+            Score::new(3.2)
+                .eyes(0.0, At::Hands, 0.6)
+                .hand(NEAR, 0.05, 0.45, at(0.0, 0.0))
+                .body(
+                    0.0,
+                    0.5,
+                    Look {
+                        pitch: 12.0,
+                        neck: [9.0, 0.0],
+                        lean: [6.0, 0.0],
+                        lid: [-1.4; 2],
+                        frown: 0.7,
+                        brow_in: [0.4; 2],
+                        shoulder: [-1.0, 1.0],
+                        corner: [-0.3; 2],
+                        press: 0.3,
+                        ..Z
+                    },
+                )
+                .hand(NEAR, 0.7, 0.2, at(0.9, -0.5))
+                .hand(NEAR, 0.95, 0.2, at(-0.9, 0.3))
+                .hand(NEAR, 1.2, 0.2, at(0.8, -0.3))
+                .hand(NEAR, 1.45, 0.25, at(-0.2, 0.6))
+                .body(
+                    1.9,
+                    0.35,
+                    Look {
+                        pitch: 6.0,
+                        neck: [5.0, 0.0],
+                        lean: [4.0, 0.0],
+                        lid: [-0.35; 2],
+                        frown: 0.3,
+                        breath: -0.3,
+                        ..Z
+                    },
+                )
+                .home(NEAR, 1.95, 0.5)
+                .eyes_free(2.4)
+                .body(2.5, 0.6, Z)
+        }
+        "cover_face" => {
+            let at = |side: usize, y: f32| {
+                let k = if side == FAR { 1.0 } else { -1.0 };
+                on(
+                    On::Head,
+                    By::Palm,
+                    vec3(3.6 * k, -3.0 + y, f.eye.z + 2.6),
+                    [-0.25 * k, 0.95, -0.18],
+                    [0.35 * k, 0.12, 0.93],
+                    COVER,
+                )
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(4.6)
+                    .eyes(0.0, At::Hands, 0.8)
+                    .body(
+                        0.0,
+                        0.55,
+                        Look {
+                            pitch: 16.0,
+                            neck: [16.0, 0.0],
+                            lean: [11.0, 0.0],
+                            lid: [-1.3; 2],
+                            brow_in: [1.0; 2],
+                            frown: 0.5,
+                            corner: [-0.8; 2],
+                            shoulder: [3.0, 3.0],
+                            ..Z
+                        },
+                    )
+                    .hand(FAR, 0.05, 0.5, at(FAR, 0.0))
+                    .hand(NEAR, 0.12, 0.5, at(NEAR, 0.0))
+                    .body(
+                        1.1,
+                        0.5,
+                        Look {
+                            pitch: 18.0,
+                            neck: [18.0, 0.0],
+                            lean: [13.0, 0.0],
+                            lid: [-1.3; 2],
+                            brow_in: [1.0; 2],
+                            frown: 0.5,
+                            corner: [-0.8; 2],
+                            shoulder: [5.0, 5.0],
+                            breath: 0.8,
+                            ..Z
+                        },
+                    )
+                    .body(
+                        1.7,
+                        0.7,
+                        Look {
+                            pitch: 18.0,
+                            neck: [18.0, 0.0],
+                            lean: [13.0, 0.0],
+                            lid: [-1.3; 2],
+                            brow_in: [1.0; 2],
+                            frown: 0.5,
+                            corner: [-0.8; 2],
+                            shoulder: [1.0, 1.0],
+                            breath: -0.4,
+                            ..Z
+                        },
+                    )
+                    // Down over the face, and off.
+                    .hand(FAR, 2.9, 0.4, at(FAR, -4.5))
+                    .hand(NEAR, 2.9, 0.4, at(NEAR, -4.5))
+                    .body(
+                        2.9,
+                        0.6,
+                        Look { pitch: 8.0, neck: [9.0, 0.0], lean: [6.0, 0.0], lid: [-0.2; 2], brow_in: [0.6; 2], ..Z },
+                    )
+                    .eyes_free(3.5)
+                    .both_home(3.35, 0.55)
+                    .body(3.7, 0.8, Z),
+            )
+        }
+        "glasses" if his => return gesture("rub_eyes", s),
+        "glasses" => {
+            let hinge = vec3(-5.6, -1.1, 6.6);
+            let grab = |p: Vec3| on(On::Head, By::Pinch, p, [0.42, 0.70, 0.35], [-0.80, 0.15, 0.55], PINCH);
+            let held = |x: f32, y: f32, tip: f32| {
+                hold(On::Chest, By::Pinch, [x, y, 21.0], [0.70, 0.35 + tip, 0.45], [-0.45, 0.45, 0.75], PINCH)
+            };
+            let rub = |x: f32, y: f32| {
+                hold(On::Chest, By::Pinch, [x, y, 21.5], [-0.70, 0.10, 0.60], [0.35, 0.75, 0.50], PINCH)
+            };
+            let down =
+                Look { pitch: 12.0, neck: [6.0, 0.0], lean: [2.0, 0.0], lid: [-0.16; 2], frown: 0.15, press: 0.3, ..Z };
+            let mut c = Score::new(6.2)
+                .hand(NEAR, 0.0, 0.45, grab(hinge))
+                .body(0.0, 0.45, Look { pitch: 6.0, lid: [-0.3; 2], ..Z })
+                .thing(0.5, Take(Kind::Glasses, NEAR))
+                .hand(NEAR, 0.52, 0.25, grab(hinge + vec3(0.0, -0.5, 6.0)))
+                .hand(NEAR, 0.78, 0.4, held(-4.0, 13.0, 0.0))
+                .eyes(0.8, At::Hands, 0.7)
+                .body(0.8, 0.45, down)
+                .hand(FAR, 0.9, 0.45, rub(2.6, 13.5));
+            for k in 0..6 {
+                let t = 1.4 + 0.25 * k as f32;
+                let up = if k % 2 == 0 { 1.0 } else { -0.6 };
+                c = c.hand_by(FAR, t, 0.22, rub(2.6 - 0.8 * up, 13.5 + up), Pace::Soft);
+            }
+            c = c
+                // Up to the light.
+                .home(FAR, 3.0, 0.5)
+                .hand(NEAR, 3.0, 0.45, held(-2.0, 25.0, 0.3))
+                .eyes(3.0, At::Spot(vec3(-1.5, 44.0, 12.0)), 0.7)
+                .body(
+                    3.0,
+                    0.45,
+                    Look { pitch: -5.0, neck: [-4.0, 0.0], lid: [-0.35; 2], lower: [-0.2; 2], frown: 0.3, ..Z },
+                )
+                .hand(NEAR, 4.2, 0.4, grab(hinge + vec3(0.0, -0.4, 5.0)))
+                .hand(NEAR, 4.6, 0.25, grab(hinge))
+                .body(4.2, 0.45, Look { pitch: 5.0, lid: [-0.5; 2], ..Z })
+                .thing(4.9, Leave(Kind::Glasses))
+                .eyes_free(4.9)
+                .body(4.95, 0.2, Look { pitch: 1.0, lid: [0.15; 2], brow_out: [0.4; 2], ..Z })
+                .home(NEAR, 5.0, 0.5)
+                .body(5.4, 0.5, Z);
+            free_hand(s, FAR, c)
+        }
+        "warm_hands" if his => {
+            // The lamp is not his. He blows into his hands and rubs them.
+            let up = |side: usize, y: f32| {
+                let k = if side == FAR { 1.0 } else { -1.0 };
+                on(
+                    On::Head,
+                    By::Palm,
+                    f.mouth + vec3(2.4 * k, -2.6 + y, 7.0),
+                    [-0.42 * k, 0.86, -0.25],
+                    [0.86 * k, 0.15, 0.45],
+                    PALM,
+                )
+            };
+            let mut c = Score::new(3.9)
+                .hand(FAR, 0.0, 0.5, up(FAR, 0.0))
+                .hand(NEAR, 0.06, 0.5, up(NEAR, 0.0))
+                .eyes(0.1, At::Hands, 0.4)
+                .body(
+                    0.0,
+                    0.5,
+                    Look { pitch: 8.0, neck: [8.0, 0.0], lean: [5.0, 0.0], shoulder: [5.0, 5.0], breath: 0.7, ..Z },
+                )
+                .body(
+                    0.75,
+                    0.6,
+                    Look {
+                        pitch: 9.0,
+                        neck: [9.0, 0.0],
+                        lean: [5.0, 0.0],
+                        shoulder: [4.0, 4.0],
+                        breath: -0.5,
+                        wide: -1.0,
+                        pout: 0.6,
+                        jaw: 0.14,
+                        cheek: 0.3,
+                        ..Z
+                    },
+                );
+            for k in 0..5 {
+                let t = 1.5 + 0.26 * k as f32;
+                let d = if k % 2 == 0 { 1.6 } else { -1.6 };
+                c = c.hand(FAR, t, 0.24, up(FAR, d - 2.0)).hand(NEAR, t, 0.24, up(NEAR, -d - 2.0));
+            }
+            c.body(1.5, 0.4, Look { pitch: 6.0, neck: [6.0, 0.0], lean: [4.0, 0.0], shoulder: [5.0, 5.0], ..Z })
+                .eyes_free(2.8)
+                .both_home(2.95, 0.55)
+                .body(2.95, 0.7, Z)
+        }
+        "warm_hands" => {
+            // Both palms on the lamp's shade, and for a moment she is nobody's inspector.
+            let l = left(s.who, room::LAMP);
+            let r = room::LAMP_RADIUS;
+            // Towards her along the rim, one hand on each side.
+            let palm = |a: f32, f: [f32; 3], b: [f32; 3]| {
+                on(On::Room, By::Palm, l + vec3(-a.cos() * r, -1.0, a.sin() * r), f, b, PALM)
+            };
+            let far = palm(-0.85, [0.55, 0.62, 0.55], [-0.45, 0.45, -0.75]);
+            let near = palm(0.75, [0.62, 0.62, -0.45], [-0.55, 0.40, 0.72]);
+            free_hand(
+                s,
+                FAR,
+                Score::new(4.6)
+                    .eyes(0.0, At::Spot(vec3(-1.5, 44.0, 10.0)), 0.6)
+                    .body(
+                        0.0,
+                        0.65,
+                        Look {
+                            lean: [13.0, 0.0],
+                            neck: [2.0, 0.0],
+                            pitch: -7.0,
+                            shoulder: [5.0, 5.0],
+                            lid: [-0.12; 2],
+                            corner: [0.15; 2],
+                            ..Z
+                        },
+                    )
+                    .hand(FAR, 0.1, 0.6, far)
+                    .hand(NEAR, 0.18, 0.6, near)
+                    .body(
+                        1.3,
+                        0.7,
+                        Look {
+                            lean: [13.0, 0.0],
+                            neck: [4.0, 0.0],
+                            pitch: -4.0,
+                            shoulder: [4.0, 4.0],
+                            lid: [-0.75; 2],
+                            corner: [0.25; 2],
+                            breath: 0.7,
+                            ..Z
+                        },
+                    )
+                    .body(
+                        2.2,
+                        0.7,
+                        Look {
+                            lean: [13.0, 0.0],
+                            neck: [4.0, 0.0],
+                            pitch: -4.0,
+                            shoulder: [3.0, 3.0],
+                            lid: [-0.4; 2],
+                            corner: [0.2; 2],
+                            breath: -0.4,
+                            ..Z
+                        },
+                    )
+                    .eyes_free(3.3)
+                    .body(3.3, 0.8, Z)
+                    .home(FAR, 3.4, 0.6)
+                    .home(NEAR, 3.5, 0.6),
+            )
+        }
+        "push_away" => {
+            // Something is in front of them that they will not have.
+            let h =
+                |x: f32, z: f32| hold(On::Room, By::Palm, [x, 4.2, z], [0.10, 0.90, 0.40], [-0.95, 0.15, -0.25], PALM);
+            let (a, b) = s.pick(((-25.0, 17.0), (-14.0, 19.0)), ((-28.0, 17.0), (-17.0, 19.0)));
+            Score::new(2.3)
+                .eyes(0.0, At::Hands, 0.5)
+                .hand(NEAR, 0.0, 0.35, h(a.0, a.1))
+                .hand_by(NEAR, 0.42, 0.45, h(b.0, b.1), Pace::Late)
+                .body_by(
+                    0.42,
+                    0.45,
+                    Look {
+                        yaw: -16.0,
+                        pitch: -4.0,
+                        neck: [-4.0, -3.0],
+                        lean: [-3.0, 0.0],
+                        twist: 4.0,
+                        frown: 0.4,
+                        corner: [-0.6; 2],
+                        upper_lip: 0.4,
+                        press: 0.4,
+                        lid: [-0.15; 2],
+                        ..Z
+                    },
+                    Pace::Late,
+                )
+                .home(NEAR, 1.45, 0.45)
+                .eyes_free(1.6)
+                .body(1.5, 0.7, Z)
+        }
+        // ------------------------------------------------------------------ table
+        "drink" => {
+            let side = s.pick(NEAR, FAR);
+            let k = if side == FAR { 1.0 } else { -1.0 };
+            let cup = left(s.who, room::cup(s.who)) + vec3(0.0, 3.6, 0.0);
+            let kind = s.pick(Kind::CupHis, Kind::CupHers);
+            let grip = on(
+                On::Room,
+                By::Round,
+                cup,
+                s.pick([0.80, -0.05, 0.10], [0.85, -0.05, -0.05]),
+                s.pick([-0.12, 0.15, 0.95], [-0.10, 0.15, -0.95]),
+                CUP,
+            );
+            // The rim at the lips: the cup leans, the head goes back to meet it.
+            let sip = |tilt: f32, d: f32| {
+                on(
+                    On::Head,
+                    By::Round,
+                    f.mouth + vec3(0.0, -2.9 + tilt * 2.2 + d * -3.0, 4.2 + d * 5.0),
+                    [-0.80 * k, 0.12, -0.45],
+                    [0.55 * k, 0.12 + tilt * 0.35, 0.8],
+                    CUP,
+                )
+                .tipped(0.0, 0.0, tilt * 34.0 * k)
+            };
+            free_hand(
+                s,
+                side,
+                Score::new(4.1)
+                    .eyes(0.0, At::Spot(cup), 0.4)
+                    .hand(side, 0.0, 0.42, grip)
+                    .thing(0.5, Take(kind, side))
+                    .body(0.0, 0.4, Look { lean: [3.0, 0.0], pitch: 3.0, ..Z })
+                    .hand(side, 0.55, 0.45, sip(0.0, 1.0))
+                    .eyes(0.7, At::Nowhere, 0.2)
+                    .body(0.75, 0.4, Look { lean: [1.0, 0.0], pitch: 1.0, jaw: 0.12, wide: -0.6, lid: [-0.12; 2], ..Z })
+                    .hand(side, 1.02, 0.2, sip(0.0, 0.0))
+                    .hand(side, 1.25, 0.35, sip(1.0, 0.0))
+                    .body(
+                        1.25,
+                        0.35,
+                        Look {
+                            lean: [-2.0, 0.0],
+                            pitch: -13.0,
+                            neck: [-3.0, 0.0],
+                            jaw: 0.10,
+                            wide: -0.6,
+                            lid: [-0.35; 2],
+                            ..Z
+                        },
+                    )
+                    .hand(side, 2.0, 0.3, sip(0.0, 0.6))
+                    .body(2.0, 0.35, Look { pitch: 4.0, press: 0.7, lid: [-0.1; 2], ..Z })
+                    .eyes(2.2, At::Spot(cup), 0.35)
+                    .hand(side, 2.35, 0.5, grip.moved([0.0, 0.4, 0.0]))
+                    .hand_by(side, 2.87, 0.1, grip, Pace::Fall)
+                    .thing(3.0, Leave(kind))
+                    .eyes_free(3.1)
+                    .body(3.0, 0.5, Z)
+                    .home(side, 3.15, 0.5),
+            )
+        }
+        "eat" => {
+            let plate = left(s.who, room::PLATE) + vec3(0.0, 2.6, 0.0);
+            let side = NEAR;
+            let grab = on(On::Room, By::Pinch, plate, [0.88, -0.35, 0.10], [-0.25, 0.85, 0.35], GRIP);
+            let bite = |d: f32| {
+                on(
+                    On::Head,
+                    By::Pinch,
+                    f.mouth + vec3(0.0, -0.8 - d, 1.6 + d * 2.0),
+                    [0.45, 0.70, -0.50],
+                    [-0.65, 0.30, 0.65],
+                    GRIP,
+                )
+            };
+            let mut c = Score::new(5.2)
+                .eyes(0.0, At::Spot(plate), 0.5)
+                .thing(0.0, Bring(Kind::Bread, plate.to_array()))
+                .body(0.0, 0.4, Look { lean: [5.0, 0.0], pitch: 5.0, ..Z })
+                .hand(side, 0.0, 0.45, grab)
+                .thing(0.5, Take(Kind::Bread, side))
+                .hand(side, 0.55, 0.5, bite(1.0))
+                .body(0.7, 0.4, Look { pitch: 6.0, neck: [6.0, 0.0], lean: [5.0, 0.0], jaw: 0.55, ..Z })
+                .hand(side, 1.08, 0.17, bite(0.0))
+                .body_by(
+                    1.27,
+                    0.12,
+                    Look { pitch: 8.0, neck: [6.0, 0.0], lean: [5.0, 0.0], jaw: 0.05, press: 0.7, cheek: 0.4, ..Z },
+                    Pace::Fall,
+                )
+                // Torn off to the side.
+                .hand_by(side, 1.45, 0.17, bite(1.6).moved([-3.0, 0.0, 0.0]), Pace::Quick)
+                .body_by(
+                    1.45,
+                    0.17,
+                    Look { pitch: 5.0, yaw: 6.0, neck: [5.0, 0.0], lean: [4.0, 0.0], press: 0.7, cheek: 0.5, ..Z },
+                    Pace::Quick,
+                )
+                .eyes(1.6, At::Nowhere, 0.3);
+            for k in 0..5 {
+                let t = 1.75 + 0.36 * k as f32;
+                let l = |j: f32, w: f32| Look {
+                    pitch: 4.0,
+                    neck: [4.0, 0.0],
+                    lean: [3.0, 0.0],
+                    jaw: j,
+                    press: 0.7,
+                    cheek: 0.35,
+                    wide: w,
+                    pout: 0.2,
+                    ..Z
+                };
+                c = c.body(t, 0.15, l(0.16, -0.2)).body(t + 0.18, 0.15, l(0.0, 0.25));
+            }
+            c.hand(side, 2.1, 0.55, grab)
+                .thing(2.75, Leave(Kind::Bread))
+                .home(side, 2.9, 0.5)
+                .eyes_free(3.4)
+                .body(3.7, 0.3, Look { pitch: -2.0, press: 0.5, ..Z })
+                .body(4.2, 0.6, Z)
+                .thing(5.1, Gone(Kind::Bread))
+        }
+        "kettle" if his => return gesture("look_across", s),
+        "kettle" => {
+            // Round on the chair, away from both of you, to the stove.
+            let k = left(s.who, room::KETTLE);
+            let grip = on(On::Room, By::Palm, k + vec3(0.0, 1.0, 0.0), [-0.85, -0.15, -0.5], [0.15, 0.97, -0.1], GRIP);
+            Score::new(4.4)
+                .eyes(0.0, At::Spot(k), 0.95)
+                .body(0.0, 0.17, Look { lean: [2.0, 1.0], ..Z })
+                .body(
+                    0.12,
+                    0.75,
+                    Look {
+                        twist: -46.0,
+                        lean: [-1.0, -7.0],
+                        neck: [-2.0, -4.0],
+                        shoulder: [2.0, 3.0],
+                        brow_out: [0.2; 2],
+                        ..Z
+                    },
+                )
+                .hand(NEAR, 0.25, 0.75, grip)
+                .hand(NEAR, 1.5, 0.35, grip.moved([0.0, 2.0, 0.0]))
+                .hand(NEAR, 2.0, 0.35, grip)
+                .body(
+                    1.5,
+                    0.35,
+                    Look { twist: -47.0, lean: [0.0, -8.0], neck: [0.0, -5.0], shoulder: [2.0, 5.0], frown: 0.2, ..Z },
+                )
+                .eyes(2.6, At::Paper, 0.6)
+                .body(2.7, 0.8, Z)
+                .home(NEAR, 2.75, 0.75)
+                .eyes_free(3.5)
+        }
+        "pour" => {
+            // A steady wrist, and eyes on the rim until it is full.
+            let side = NEAR;
+            let cup = left(s.who, room::cup(s.pick(Who::Prisoner, Who::Inspector)));
+            let hold_at = |tilt: f32, up: f32| {
+                on(
+                    On::Room,
+                    By::Palm,
+                    cup + vec3(-9.0, 13.0 + up, 3.0),
+                    [0.85, -0.10 - tilt * 0.5, -0.15],
+                    [-0.10 + tilt * 0.4, 0.95, 0.2],
+                    GRIP,
+                )
+            };
+            let rest = lay(s, side, -35.0, 12.0, 9.0, GRIP);
+            free_hand(
+                s,
+                FAR,
+                Score::new(4.4)
+                    .eyes(0.0, At::Spot(cup), 0.6)
+                    .thing(0.0, Bring(Kind::Kettle, [-24.0, 9.0, 16.0]))
+                    .hand(
+                        side,
+                        0.0,
+                        0.4,
+                        on(On::Room, By::Palm, vec3(-24.0, 10.0, 16.0), [0.95, -0.10, 0.10], [0.0, 0.98, 0.15], GRIP),
+                    )
+                    .thing(0.45, Take(Kind::Kettle, side))
+                    .body(
+                        0.0,
+                        0.45,
+                        Look { lean: [4.0, 0.0], pitch: 8.0, neck: [3.0, 0.0], lid: [-0.1; 2], press: 0.3, ..Z },
+                    )
+                    .hand(side, 0.5, 0.5, hold_at(0.0, 0.0))
+                    .hand(
+                        FAR,
+                        0.5,
+                        0.45,
+                        on(
+                            On::Room,
+                            By::Tips,
+                            cup + vec3(-2.0, 7.0, -3.8),
+                            [0.75, -0.25, 0.55],
+                            [-0.35, 0.85, -0.3],
+                            REST,
+                        ),
+                    )
+                    .hand(side, 1.05, 0.35, hold_at(1.0, 1.0))
+                    .hand_by(side, 1.4, 1.1, hold_at(1.25, 2.0), Pace::Even)
+                    .body(
+                        1.1,
+                        0.4,
+                        Look {
+                            lean: [5.0, 1.0],
+                            pitch: 10.0,
+                            roll: 4.0,
+                            neck: [5.0, 0.0],
+                            lid: [-0.1; 2],
+                            press: 0.5,
+                            shoulder: [0.0, 4.0],
+                            ..Z
+                        },
+                    )
+                    .hand_by(side, 2.5, 0.2, hold_at(0.0, 1.0), Pace::Quick)
+                    .home(FAR, 2.7, 0.5)
+                    .hand(side, 2.75, 0.45, rest)
+                    .thing(3.3, Gone(Kind::Kettle))
+                    .eyes_free(3.2)
+                    .body(3.1, 0.6, Z)
+                    .home(side, 3.35, 0.45),
+            )
+        }
+        "tape" if his => {
+            // He points his chin at it. His hand starts towards it and thinks better of it.
+            Score::new(2.4)
+                .eyes(0.0, At::Tape, 0.7)
+                .body(
+                    0.0,
+                    0.4,
+                    Look {
+                        pitch: -5.0,
+                        neck: [5.0, 0.0],
+                        lean: [4.0, 1.0],
+                        brow_in: [0.5; 2],
+                        brow_out: [0.3; 2],
+                        ..Z
+                    },
+                )
+                .hand(
+                    FAR,
+                    0.25,
+                    0.4,
+                    hold(On::Room, By::Index, [-9.0, 7.0, -7.0], [0.85, 0.05, -0.35], [-0.1, 0.95, 0.2], POINT),
+                )
+                .eyes(1.0, At::Other, 0.4)
+                .home(FAR, 1.15, 0.4)
+                .eyes_free(1.7)
+                .body(1.6, 0.6, Z)
+        }
+        "tape" => {
+            let k = left(s.who, room::tape_knob());
+            let h = |out: f32, roll: f32| {
+                on(
+                    On::Room,
+                    By::Pinch,
+                    k + vec3(-0.6 * out, 0.4 * out, 1.2 * out),
+                    [0.52, -0.10, -0.80],
+                    [-0.35, 0.85, -0.35],
+                    PINCH,
+                )
+                .tipped(0.0, 0.0, roll)
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(2.7)
+                    .eyes(0.0, At::Tape, 0.6)
+                    .body(
+                        0.05,
+                        0.5,
+                        Look {
+                            lean: [8.0, 2.0],
+                            twist: 12.0,
+                            neck: [4.0, 0.0],
+                            pitch: 5.0,
+                            shoulder: [2.0, 0.0],
+                            press: 0.3,
+                            ..Z
+                        },
+                    )
+                    .hand(FAR, 0.05, 0.5, h(3.0, 0.0))
+                    .hand(FAR, 0.58, 0.17, h(0.5, 0.0))
+                    .hand_by(FAR, 0.84, 0.17, h(0.5, 50.0), Pace::Quick)
+                    .hand(FAR, 1.2, 0.2, h(4.0, 20.0))
+                    .eyes_free(1.45)
+                    .body(1.5, 0.7, Z)
+                    .home(FAR, 1.42, 0.55),
+            )
+        }
+        // ------------------------------------------------------------------ feeling
+        "smile" => Score::new(2.9)
+            .body(
+                0.0,
+                0.33,
+                Look {
+                    corner: [0.55, 0.75],
+                    cheek: 0.45,
+                    wide: 0.35,
+                    lower: [-0.2; 2],
+                    lid: [-0.05; 2],
+                    brow_out: [0.2; 2],
+                    roll: 3.0,
+                    ..Z
+                },
+            )
+            .body(
+                0.6,
+                0.5,
+                Look {
+                    corner: [0.7, 0.85],
+                    cheek: 0.55,
+                    wide: 0.4,
+                    lower: [-0.25; 2],
+                    lid: [-0.1; 2],
+                    brow_out: [0.2; 2],
+                    roll: 4.0,
+                    pitch: 2.0,
+                    ..Z
+                },
+            )
+            .body(2.0, 0.8, Z),
+        "laugh" => {
+            let k = s.pick(1.0, 0.7);
+            let l = |j: f32, up: f32, p: f32| Look {
+                jaw: j * k,
+                corner: [1.0, 1.05],
+                cheek: 0.9,
+                wide: 0.7,
+                upper_lip: 0.5,
+                lid: [-0.35; 2],
+                lower: [-0.35; 2],
+                brow_in: [0.3; 2],
+                brow_out: [0.4; 2],
+                shoulder: [up * k, up * k],
+                pitch: p * k,
+                neck: [-3.0, 0.0],
+                lean: [-3.0 * k, 0.0],
+                breath: 0.5,
+                ..Z
+            };
+            let mut c = Score::new(2.8).body_by(0.0, 0.17, l(0.5, 3.0, -12.0), Pace::Quick);
+            for i in 0..5 {
+                let t = 0.2 + 0.18 * i as f32;
+                let d = 1.0 - 0.13 * i as f32;
+                c = c.body_by(t, 0.08, l(0.35 * d, 5.0 * d, -10.0 * d), Pace::Even).body_by(
+                    t + 0.09,
+                    0.08,
+                    l(0.55 * d, 1.0, -12.0 * d),
+                    Pace::Even,
+                );
+            }
+            c.body(
+                1.2,
+                0.4,
+                Look { corner: [0.7, 0.8], cheek: 0.5, wide: 0.4, lid: [-0.12; 2], lower: [-0.2; 2], pitch: 3.0, ..Z },
+            )
+            .body(2.0, 0.7, Z)
+        }
+        "weep" => {
+            // Not loud. The face gives, the shoulders catch, and the heel of a hand takes it away.
+            let g = |up: f32, b: f32| Look {
+                brow_in: [1.3; 2],
+                brow_out: [-0.7; 2],
+                frown: 0.8,
+                lid: [-0.75; 2],
+                lower: [-0.15; 2],
+                corner: [-1.0; 2],
+                pout: 0.9,
+                wide: 0.4,
+                cheek: 0.45,
+                jaw: 0.08,
+                pitch: 11.0,
+                neck: [9.0, 2.0],
+                roll: 5.0,
+                lean: [6.0, 0.0],
+                shoulder: [up, up],
+                breath: b,
+                flare: 0.5,
+                ..Z
+            };
+            let wipe = |x: f32, y: f32| {
+                on(On::Head, By::Thumb, vec3(x, y, f.eye.z + 0.9), [0.55, 0.62, 0.15], [-0.62, 0.45, 0.62], RELAX)
+            };
+            let mut c = Score::new(5.2).body(0.0, 0.6, g(0.0, 0.0)).eyes(0.2, At::Nowhere, 0.6);
+            for i in 0..4 {
+                let t = 0.7 + 0.42 * i as f32 + if i > 1 { 0.3 } else { 0.0 };
+                c = c.body_by(t, 0.1, g(5.0, 0.8), Pace::Quick).body(t + 0.13, 0.25, g(0.5, -0.2));
+            }
+            c.hand(NEAR, 2.3, 0.5, wipe(-2.6, -1.6))
+                .hand(NEAR, 2.95, 0.35, wipe(-5.4, -2.6))
+                .hand(NEAR, 3.35, 0.25, wipe(2.0, -2.0))
+                .hand(NEAR, 3.65, 0.3, wipe(4.4, -3.0))
+                .home(NEAR, 4.05, 0.55)
+                .body(4.0, 0.4, Look { lid: [-0.3; 2], ..g(2.0, 0.9) })
+                .eyes_free(4.6)
+                .body(4.4, 0.8, Z)
+        }
+        "anger" => {
+            // Up, and the side of the fist comes down.
+            let up = hold(
+                On::Room,
+                By::Wrist,
+                s.pick([-39.0, 15.0, 12.0], [-41.0, 13.0, 11.0]),
+                [0.80, 0.45, 0.35],
+                [-0.15, 0.55, 0.80],
+                FIST,
+            );
+            let down = hold(
+                On::Room,
+                By::Wrist,
+                s.pick([-35.0, 4.7, 16.0], [-37.0, 4.0, 14.0]),
+                [0.95, -0.05, 0.28],
+                [-0.10, 0.45, 0.88],
+                FIST,
+            );
+            let face = |k: f32| Look {
+                brow_in: [-1.1 * k; 2],
+                brow_out: [-0.1 * k; 2],
+                frown: 1.1 * k,
+                lid: [0.2 * k; 2],
+                lower: [-0.2 * k; 2],
+                press: 0.8 * k,
+                corner: [-0.4 * k; 2],
+                flare: 1.1 * k,
+                upper_lip: 0.4 * k,
+                ..Z
+            };
+            Score::new(3.0)
+                .eyes(0.0, At::Other, 0.95)
+                .body(
+                    0.0,
+                    0.33,
+                    Look { lean: [-2.0, 0.0], shoulder: [3.0, 6.0], neck: [-2.0, 0.0], breath: 0.8, ..face(0.7) },
+                )
+                .hand(NEAR, 0.0, 0.33, up)
+                .hand_by(NEAR, 0.4, 0.13, down, Pace::Fall)
+                .body_by(
+                    0.38,
+                    0.17,
+                    Look { lean: [10.0, 0.0], neck: [9.0, 0.0], shoulder: [4.0, 2.0], ..face(1.0) },
+                    Pace::Quick,
+                )
+                .hand_by(NEAR, 0.58, 0.1, down.moved([0.0, 0.9, 0.0]), Pace::Quick)
+                .hand_by(NEAR, 0.7, 0.1, down, Pace::Fall)
+                .still(0.6, 1.8)
+                .body(1.9, 0.9, Z)
+                .eyes_free(2.2)
+                .home(NEAR, 2.3, 0.55)
+        }
+        "sigh" => Score::new(3.2)
+            .body(
+                0.0,
+                0.75,
+                Look {
+                    breath: 1.6,
+                    shoulder: [3.5, 3.5],
+                    neck: [-3.0, 0.0],
+                    pitch: -3.0,
+                    lid: [-0.12; 2],
+                    flare: 0.4,
+                    ..Z
+                },
+            )
+            .body_by(
+                0.85,
+                0.95,
+                Look {
+                    breath: -0.8,
+                    shoulder: [-3.0, -3.0],
+                    neck: [5.0, 0.0],
+                    pitch: 6.0,
+                    lean: [3.0, 0.0],
+                    lid: [-0.5; 2],
+                    jaw: 0.1,
+                    wide: -0.3,
+                    pout: 0.15,
+                    ..Z
+                },
+                Pace::Late,
+            )
+            .body(2.3, 0.8, Z),
+        _ => return None,
+    })
+}
+
+impl Score {
+    /// Both hands move: put the pencil down first if there is one.
+    fn pencilled(self, s: &Scene) -> Score {
+        free_hand(s, FAR, self)
+    }
+}

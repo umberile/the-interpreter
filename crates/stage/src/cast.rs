@@ -531,6 +531,7 @@ pub const NEUTRAL: Pose = Pose {
     flare: 0.,
     shoulder: [0.; 2],
     lean: [0., 0.],
+    twist: 0.,
     breath: 0.,
     arm: [ARM0; 2],
 };
@@ -571,6 +572,7 @@ pub fn prisoner_hero() -> Pose {
         flare: 0.6,
         shoulder: [3.5, 4.0],
         lean: [10., 0.],
+        twist: 0.,
         breath: 0.6,
         arm: [
             room_arm(p_root(), [-30.8, 9.0, 3.6], [-0.44, -0.12, 0.90], [0.0, 1.0, 0.18], [1.0, -0.5, 0.0], GRIPPING),
@@ -601,6 +603,7 @@ pub fn inspector_hero() -> Pose {
         flare: 0.0,
         shoulder: [0.; 2],
         lean: [2., 0.],
+        twist: 0.,
         breath: 0.2,
         arm: [
             room_arm(i_root(), [47.0, 3.6, 13.5], [-0.97, -0.10, 0.10], [0.02, 0.97, 0.22], [0.8, -0.5, 0.4], REST),
