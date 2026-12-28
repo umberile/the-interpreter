@@ -207,7 +207,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             let mut line = s.lines;
             let at = |l: f32, up: f32| {
                 let q = left(s.who, room::pad_at(l)) + vec3(0.0, up, 0.0);
-                on(On::Room, By::Pencil, q, [0.80, -0.20, 0.55], [-0.10, 0.62, -0.78], PENCIL)
+                on(On::Room, By::Pencil, q, WRITE[0], WRITE[1], PENCIL)
             };
             c = c.hand(FAR, 0.05, 0.33, at(line, 0.6));
             for w in 0..words {
@@ -479,8 +479,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                         On::Room,
                         By::Pencil,
                         q + vec3(0.0, up, 0.0),
-                        [0.78, -0.16 + up * 0.07, 0.58],
-                        [-0.10, 0.62, -0.78],
+                        [WRITE[0][0], WRITE[0][1] + up * 0.07, WRITE[0][2]],
+                        WRITE[1],
                         PENCIL,
                     )
                 } else {

@@ -65,7 +65,7 @@ impl<'a> Solid<'a> {
         if in_lap(q) { 99.0 } else { self.p.above(q) }
     }
     pub fn body(&self, q: Vec3) -> f32 {
-        self.trunk(q).min(self.head(q)).min(self.cup(q))
+        self.trunk(q).min(self.head(q)).min(self.cup(q)).min(room::lamp(self.p.spec.root.transform_point3(q)))
     }
     fn out(&self, q: Vec3) -> Vec3 {
         let e = 0.4;

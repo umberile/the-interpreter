@@ -7,6 +7,9 @@ pub use interp_stage::hand::{CLAW, DRAPE, FIST, FLAT, GRIP, GRIPPING, OPEN, PENC
 const fn h(f: [[f32; 4]; 4], t: [f32; 4]) -> HandPose {
     HandPose { f, t }
 }
+/// How her hand is turned while it writes, fingers and back: found by trying them all over the whole sheet. In
+/// this one the pencil touches the paper, the wrist can follow, and you see the knuckles and the pencil standing.
+pub const WRITE: [[f32; 3]; 2] = [[0.33, -0.15, 0.93], [0.67, 0.74, -0.09]];
 /// The forefinger out, the others folded away.
 pub const POINT: HandPose = h(
     [[0.10, 0.12, 0.08, 0.0], [1.15, 1.45, 0.7, 0.02], [1.25, 1.55, 0.8, -0.03], [1.25, 1.5, 0.8, -0.08]],

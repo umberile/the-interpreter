@@ -13,6 +13,36 @@ pub const WINDOW: Vec3 = vec3(-150.0, 62.0, 60.0);
 /// The rim of the hanging lamp, and the middle of its shade.
 pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
 pub const LAMP_RADIUS: f32 = 9.3;
+/// How far a place is from the outside of the lamp: a wide cone, open below, with a neck on it.
+pub fn lamp(p: Vec3) -> f32 {
+    let q = p - interp_stage::BULB;
+    // Radius and height, from the rim up, as `props::scenery` turns it.
+    const SHADE: [(f32, f32); 5] = [(9.3, 0.2), (9.0, 1.0), (3.0, 5.4), (1.7, 8.8), (0.6, 9.2)];
+    let (r, y) = (q.x.hypot(q.z), q.y);
+    // Every side of it is a plane that everything inside lies behind, near enough.
+    let sides = SHADE.windows(2).map(|w| {
+        let ((r0, y0), (r1, y1)) = (w[0], w[1]);
+        let (dr, dy) = (r1 - r0, y1 - y0);
+        let t = (((r - r0) * dr + (y - y0) * dy) / (dr * dr + dy * dy)).clamp(0.0, 1.0);
+        let (a, b) = (r - r0 - dr * t, y - y0 - dy * t);
+        let out = (r - r0) * dy - (y - y0) * dr;
+        (a.hypot(b), out)
+    });
+    let (mut near, mut inside) = (f32::MAX, y > SHADE[0].1);
+    for (n, (d, out)) in sides.enumerate() {
+        near = near.min(d);
+        let (y0, y1) = (SHADE[n].1, SHADE[n + 1].1);
+        if y >= y0 && y <= y1 {
+            inside &= out < 0.0;
+        }
+    }
+    inside &= y < SHADE[4].1;
+    // From below: the opening counts as closed. The bulb is hot.
+    if y <= SHADE[0].1 {
+        near = near.min(vec3((r - SHADE[0].0).max(0.0), SHADE[0].1 - y, 0.0).length());
+    }
+    if inside { -near.min(y - SHADE[0].1) } else { near }
+}
 /// The recorder: its own space is 33 wide, 7.2 high in front, 15 deep.
 pub fn recorder() -> Mat4 {
     Mat4::from_translation(vec3(13.0, 0.0, -21.0)) * Mat4::from_rotation_y(-0.30) * Mat4::from_scale(Vec3::splat(0.78))

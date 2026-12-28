@@ -293,3 +293,73 @@ fn a_paper_lands_where_it_stays() {
     }
     assert!(landed >= 32, "only {landed} papers");
 }
+
+/// Fingers get to what they are there for.
+#[test]
+fn hands_reach_what_they_touch() {
+    use glam::{Vec3, vec3};
+    use interp_acting::{room, things::Kind};
+    use interp_stage::rig::hand_sticks;
+    let run = |who: Who, word: &str, far: &dyn Fn(&Actor, usize) -> f32| {
+        let w = Wish {
+            base: mood(who, Mood::Patience),
+            gaze: Gaze { at: At::Other, turn: 0.8 },
+            mouth: None,
+            alarm: 0.1,
+            other: vec3(if who == Who::Prisoner { 20.0 } else { -20.0 }, 28.0, 0.0),
+            paper: Vec3::ZERO,
+        };
+        let mut a = Actor::new(who, 3, 0, &w);
+        for n in 0..10 {
+            a.step(n, &w);
+        }
+        let s = a.scene(2.0, 0);
+        a.perform(10, word, &s);
+        let mut near = f32::MAX;
+        for n in 10..90 {
+            a.step(n, &w);
+            near = near.min((0..2).map(|s| far(&a, s)).fold(f32::MAX, f32::min));
+        }
+        near
+    };
+    // From the skin of a hand to a place in the room.
+    let skin = |a: &Actor, side: usize, to: Vec3| {
+        let m = a.hand_mat(side);
+        let sticks = hand_sticks(&a.p.spec.hand, &a.limb(side).hand.pose);
+        sticks.iter().map(|s| s.moved(&m).to(to)).fold(f32::MAX, f32::min)
+    };
+    let mut wrong = vec![];
+    let mut check = |who: Who, word: &str, most: f32, far: &dyn Fn(&Actor, usize) -> f32| {
+        let d = run(who, word, far);
+        println!("{who:?} {word}: {d:.1}");
+        if d > most {
+            wrong.push(format!("{who:?} {word}: {d:.1}"));
+        }
+    };
+    for who in [Who::Prisoner, Who::Inspector] {
+        let head = |a: &Actor, p: Vec3| a.skull().transform_point3(p);
+        check(who, "rub_eyes", 2.0, &|a, s| skin(a, s, head(a, vec3(0.0, 0.5, 9.5))));
+        check(who, "cover_face", 2.0, &|a, s| skin(a, s, head(a, vec3(0.0, 0.5, 9.5))));
+        check(who, "touch_chin", 2.0, &|a, s| skin(a, s, head(a, vec3(0.0, -10.5, 8.0))));
+        let cup = if who == Who::Prisoner { Kind::CupHis } else { Kind::CupHers };
+        check(who, "drink", 1.5, &|a, s| {
+            let Some(c) = a.things().into_iter().find(|t| t.kind == cup) else { return 99.0 };
+            // In the hand, and its rim at the lips.
+            let (r, h) = room::cup_size(who);
+            let lips = c.at.inverse().transform_point3(head(a, vec3(0.0, -6.7, 9.0)));
+            let rim = vec3(lips.x.hypot(lips.z) - r, lips.y - h, 0.0).length();
+            rim.max(skin(a, s, c.at.transform_point3(vec3(0.0, h * 0.5, 0.0))) - r)
+        });
+    }
+    // The lamp is not his: he breathes into his hands.
+    check(Who::Prisoner, "warm_hands", 6.0, &|a, s| skin(a, s, a.skull().transform_point3(vec3(0.0, -6.7, 9.0))));
+    let her = Who::Inspector;
+    check(her, "tape", 1.0, &|a, s| skin(a, s, room::tape_knob()));
+    let palm = |a: &Actor, s: usize| a.hand_mat(s).transform_point3(vec3(0.0, -1.2, 5.0));
+    check(her, "warm_hands", 3.0, &|a, s| room::lamp(palm(a, s)));
+    check(her, "note", 0.4, &|a, _| {
+        let tip = a.pencil_line().0;
+        (0..200).map(|n| tip.distance(room::pad_at(2.0 + n as f32 / 200.0))).fold(f32::MAX, f32::min)
+    });
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

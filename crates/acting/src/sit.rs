@@ -80,7 +80,7 @@ pub fn sits(who: Who) -> Vec<Sit> {
     } else {
         // Room space turned round: x runs from her side towards his. Far is the hand that writes.
         let pad = crate::room::turned(crate::room::pad_at(1.4)).to_array();
-        let write = hold(Room, By::Pencil, pad, [0.62, -0.20, 0.72], [-0.10, 0.62, -0.78], PENCIL);
+        let write = hold(Room, By::Pencil, pad, WRITE[0], WRITE[1], PENCIL);
         let near = w([-46.0, 3.6, 13.5], [0.97, -0.10, 0.10], [-0.02, 0.97, 0.22], REST);
         let laid = w([-26.0, 3.8, 2.0], [-0.02, -0.06, 1.0], [0.0, 1.0, 0.1], RELAX);
         let s = |name, a, b, over, arch, pencil| Sit {
@@ -102,7 +102,7 @@ pub fn sits(who: Who) -> Vec<Sit> {
         v.push(s("ready to write", write, near, None, [0.0, 0.0], true));
         v.push(s(
             "the pencil off the page",
-            hold(Room, By::Pencil, [pad[0] - 1.5, 7.0, pad[2] - 1.0], [0.45, 0.25, 0.80], [-0.25, 0.55, -0.75], PENCIL),
+            hold(Room, By::Pencil, [pad[0] - 1.5, 5.5, pad[2] - 1.0], [0.80, -0.40, 0.25], [0.45, 0.70, -0.50], PENCIL),
             w([-44.0, 3.6, 13.0], [0.95, -0.10, 0.25], [-0.02, 0.97, 0.22], REST),
             None,
             [0.0, 0.0],
