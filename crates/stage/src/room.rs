@@ -1093,7 +1093,7 @@ pub fn held(g: &mut Geo, h: Hold, m: &Mat4, tip: (Vec3, Vec3), s: &Sculpts) {
 }
 /// Where a cup sits in a hand, and how thick it is there.
 pub const CUP: (Mat4, f32) =
-    (Mat4::from_cols_array(&[0., 0., 1., 0., 1., 0., 0., 0., 0., 1., 0., 0., -3.6, -5.0, 8.2, 1.]), 3.75);
+    (Mat4::from_cols_array(&[0., 0., 1., 0., 1., 0., 0., 0., 0., 1., 0., 0., -1.0, -5.0, 8.2, 1.]), 3.75);
 
 /// Walls, table, lamp and recorder: made once.
 pub fn build(lamp: Vec3) -> Mesh {

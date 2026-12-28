@@ -245,8 +245,15 @@ impl Meter {
 
 impl Model {
     pub fn sculpt(meter: &Meter) -> Model {
+        Model::spaced(crate::chr::SPACING, meter)
+    }
+    /// Coarse people in a fraction of the time, for tests that do not look at faces.
+    pub fn rough() -> Model {
+        Model::spaced(2.6, &Meter::default())
+    }
+    fn spaced(spacing: f32, meter: &Meter) -> Model {
         let one = |s| {
-            let a = Asset::build_telling(s, meter);
+            let a = Asset::build_telling(s, spacing, meter);
             let b = Body::new(&a);
             meter.add(30);
             (a, b)

@@ -172,15 +172,17 @@ fn jaw_weight(f: &Face, p: Vec3) -> f32 {
 pub fn quality(k: &str, d: f32) -> f32 {
     std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d)
 }
+/// How wide the mesh is spaced: 1 is two millimetres on a face. Up to 1.6 nobody can tell the prints apart.
+pub const SPACING: f32 = 1.3;
 impl Asset {
     pub fn build(spec: Spec) -> Asset {
-        Self::build_telling(spec, &Meter::default())
+        Self::build_telling(spec, SPACING, &Meter::default())
     }
-    /// The same, and say on `meter` how far it has come.
-    pub fn build_telling(spec: Spec, meter: &Meter) -> Asset {
+    /// The same with the mesh spaced as wide as `spacing` says, telling `meter` how far it has come.
+    pub fn build_telling(spec: Spec, spacing: f32, meter: &Meter) -> Asset {
         let sc = spec.sculpt;
         let f = spec.face;
-        let q = quality("LINO_MESH", 1.3);
+        let q = quality("LINO_MESH", spacing);
 
         let skin = |g: fn(Vec3) -> f32,
                     lo: Vec3,

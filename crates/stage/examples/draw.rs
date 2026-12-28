@@ -1,7 +1,8 @@
 //! Draws the stage into picture files, for looking at and for measuring.
 //!
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
-//! WHAT is one of: room, props, heads-left, heads-right, hands-left, hands-right, turn, nod, lean, speech, sizes, bench.
+//! WHAT is one of: room, props, heads-left, heads-right, hands-left, hands-right,
+//! holds-left, holds-right, turn, nod, lean, speech, sizes, bench.
 //! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how.
 use interp_gfx::Gpu;
 use interp_stage::*;
@@ -148,6 +149,42 @@ fn main() {
                     let mut v = hero.clone();
                     v.people[side] = p;
                     v.holds = [[Hold::Nothing; 2]; 2];
+                    v
+                })
+                .collect();
+            let c = [if side == 0 { 0 } else { wu - 960 }, 60, 960, 840];
+            sheet(&mut st, &gpu, &views, 3, c, wu)
+        }
+        "holds" => {
+            // every thing in a hand: on the way to the mouth for the left man, in front of her for the right woman
+            use glam::vec3;
+            let views: Vec<View> = [Hold::Cup, Hold::Bread, Hold::Spoon, Hold::Paper, Hold::Tin, Hold::ChippedCup]
+                .into_iter()
+                .map(|h| {
+                    let mut v = hero.clone();
+                    let m = st.cast[side].spec.root.inverse();
+                    let x = if side == 0 { 1.0 } else { -1.0 };
+                    let (at, f, b) = match h {
+                        Hold::Cup | Hold::ChippedCup => {
+                            (vec3(-22., 11., 9.), vec3(0.5, 0.1, 0.8), vec3(-0.8, 0.1, 0.5))
+                        }
+                        Hold::Bread | Hold::Spoon => {
+                            (vec3(-20., 13., 11.), vec3(0.45, 0.35, -0.3), vec3(0.2, 0.8, 0.5))
+                        }
+                        _ => (vec3(-22., 9., 8.), vec3(0.85, 0.25, 0.3), vec3(-0.2, 0.9, 0.3)),
+                    };
+                    let turn = |p: glam::Vec3| vec3(p.x * x, p.y, p.z);
+                    let hand = if side == 0 { 1 } else { 0 };
+                    let a = &mut v.people[side].arm[hand];
+                    a.wrist = m.transform_point3(turn(at));
+                    a.fingers = m.transform_vector3(turn(f)).normalize();
+                    a.back = m.transform_vector3(turn(b)).normalize();
+                    a.pose = if matches!(h, Hold::Paper | Hold::Bread) {
+                        interp_stage::hand::GRIP
+                    } else {
+                        interp_stage::hand::RELAX
+                    };
+                    v.holds[side][hand] = h;
                     v
                 })
                 .collect();
