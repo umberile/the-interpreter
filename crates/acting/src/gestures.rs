@@ -728,9 +728,9 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 0.17,
                 0.5,
                 Look {
-                    lean: [10.0, 0.0],
-                    neck: [6.0, 0.0],
-                    shoulder: [1.5; 2],
+                    lean: [14.0, 0.0],
+                    neck: [8.0, 0.0],
+                    shoulder: [3.0; 2],
                     frown: 0.2,
                     lid: [0.08; 2],
                     pitch: -4.0,
@@ -801,16 +801,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.25,
-                    Look { lean: [2.0, 2.5 * k], shoulder: [2.5 + 1.5 * k, 2.5 - 1.5 * k], neck: [2.0, -2.0 * k], ..Z },
+                    Look { lean: [5.0, 4.5 * k], shoulder: [4.0 + 2.5 * k, 4.0 - 2.5 * k], neck: [3.0, -4.0 * k], pitch: 4.0, ..Z },
                 )
                 .body(
                     0.28,
                     0.35,
                     Look {
-                        lean: [-1.5, -4.0 * k],
-                        twist: 5.0 * k,
-                        shoulder: [1.0 - 2.0 * k, 1.0 + 2.0 * k],
-                        neck: [0.0, 3.0 * k],
+                        lean: [-4.0, -7.0 * k],
+                        twist: 8.0 * k,
+                        shoulder: [1.0 - 3.5 * k, 1.0 + 3.5 * k],
+                        neck: [-2.0, 5.0 * k],
+                        pitch: -2.0,
                         press: 0.3,
                         breath: 0.4,
                         ..Z
@@ -825,10 +826,11 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 0.0,
                 0.17,
                 Look {
-                    neck: [-3.0, 0.0],
-                    lean: [-1.5, 0.0],
-                    shoulder: [3.5; 2],
-                    lid: [0.45; 2],
+                    neck: [-6.0, 0.0],
+                    lean: [-4.0, 0.0],
+                    pitch: -3.0,
+                    shoulder: [6.0; 2],
+                    lid: [0.55; 2],
                     lower: [0.2; 2],
                     brow_out: [0.35; 2],
                     brow_in: [0.35; 2],
@@ -878,11 +880,11 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "nod" => {
             let k = s.pick(1.0, 0.75);
             Score::new(1.7)
-                .body(0.0, 0.15, Look { pitch: -3.0 * k, ..Z })
-                .body(0.16, 0.18, Look { pitch: 13.0 * k, neck: [3.0, 0.0], lid: [-0.1; 2], ..Z })
-                .body(0.36, 0.2, Look { pitch: -2.0 * k, ..Z })
-                .body(0.6, 0.18, Look { pitch: 9.0 * k, neck: [2.0, 0.0], lid: [-0.1; 2], ..Z })
-                .body(0.8, 0.25, Look { pitch: 0.0, ..Z })
+                .body(0.0, 0.15, Look { pitch: -6.0 * k, neck: [-2.0, 0.0], ..Z })
+                .body(0.16, 0.18, Look { pitch: 19.0 * k, neck: [7.0, 0.0], lid: [-0.35; 2], ..Z })
+                .body(0.42, 0.2, Look { pitch: -4.0 * k, ..Z })
+                .body(0.66, 0.18, Look { pitch: 13.0 * k, neck: [5.0, 0.0], lid: [-0.2; 2], ..Z })
+                .body(0.92, 0.2, Look { pitch: -1.0, ..Z })
                 .body(1.1, 0.2, Look { pitch: 4.0 * k, ..Z })
                 .body(1.35, 0.3, Z)
         }
@@ -899,10 +901,10 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 ..Z
             };
             Score::new(2.0)
-                .body(0.0, 0.2, l(12.0, 1.0))
-                .body(0.22, 0.25, l(-14.0, -2.0))
-                .body(0.5, 0.25, l(12.0, 1.5))
-                .body(0.78, 0.25, l(-9.0, -1.0))
+                .body(0.0, 0.17, l(10.0, 1.0))
+                .body(0.19, 0.25, l(-26.0, -3.0))
+                .body(0.5, 0.25, l(12.0, 2.0))
+                .body(0.8, 0.25, l(-20.0, -2.0))
                 .body(1.06, 0.25, l(5.0, 0.5))
                 .body(1.35, 0.4, Z)
         }
@@ -1626,7 +1628,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                         ..Z
                     },
                 )
-                .hand(NEAR, 0.08, 0.85, grip)
+                .hand(NEAR, 0.3, 0.8, grip)
                 .hand(NEAR, 1.5, 0.35, grip.moved([0.0, 2.0, 0.0]))
                 .hand(NEAR, 2.0, 0.35, grip)
                 .body(

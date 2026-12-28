@@ -514,7 +514,7 @@ impl Actor {
         }
         // Who writes needs room between the belly and the paper.
         if self.pencil {
-            want.lean[0] = want.lean[0].min(7.0);
+            want.lean[0] = want.lean[0].min(10.0);
         }
         // The body gets there first, then the head finds its way from it.
         let mut look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
