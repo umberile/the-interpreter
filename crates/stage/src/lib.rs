@@ -3,8 +3,8 @@
 //! ```text
 //! let sculpting = Sculpting::start();             // three seconds on other threads; `progress()` for the title page
 //! let mut stage = Stage::with(&gpu, sculpting.finish());
-//! stage.quality(&gpu, Detail::Auto);
 //! stage.resize(&gpu, width, height);              // whenever the window changes
+//! stage.quality(&gpu, Detail::Auto);              // after the size is known: it measures
 //! // about twelve times a second, while something moves:
 //! stage.ask(&View { people, holds, room });       // costs nothing: another thread bends the people
 //! // every frame of the window:
