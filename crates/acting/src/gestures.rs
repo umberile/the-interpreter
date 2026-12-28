@@ -895,7 +895,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             )
         }
         "nod" => {
-            let k = s.pick(1.0, 0.75);
+            let k = s.pick(1.0, 0.95);
             Score::new(1.7)
                 .body(0.0, 0.15, Look { pitch: -6.0 * k, neck: [-2.0, 0.0], ..Z })
                 .body(0.16, 0.18, Look { pitch: 19.0 * k, neck: [7.0, 0.0], lid: [-0.35; 2], ..Z })

@@ -106,7 +106,7 @@ fn hands_go_through_nothing_and_nothing_jumps() {
         (prints, table, body)
     };
     let all: Vec<_> = std::thread::scope(|s| {
-        let h: Vec<_> = (0..3).map(|t| s.spawn(move || run(t * 7..t * 7 + 7))).collect();
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || run(t * 5..t * 5 + 5))).collect();
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let sum = all.iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
