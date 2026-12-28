@@ -49,11 +49,13 @@ pub struct Settings {
     /// Text size, in percent.
     pub text: i32,
     pub full: bool,
+    /// Loudness, in percent.
+    pub volume: i32,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { text: 100, full: false }
+        Settings { text: 100, full: false, volume: 80 }
     }
 }
 
@@ -64,12 +66,14 @@ impl Settings {
             match l.split_once(' ') {
                 Some(("text", v)) => s.text = v.parse().unwrap_or(s.text).clamp(70, 170),
                 Some(("full", v)) => s.full = v == "yes",
+                Some(("volume", v)) => s.volume = v.parse().unwrap_or(s.volume).clamp(0, 100),
                 _ => {}
             }
         }
         s
     }
     pub fn store(&self) {
-        let _ = write("settings.txt", &format!("text {}\nfull {}\n", self.text, if self.full { "yes" } else { "no" }));
+        let full = if self.full { "yes" } else { "no" };
+        let _ = write("settings.txt", &format!("text {}\nfull {full}\nvolume {}\n", self.text, self.volume));
     }
 }

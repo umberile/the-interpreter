@@ -2,6 +2,7 @@
 //! are about to say.
 
 use crate::ui::*;
+use crate::voices::{self, Cue, Saying, spoken};
 use interp_gfx::*;
 use interp_sim::mind::{too_long, too_short};
 use interp_sim::trace::{Card, clock_text, seconds};
@@ -43,6 +44,12 @@ pub struct Play {
     filter: usize,
     /// Papers put on the table since the folder was last opened.
     fresh_paper: bool,
+    /// Whether anybody can be heard.
+    pub aloud: bool,
+    pub cues: Vec<Cue>,
+    /// The voice of the moment being shown.
+    saying: Option<Saying>,
+    begun: Option<usize>,
 }
 
 pub fn language(who: Who) -> Color {
@@ -136,6 +143,10 @@ impl Play {
             sheet_fits: 0.0,
             filter: 0,
             fresh_paper: false,
+            aloud: false,
+            cues: vec![],
+            saying: None,
+            begun: None,
             night,
         };
         // Coming back to a saved night: everything already said is on the page.
@@ -171,6 +182,9 @@ impl Play {
     }
 
     fn length(&self, m: &Moment) -> f32 {
+        if let Some(s) = &self.saying {
+            return s.seconds + 0.12;
+        }
         match &m.what {
             Event::Said { pieces, .. } => 0.35 + pieces.iter().map(|p| p.beats as f32 * 0.075 + 0.18).sum::<f32>(),
             Event::Told { pieces, .. } => 0.5 + pieces.iter().map(|p| p.beats as f32).sum::<f32>() * 0.03,
@@ -192,7 +206,12 @@ impl Play {
         }
         if self.seen < self.night.moments.len() {
             ui.moving = true;
-            self.into += ui.dt;
+            if self.aloud && self.begun != Some(self.seen) {
+                self.begun = Some(self.seen);
+                self.saying = voices::begin(&self.night, self.seen, &mut self.cues);
+            } else {
+                self.into += ui.dt;
+            }
             let skip = ui.input.clicked || ui.key(Key::Enter) || ui.key(Key::Space);
             if skip || self.into >= self.length(&self.night.moments[self.seen]) {
                 if matches!(self.night.moments[self.seen].what, Event::Shown { .. }) {
@@ -200,12 +219,27 @@ impl Play {
                 }
                 self.seen += 1;
                 self.into = 0.0;
+                self.saying = None;
                 if skip {
+                    self.hurry();
                     // A click hurries the talk along to your turn, nothing more.
                     self.seen = self.night.moments.len();
                     ui.input.clicked = false;
                     ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
                 }
+            }
+        }
+    }
+
+    /// The rest goes by unheard, but the recorder is on or off as it should be.
+    fn hurry(&mut self) {
+        if !self.aloud {
+            return;
+        }
+        self.cues.push(Cue::Hush);
+        for m in &self.night.moments[self.seen..] {
+            if let Event::Tape(on) = m.what {
+                self.cues.push(Cue::Tape(on));
             }
         }
     }
@@ -369,6 +403,8 @@ impl Play {
             }
             let m = &self.night.moments[i];
             let part = if i == self.seen { (self.into / self.length(m)).min(1.0) } else { 1.0 };
+            let voice = self.saying.as_ref().filter(|s| i == self.seen && !s.words.is_empty());
+            let mut word = 0;
             let fade = if i == self.seen { (self.into * 4.0).min(1.0) } else { 1.0 };
             let old = ((end - 1 - i) as f32 / 9.0).min(0.38);
             ui.c.alpha = fade * (1.0 - old);
@@ -382,7 +418,13 @@ impl Play {
                     let mut looks: Vec<String> = Vec::new();
                     for p in pieces {
                         // Pieces arrive one after another.
-                        let a = if i == self.seen { ((part * total * 1.15 - sum) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
+                        let mut a =
+                            if i == self.seen { ((part * total * 1.15 - sum) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
+                        if let Some(v) = voice {
+                            // With the voice, when there is one.
+                            a = ((self.into - v.words[word.min(v.words.len() - 1)]) * 5.0 + 0.4).clamp(0.0, 1.0);
+                            word += spoken(&p.words);
+                        }
                         sum += p.beats as f32 + 2.0;
                         spans.extend(with_names(&self.night, &p.words, s.color(c.alpha(a))));
                         spans.push(Span::new(" ", s));

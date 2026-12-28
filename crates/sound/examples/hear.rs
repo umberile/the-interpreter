@@ -3,27 +3,6 @@
 
 use interp_sound::*;
 
-fn wav(path: &str, x: &[f32]) {
-    let mut b = Vec::with_capacity(44 + x.len() * 2);
-    let n = (x.len() * 2) as u32;
-    b.extend(b"RIFF");
-    b.extend((36 + n).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend((RATE as u32).to_le_bytes());
-    b.extend((RATE as u32 * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend(n.to_le_bytes());
-    for s in x {
-        b.extend(((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
-}
-
 /// Time across, 0 to 8000 Hz upwards, darker is louder.
 fn picture(path: &str, x: &[f32], u: &Utterance) {
     let (hop, size, bins) = (RATE / 250, 1024usize, 340usize);
@@ -87,7 +66,7 @@ fn main() {
             })
             .collect();
         println!("{name}: {:.2} s  {}", u.seconds(), phones.join(" "));
-        wav(&format!("{dir}/{name}.wav"), &u.samples);
+        std::fs::write(format!("{dir}/{name}.wav"), wav(&u.samples, 1)).unwrap();
         picture(&format!("{dir}/{name}.png"), &u.samples, &u);
     }
 }

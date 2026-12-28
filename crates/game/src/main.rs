@@ -2,10 +2,12 @@
 
 mod app;
 mod content;
+mod ears;
 mod icon;
 mod play;
 mod save;
 mod ui;
+mod voices;
 
 fn main() {
     app::catch_crashes();
@@ -13,6 +15,8 @@ fn main() {
     match args.first().map(String::as_str) {
         // Draw the screens to picture files without opening a window.
         Some("--pictures") => app::pictures(args.get(1).map(String::as_str).unwrap_or("out")),
+        // Write what a minute of a night sounds like.
+        Some("--listen") => app::listen(args.get(1).map(String::as_str).unwrap_or("night.wav"), 60),
         // Say how different two folders of pictures are.
         Some("--compare") if args.len() == 3 => std::process::exit(app::compare(&args[1], &args[2])),
         // Play whole nights without a window and say how it went.

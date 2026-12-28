@@ -60,6 +60,9 @@ impl Default for Mixer {
 }
 
 impl Mixer {
+    pub fn new(volume: f32) -> Mixer {
+        Mixer { volume, ..Default::default() }
+    }
     pub fn play(&mut self, samples: Vec<f32>, pan: f32, loud: f32) {
         self.playing.push(Playing { samples, at: 0, pan, loud, wet: 0.3, speech: false, leaving: None });
     }

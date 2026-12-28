@@ -22,6 +22,8 @@ cargo test --workspace                       # everything, including the writing
 cargo run -p the-interpreter                 # play, where there is a screen
 cargo run -p the-interpreter -- --pictures out   # draw every screen to out/*.png without a window
 cargo run -p the-interpreter -- --check      # whole nights without a window
+cargo run -p the-interpreter -- --sound      # with voices: off by default until step 2, the owner's first version is text alone
+cargo run -p the-interpreter -- --listen night.wav   # a minute of a night as a sound file
 xvfb-run -a cargo run -p the-interpreter -- --software --try 4   # open the real window on a virtual screen
 cargo build --release -p interp_sim && target/release/lab check content   # see docs/CONTENT.md for the rest
 tools/windows-build.sh OUT.zip               # the zip for the owner, from the last commit
@@ -33,9 +35,12 @@ Set `INTERPRETER_SAVES` to a folder to keep saves and settings somewhere else.
 
 `tools/windows-build.sh` makes the same file on every machine. The `package` job on GitHub builds it too and `run-package` runs it on Windows. Before sending a zip, compare the sha256 the script prints with the one in the `package` job's log: if they are equal, that exact file has run on Windows (with Microsoft's software driver, not a real graphics card). Artifacts cannot be downloaded from here, but logs can be read.
 
+Building on Linux needs `libasound2-dev`.
+
 ## Where things are
 
 - `crates/sim`: the simulation, content format, checker, automatic players and the `lab` tool. No dependencies.
+- `crates/sound`: the two languages, the voices, the sounds of the room, the mixer. Made from arithmetic.
 - `crates/gfx`: glyphs, text layout, shapes, graphics card.
 - `crates/game`: the window and screens. `build.rs` picks up everything in `content/`.
 - `docs/CONTENT.md`: how to write a night.

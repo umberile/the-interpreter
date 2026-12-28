@@ -15,9 +15,11 @@ use winit::keyboard::{Key as WinKey, ModifiersState, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::content;
+use crate::ears::Ears;
 use crate::play::*;
 use crate::save::{self, Settings};
 use crate::ui::*;
+use crate::voices::Cue;
 
 enum Screen {
     Title,
@@ -39,6 +41,10 @@ pub struct Game {
     spots: Vec<(u64, Rect)>,
     /// Tests must not touch the player's own saves.
     keep: bool,
+    /// Whether there is sound to show settings for.
+    aloud: bool,
+    /// For the ears, since the last frame.
+    cues: Vec<Cue>,
 }
 
 impl Game {
@@ -54,6 +60,8 @@ impl Game {
             options: false,
             spots: vec![],
             keep: true,
+            aloud: false,
+            cues: vec![],
         }
     }
 
@@ -152,7 +160,12 @@ impl Game {
                 let spare = (y + self.scroll + 90.0 * u - h).max(0.0);
                 self.scroll = self.scroll.min(spare);
             }
-            Screen::Play(p) => match p.frame(&mut ui) {
+            Screen::Play(p) => match {
+                p.aloud = self.aloud;
+                let leave = p.frame(&mut ui);
+                self.cues.append(&mut p.cues);
+                leave
+            } {
                 Leave::Stay => {}
                 Leave::Spoke => {
                     match p.night.over() {
@@ -217,7 +230,7 @@ impl Game {
             ui.input = input;
             ui.blocked = false;
             ui.spots.clear();
-            self.options = !settings_page(&mut ui, &mut self.settings);
+            self.options = !settings_page(&mut ui, &mut self.settings, self.aloud);
             if self.keep && !self.options {
                 self.settings.store();
             }
@@ -226,6 +239,9 @@ impl Game {
         self.spots = std::mem::take(&mut ui.spots);
         let c = ui.c;
         if let Some(s) = next {
+            // The room goes quiet when you leave it.
+            self.cues.push(Cue::Hush);
+            self.cues.push(Cue::Tape(false));
             self.screen = s;
             self.scroll = 0.0;
             self.warm.clear();
@@ -235,14 +251,15 @@ impl Game {
 }
 
 /// Returns true when it is done.
-fn settings_page(ui: &mut Ui, set: &mut Settings) -> bool {
+fn settings_page(ui: &mut Ui, set: &mut Settings, aloud: bool) -> bool {
     // Its own size, so that the buttons stay put while the text size changes.
     let (w, h) = (ui.c.w, ui.c.h);
     let text = ui.u;
     ui.u = (w / 1600.0).min(h / 900.0) * 1.1;
     let u = ui.u;
     ui.c.fill(Rect::new(0.0, 0.0, w, h), Color::hex(0x070605).alpha(0.8));
-    let r = Rect::new((w - 620.0 * u) * 0.5, (h - 400.0 * u) * 0.5, 620.0 * u, 400.0 * u);
+    let tall = if aloud { 460.0 } else { 400.0 } * u;
+    let r = Rect::new((w - 620.0 * u) * 0.5, (h - tall) * 0.5, 620.0 * u, tall);
     ui.c.round(r, ink::PANEL, 8.0 * u);
     ui.c.outline(r, ink::RULE, 8.0 * u, u.max(1.0));
     let s = ui.style(SERIF, 26.0, ink::BONE);
@@ -274,6 +291,18 @@ fn settings_page(ui: &mut Ui, set: &mut Settings) -> bool {
         if ui.button(id(&[123, i as u64]), b, name, "", set.full == full) {
             set.full = full;
         }
+    }
+    if aloud {
+        y += 60.0 * u;
+        ui.text("Volume", label, left, y + 9.0 * u, 300.0 * u);
+        if ui.button(id(&[125]), Rect::new(right - 210.0 * u, y, b, b), "\u{2212}", "", false) {
+            set.volume = (set.volume - 10).max(0);
+        }
+        if ui.button(id(&[126]), Rect::new(right - b, y, b, b), "+", "", false) {
+            set.volume = (set.volume + 10).min(100);
+        }
+        let now = if set.volume == 0 { "off".to_string() } else { format!("{} %", set.volume) };
+        ui.text_center(&now, label, right - 210.0 * u + b, y + 9.0 * u, 210.0 * u - 2.0 * b);
     }
     let b = Rect::new(r.x + (r.w - 220.0 * u) * 0.5, r.bottom() - 74.0 * u, 220.0 * u, 50.0 * u);
     ui.button(id(&[124]), b, "Done", "Esc", true) || ui.key(Key::Escape) || ui.key(Key::Enter)
@@ -325,6 +354,7 @@ mod wgpu_surface {
 
 struct App {
     game: Game,
+    ears: Option<Ears>,
     fonts: Vec<Font>,
     screen: Option<Screenful>,
     input: Input,
@@ -372,6 +402,11 @@ impl App {
         self.input.mouse = input.mouse;
         self.input.down = input.down;
         let (c, moving) = self.game.frame(&self.fonts, size.width as f32, size.height as f32, dt, input);
+        let cues = std::mem::take(&mut self.game.cues);
+        if let Some(e) = &self.ears {
+            e.volume(self.game.settings.volume as f32 / 100.0);
+            e.hear(cues);
+        }
         use interp_gfx::wgpu::{CurrentSurfaceTexture as T, TextureViewDescriptor};
         match s.surface.surface.get_current_texture() {
             T::Success(t) | T::Suboptimal(t) => {
@@ -398,6 +433,9 @@ impl App {
             self.awake = 2;
             if Instant::now() > t {
                 println!("{} frames drawn in a real window with {}", self.drawn, s.gpu.name());
+                if let Some(e) = &self.ears {
+                    println!("sound: {}", e.state());
+                }
                 el.exit();
             }
         }
@@ -509,8 +547,14 @@ impl ApplicationHandler for App {
 pub fn run(trial: Option<u64>) {
     let el = EventLoop::new().expect("could not start the window system");
     el.set_control_flow(ControlFlow::Wait);
+    let settings = Settings::load();
+    // Off until the voices belong to people: the first version is text alone.
+    let ears = std::env::args().any(|a| a == "--sound").then(|| Ears::open(settings.volume as f32 / 100.0));
+    let mut game = Game::new(settings);
+    game.aloud = ears.is_some();
     let mut app = App {
-        game: Game::new(Settings::load()),
+        game,
+        ears,
         fonts: fonts(),
         screen: None,
         input: Input::default(),
@@ -619,6 +663,44 @@ pub fn pictures(dir: &str) {
     shoot("ending", &mut game, 1600, 900);
 }
 
+/// Play a night by itself for a while and write down what would be heard, since
+/// the machine this was made on has no loudspeakers.
+pub fn listen(path: &str, seconds: usize) {
+    use interp_sound::{Mixer, RATE, noise, wav};
+    let fonts = fonts();
+    let mut g = Game::new(Settings::default());
+    g.keep = false;
+    g.aloud = true;
+    g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
+    let mut mixer = Mixer::new(1.0);
+    let mut out = Vec::with_capacity(seconds * RATE * 2);
+    let mut thinking = 0.0;
+    for _ in 0..seconds * 60 {
+        let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
+        if matches!(&g.screen, Screen::Play(p) if p.choosing()) {
+            thinking += 1.0 / 60.0;
+            if thinking > 1.2 {
+                thinking = 0.0;
+                input.keys.extend([Key::Char('1'), Key::Enter]);
+            }
+        }
+        let _ = g.frame(&fonts, 1600.0, 900.0, 1.0 / 60.0, input);
+        for c in g.cues.drain(..) {
+            match c {
+                Cue::Speak { samples, pan, loud } => mixer.speak(samples, pan, loud),
+                Cue::Noise { which, take, pan } => mixer.play(noise(which, take), pan, 1.0),
+                Cue::Tape(on) => mixer.air.tape = on,
+                Cue::Hush => mixer.hush(),
+            }
+        }
+        for _ in 0..RATE / 60 {
+            let (l, r) = mixer.next();
+            out.extend([l, r]);
+        }
+    }
+    std::fs::write(path, wav(&out, 2)).expect("could not write the sound");
+}
+
 /// Compare pictures drawn by two graphics drivers. They may differ by a hair, no more.
 pub fn compare(a: &str, b: &str) -> i32 {
     let mut bad = 0;
@@ -691,7 +773,7 @@ mod tests {
     /// be used at every size and nothing falls over.
     fn wander(seed: u64, w: f32, h: f32, text: i32, mouse_only: bool) -> u32 {
         let fonts = fonts();
-        let mut g = Game::new(Settings { text, full: false });
+        let mut g = Game::new(Settings { text, full: false, volume: 80 });
         g.keep = false;
         let mut d = players::Dice::new(seed);
         let mut ended = 0;
