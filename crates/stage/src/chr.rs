@@ -62,6 +62,8 @@ pub struct Spec {
     pub sleeve: [f32; 4],
     pub cuff_short: f32,
     pub fold: f32,
+    /// How far down the arm the shoulder seam hangs, for a coat that has become too big. 0: it sits where it belongs.
+    pub seam: f32,
     pub hand: HandSpec,
     pub root: Mat4,
     pub beard: f32,

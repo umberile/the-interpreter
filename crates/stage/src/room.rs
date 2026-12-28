@@ -280,10 +280,11 @@ const STOVE: u32 = 120;
 /// How ragged the edges of a part are, and how much of a cut line it gets where dark stands against dark.
 pub fn part_look(id: u32) -> (f32, f32) {
     match id {
-        1 | 20 => (0.85, 0.75),                  // faces
+        1 | 20 => (0.85, 0.6),                   // faces
         2 | 5 | 6 | 21 | 24 | 25 => (0.95, 1.0), // coats
         3 | 22 => (0.85, 0.5),                   // under them
-        4 | 23 => (0.95, 0.8),                   // hair
+        4 => (0.95, 0.45),                       // his skull: the back of it is lost in the dark
+        23 => (0.95, 0.7),                       // her hair
         7..=18 | 26..=37 => (0.7, 0.8),          // hands
         40 | 41 => (0.6, 0.5),
         RECORDER..PAPERS => (0.35, 0.0),

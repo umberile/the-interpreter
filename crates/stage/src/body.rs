@@ -593,7 +593,11 @@ impl Build<'_> {
                     * ss(ue + 0.12, 1.0, u)
                     * ss(1.0, 0.93, u);
                 let hem = if u > 0.985 { 0.22 } else { 0.0 };
-                d0.push(r + sp.fold * (f2 + f3) + hem);
+                // a shoulder that has slipped: the padding ends in a ledge half way down the upper arm
+                let slip = x - sp.seam - 0.7 * (an * 1.0 + 0.9 * side).cos() - 0.5 * noise1(an.sin() * 1.3 + side);
+                let slipped = (sp.seam > 0.0) as u32 as f32;
+                let ledge = slipped * 0.6 * ss(0.5, -0.5, slip) * ss(-6.0, -1.0, slip);
+                d0.push(r + sp.fold * (f2 + f3) + hem + ledge);
                 d1.push(sp.fold * f1);
                 st.push([x, an * r]);
                 // Where the crest of the nearest fold runs, and how marked it is, for the line that is cut along it
@@ -610,6 +614,7 @@ impl Build<'_> {
                         (0.5 * ss(0.02, 0.2, u) * ss(1.0, 0.88, u)).max(1.1 * e2),
                     ),
                     (crest(x / 3.4 - 0.5 * (an + 1.0).sin(), 3.4, 0.5), 0.8 * e3),
+                    ((slip, (1.0 - (slip / 1.6).powi(2)).max(0.0)), 1.3 * slipped * ss(1.6, 1.2, slip.abs())),
                 ];
                 let best = of.iter().map(|f| f.1).fold(0.0, f32::max);
                 let ((d, near), k) = *of.iter().find(|f| f.1 == best).unwrap();
