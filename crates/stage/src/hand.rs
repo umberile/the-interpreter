@@ -46,7 +46,7 @@ pub fn careful() -> HandSpec {
 }
 
 /// Angles in radians. finger: [mcp flex, pip flex, dip flex, spread]; thumb: [swing across palm, roll under, mcp flex, ip flex].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HandPose {
     pub f: [[f32; 4]; 4],
     pub t: [f32; 4],
@@ -82,6 +82,11 @@ pub const GRIP: HandPose = HandPose {
 pub const PENCIL: HandPose = HandPose {
     f: [[0.65, 0.85, 0.30, 0.03], [0.85, 1.15, 0.55, 0.02], [1.0, 1.4, 0.7, -0.02], [1.05, 1.45, 0.7, -0.05]],
     t: [0.45, 0.55, 0.25, 0.5],
+};
+/// Fingers bent as far as they go round something thick, thumb set against them: what stops them is the thing.
+pub const AROUND: HandPose = HandPose {
+    f: [[0.95, 1.25, 0.7, 0.02], [1.0, 1.3, 0.75, 0.0], [1.05, 1.3, 0.75, -0.02], [1.1, 1.3, 0.75, -0.06]],
+    t: [-0.15, 0.75, 0.2, 0.55],
 };
 pub const OPEN: HandPose = HandPose {
     f: [[0.02, 0.12, 0.05, 0.12], [0.0, 0.1, 0.05, 0.03], [0.05, 0.12, 0.06, -0.08], [0.1, 0.16, 0.08, -0.2]],

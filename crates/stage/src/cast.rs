@@ -4,6 +4,7 @@ use crate::hand::*;
 use crate::head::{self, IF, PF};
 use crate::rib::{self, Ribs};
 use crate::sdf::*;
+use crate::{Hold, Room, Thing, View};
 use glam::{Mat4, Vec3};
 
 /// Cut the front opening and the neck out of a jacket, but only down to just under what is worn beneath.
@@ -607,6 +608,25 @@ pub fn inspector_hero() -> Pose {
             room_arm(i_root(), [28.5, 5.0, 1.0], [-0.86, -0.20, 0.46], [0.10, 0.62, -0.78], [-0.3, -0.5, -0.4], PENCIL),
         ],
     }
+}
+
+/// Two poses brought together as the main picture has them: hands on the table and on each other, the pencil on the
+/// page, and each looking at the other's nearer eye.
+pub fn staged(cast: &[Asset; 2], pp: &Pose, ip: &Pose) -> View {
+    let mut p = cast[0].settle(pp, 0, Some(1), 0.0, 0.35);
+    let mut i = cast[1].settle(ip, 0, None, 1.0, 0.0);
+    i.arm[1].pose = pinch(&cast[1].spec.hand, &i.arm[1].pose, 0.75);
+    let tip = cast[1].pencil_line(&i, 1).0;
+    i.arm[1].wrist.y -= tip.y - 1.0;
+    let (pe, ie) = (cast[0].eye(&p, 1), cast[1].eye(&i, 0));
+    cast[0].look(&mut p, ie);
+    cast[1].look(&mut i, pe);
+    let mut room = Room { minutes: 23.0 * 60.0 + 47.0, recording: true, lines: 4.4, ..Room::default() };
+    room.put(Thing::Notebook);
+    View { people: [p, i], holds: [[Hold::Nothing; 2], [Hold::Nothing, Hold::Pencil]], room }
+}
+pub fn hero(cast: &[Asset; 2]) -> View {
+    staged(cast, &prisoner_hero(), &inspector_hero())
 }
 
 // ---------------------------------------------------------------- the sheet

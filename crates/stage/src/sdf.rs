@@ -170,7 +170,7 @@ pub fn mesh(lo: Vec3, hi: Vec3, h: f32, f: &(dyn Fn(Vec3) -> f32 + Sync)) -> Raw
     let mut grid = vec![0f32; slab * n[2]];
     let half = B as f32 * h * 0.5;
     let reach = half * 1.7321 * 1.6 + h;
-    let threads = 4;
+    let threads = crate::work::threads();
     // One job per block layer in z; each layer owns its B slices (the last one owns the cap).
     let mut jobs: Vec<(usize, &mut [f32])> = vec![];
     {

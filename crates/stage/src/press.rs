@@ -1,22 +1,13 @@
-//! The printing press. Offscreen for now. Four small passes: lamp shadow map, carve (forward),
-//! contour seeds + jump flood, and the print composite.
+//! The printing press. Everything it needs is made once and kept; a print is a handful of small jobs that can be spread
+//! over several frames of the window: the lamp's shadows, the carving, and last the contours and the paper.
+use crate::geo::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use interp_gfx::{Gpu, wgpu};
+use wgpu::*;
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable, Default)]
-pub struct Vtx {
-    pub pos: [f32; 3],
-    pub nrm: [f32; 3],
-    pub rest: [f32; 3],
-    pub st: [f32; 2],
-    pub a: [f32; 4],
-    pub ids: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Clone, Copy, Pod, Zeroable, Default, PartialEq)]
 pub struct CharU {
     pub eye: [f32; 4],
     pub lids_l: [f32; 4],
@@ -34,7 +25,6 @@ pub struct MatU {
     pub amb: [f32; 4],
     pub ext: [f32; 4],
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct Globals {
@@ -46,62 +36,146 @@ pub struct Globals {
     pub res: [f32; 4],
     pub flags: [f32; 4],
     pub lamp2: [f32; 4],
-    pub mats: [MatU; 28],
+    pub mats: [MatU; 32],
     pub chars: [CharU; 2],
+    pub parts: [[f32; 4]; 128],
 }
 
-pub const SHADOW: u32 = 2048;
-const CH: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const SEED: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Uint;
-const DEP: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// How much work a print is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum Quality {
+    /// One sample for each pixel of a slightly smaller print.
+    Low,
+    /// One sample for each pixel.
+    Medium,
+    /// Four samples for each pixel, one on very large windows.
+    High,
+}
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+    fn shadow(self) -> u32 {
+        [1024, 1536, 2048][self as usize]
+    }
+    /// Rows of the window the print is made for at most; taller windows get an enlarged print.
+    fn rows(self) -> f32 {
+        [800.0, 1440.0, 2160.0][self as usize]
+    }
+}
+
+const CH: TextureFormat = TextureFormat::Rgba8Unorm;
+const SEED: TextureFormat = TextureFormat::Rg16Uint;
+const DEP: TextureFormat = TextureFormat::Depth32Float;
+const SHD: TextureFormat = TextureFormat::Depth16Unorm;
+/// Samples a print may have in all: enough for four a pixel at 1440 rows, and it bounds the memory.
+const MOST: f32 = 12.5e6;
+
+/// Triangles kept on the graphics card.
+struct Batch {
+    still: Buffer,
+    live: Buffer,
+    idx: Buffer,
+    room: (u64, u64),
+    parts: Vec<Part>,
+}
+/// The textures of one size of print.
+struct Plates {
+    c0: TextureView,
+    c1: TextureView,
+    depth: TextureView,
+    seed: [TextureView; 2],
+    out: [Texture; 2],
+    carve: BindGroup,
+    find: BindGroup,
+    flood: [BindGroup; 2],
+    print: BindGroup,
+    show: [BindGroup; 2],
+    shadows: Vec<TextureView>,
+    /// Print size, samples a side, samples per design pixel.
+    size: (u32, u32),
+    ss: u32,
+    k: f32,
+    steps: Vec<u32>,
+}
 
 pub struct Press {
-    shadow: wgpu::RenderPipeline,
-    carve: wgpu::RenderPipeline,
-    seed: wgpu::RenderPipeline,
-    flood: wgpu::RenderPipeline,
-    print: wgpu::RenderPipeline,
-    b0: wgpu::BindGroupLayout,
-    b1: wgpu::BindGroupLayout,
-    b2: wgpu::BindGroupLayout,
-    bl: wgpu::BindGroupLayout,
-    face_view: wgpu::TextureView,
-    cmp: wgpu::Sampler,
-    lin: wgpu::Sampler,
+    shadow: RenderPipeline,
+    carve: [Option<RenderPipeline>; KINDS],
+    find: RenderPipeline,
+    flood: RenderPipeline,
+    print: RenderPipeline,
+    show: Vec<(TextureFormat, RenderPipeline)>,
+    show_module: ShaderModule,
+    layouts: [BindGroupLayout; 6],
+    globals: Buffer,
+    steps: Buffer,
+    window: Buffer,
+    light_group: BindGroup,
+    face: TextureView,
+    noise: TextureView,
+    cmp: Sampler,
+    lin: Sampler,
+    rep: Sampler,
+    batches: Vec<Batch>,
+    plates: Option<Plates>,
+    front: usize,
+    job: Option<usize>,
+    shadows_stale: bool,
+    lvp: [Mat4; 5],
+    lamp: Vec3,
+    pub drawn: Drawing,
 }
-pub struct Frame<'a> {
-    pub g: Globals,
-    pub v: &'a [Vtx],
-    pub i: &'a [u32],
-    pub cast: usize, // first `cast` indices throw shadows
-    pub w: u32,
-    pub h: u32,
-    pub ss: u32,
-    pub text: Option<(&'a [u8], u32, u32)>,
+/// What the last print cost, in numbers that do not depend on the machine.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Drawing {
+    pub triangles: usize,
+    pub shadow_triangles: usize,
+    pub sent: usize,
 }
 
-pub fn light_mats(l: Vec3) -> [[[f32; 4]; 4]; 5] {
-    let p = Mat4::perspective_rh(96f32.to_radians(), 1.0, 4.0, 420.0) /* a little over 90 so filter taps never leave the face */;
-    let f = |d: Vec3, u: Vec3| (p * Mat4::look_to_rh(l, d, u)).to_cols_array_2d();
-    [f(Vec3::X, Vec3::Y), f(-Vec3::X, Vec3::Y), f(-Vec3::Y, Vec3::Z), f(-Vec3::Z, Vec3::Y), f(Vec3::Z, Vec3::Y)]
+const FACES: [(Vec3, Vec3); 5] =
+    [(Vec3::X, Vec3::Y), (Vec3::NEG_X, Vec3::Y), (Vec3::NEG_Y, Vec3::Z), (Vec3::NEG_Z, Vec3::Y), (Vec3::Z, Vec3::Y)];
+/// A little over 90 degrees, so that the soft edge never reads past the side of a shadow map.
+const OPEN: f32 = 96.0;
+pub fn light_mats(l: Vec3) -> [Mat4; 5] {
+    let p = Mat4::perspective_rh(OPEN.to_radians(), 1.0, 4.0, 420.0);
+    FACES.map(|(d, u)| p * Mat4::look_to_rh(l, d, u))
+}
+/// Can shadow map `k` see any of this ball?
+fn sees(k: usize, lamp: Vec3, at: Vec3, r: f32) -> bool {
+    let (d, u) = FACES[k];
+    let w = d.cross(u);
+    let (s, c) = (OPEN * 0.5).to_radians().sin_cos();
+    let q = at - lamp;
+    [u, -u, w, -w].iter().all(|a| q.dot(d * s + *a * c) > -r) && q.dot(d) > -r
+}
+
+fn noise() -> Vec<u8> {
+    let mut x = 0x2545_F491u32;
+    (0..256 * 256)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 24) as u8
+        })
+        .collect()
 }
 
 impl Press {
-    pub fn new(gpu: &Gpu, face: &[Vec<u8>], face_dim: u32) -> Press {
+    pub fn new(gpu: &Gpu, face: &[&[u8]], face_dim: u32, lamp: Vec3) -> Press {
         let (dev, q) = (&gpu.device, &gpu.queue);
-        let sm = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("common.wgsl"), include_str!("carve.wgsl")).into()),
-        });
-        let pm = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("common.wgsl"), include_str!("print.wgsl")).into()),
-        });
-        use wgpu::*;
-        let vf = ShaderStages::VERTEX_FRAGMENT;
+        let module = |label, a: &str| {
+            dev.create_shader_module(ShaderModuleDescriptor {
+                label: Some(label),
+                source: ShaderSource::Wgsl(a.to_string().into()),
+            })
+        };
+        let sm = module("carve", concat!(include_str!("common.wgsl"), include_str!("carve.wgsl")));
+        let pm = module("print", concat!(include_str!("common.wgsl"), include_str!("print.wgsl")));
+        let show_module = module("show", include_str!("show.wgsl"));
         let ub = |b, dynamic| BindGroupLayoutEntry {
             binding: b,
-            visibility: vf,
+            visibility: ShaderStages::VERTEX_FRAGMENT,
             ty: BindingType::Buffer {
                 ty: BufferBindingType::Uniform,
                 has_dynamic_offset: dynamic,
@@ -122,360 +196,613 @@ impl Press {
             count: None,
         };
         let fl = TextureSampleType::Float { filterable: true };
-        let d2 = TextureViewDimension::D2;
+        let (d2, arr) = (TextureViewDimension::D2, TextureViewDimension::D2Array);
+        let filter = SamplerBindingType::Filtering;
         let bgl = |e: &[BindGroupLayoutEntry]| {
             dev.create_bind_group_layout(&BindGroupLayoutDescriptor { label: None, entries: e })
         };
-        let bl = bgl(&[ub(0, true)]);
-        let b0 = bgl(&[
-            ub(0, false),
-            tx(1, TextureSampleType::Depth, TextureViewDimension::D2Array),
-            sp(2, SamplerBindingType::Comparison),
-            tx(3, fl, TextureViewDimension::D2Array),
-            sp(4, SamplerBindingType::Filtering),
-        ]);
-        let b1 = bgl(&[ub(0, false), tx(1, fl, d2), tx(2, fl, d2), tx(3, TextureSampleType::Depth, d2)]);
-        let b2 = bgl(&[
-            ub(0, false),
-            tx(1, fl, d2),
-            tx(2, fl, d2),
-            tx(3, TextureSampleType::Depth, d2),
-            tx(4, TextureSampleType::Uint, d2),
-            sp(5, SamplerBindingType::Filtering),
-            tx(6, fl, d2),
-        ]);
-        let bf = bgl(&[ub(0, true), tx(4, TextureSampleType::Uint, d2)]);
-        let attrs = vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2, 4 => Float32x4, 5 => Uint32];
-        let vb = VertexBufferLayout { array_stride: 64, step_mode: VertexStepMode::Vertex, attributes: &attrs };
-        let ds = |bias: i32| {
-            Some(DepthStencilState {
-                format: DEP,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(CompareFunction::Less),
-                stencil: Default::default(),
-                bias: DepthBiasState { constant: bias, slope_scale: if bias != 0 { 2.0 } else { 0.0 }, clamp: 0.0 },
-            })
-        };
+        let layouts = [
+            bgl(&[ub(0, true)]),
+            bgl(&[
+                ub(0, false),
+                tx(1, TextureSampleType::Depth, arr),
+                sp(2, SamplerBindingType::Comparison),
+                tx(3, fl, arr),
+                sp(4, filter),
+                tx(5, fl, d2),
+                sp(6, filter),
+            ]),
+            bgl(&[ub(0, false), tx(2, fl, d2), tx(3, TextureSampleType::Depth, d2)]),
+            bgl(&[ub(0, true), tx(4, TextureSampleType::Uint, d2)]),
+            bgl(&[
+                ub(0, false),
+                tx(1, fl, d2),
+                tx(2, fl, d2),
+                tx(4, TextureSampleType::Uint, d2),
+                sp(5, filter),
+                tx(6, fl, d2),
+                sp(7, filter),
+            ]),
+            bgl(&[ub(0, false), tx(1, fl, d2), sp(2, filter)]),
+        ];
+        let s_at = vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float16x4, 3 => Uint32];
+        let l_at = vertex_attr_array![4 => Float32x3, 5 => Snorm16x4];
+        let still = VertexBufferLayout { array_stride: 32, step_mode: VertexStepMode::Vertex, attributes: &s_at };
+        let live = VertexBufferLayout { array_stride: 20, step_mode: VertexStepMode::Vertex, attributes: &l_at };
+        let both = [Some(still), Some(live.clone())];
         let mk = |m: &ShaderModule,
                   layout: &BindGroupLayout,
                   vs: &str,
                   fs: Option<&str>,
                   bufs: &[Option<VertexBufferLayout>],
-                  tg: &[TextureFormat],
-                  d: Option<DepthStencilState>| {
+                  targets: &[Option<ColorTargetState>],
+                  depth: Option<DepthStencilState>,
+                  kind: f64| {
             let pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
                 label: None,
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
-            let t: Vec<_> = tg
-                .iter()
-                .map(|f| Some(ColorTargetState { format: *f, blend: None, write_mask: ColorWrites::ALL }))
-                .collect();
+            let constants = [("KIND", kind)];
+            let options = PipelineCompilationOptions {
+                constants: if kind < 0.0 { &[] } else { &constants },
+                ..Default::default()
+            };
             dev.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some(vs),
+                label: Some(fs.unwrap_or(vs)),
                 layout: Some(&pl),
                 vertex: VertexState {
                     module: m,
                     entry_point: Some(vs),
-                    compilation_options: Default::default(),
+                    compilation_options: options.clone(),
                     buffers: bufs,
                 },
-                primitive: PrimitiveState { cull_mode: None, ..Default::default() },
-                depth_stencil: d,
+                primitive: Default::default(),
+                depth_stencil: depth,
                 multisample: Default::default(),
                 fragment: fs.map(|e| FragmentState {
                     module: m,
                     entry_point: Some(e),
-                    compilation_options: Default::default(),
-                    targets: &t,
+                    compilation_options: options,
+                    targets,
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let shadow = mk(&sm, &bl, "vs_shadow", None, &[Some(vb.clone())], &[], ds(2));
-        let carve = mk(&sm, &b0, "vs", Some("fs"), &[Some(vb.clone())], &[CH, CH], ds(0));
-        let seed = mk(&pm, &b1, "vs_full", Some("fs_seed"), &[], &[SEED], None);
-        let flood = mk(&pm, &bf, "vs_full", Some("fs_flood"), &[], &[SEED], None);
-        let print = mk(&pm, &b2, "vs_full", Some("fs_print"), &[], &[CH], None);
-        let layers = face.len() as u32;
-        let ft = dev.create_texture(&TextureDescriptor {
-            label: None,
-            size: Extent3d { width: face_dim, height: face_dim, depth_or_array_layers: layers },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
+        let depth = |format, write, bias: i32| {
+            Some(DepthStencilState {
+                format,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(if write { CompareFunction::Less } else { CompareFunction::LessEqual }),
+                stencil: Default::default(),
+                bias: DepthBiasState { constant: bias, slope_scale: if bias != 0 { 2.0 } else { 0.0 }, clamp: 0.0 },
+            })
+        };
+        let solid = |f| Some(ColorTargetState { format: f, blend: None, write_mask: ColorWrites::ALL });
+        // marks are laid over what is there by how much of the pixel they cover, and leave tone and contours alone
+        let over = BlendComponent {
+            src_factor: BlendFactor::SrcAlpha,
+            dst_factor: BlendFactor::OneMinusSrcAlpha,
+            operation: BlendOperation::Add,
+        };
+        let laid = Some(ColorTargetState {
             format: CH,
-            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+            blend: Some(BlendState { color: over, alpha: over }),
+            write_mask: ColorWrites::COLOR,
         });
-        for (l, d) in face.iter().enumerate() {
-            q.write_texture(
-                TexelCopyTextureInfo {
-                    texture: &ft,
-                    mip_level: 0,
-                    origin: Origin3d { x: 0, y: 0, z: l as u32 },
-                    aspect: TextureAspect::All,
-                },
-                d,
-                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(face_dim * 4), rows_per_image: Some(face_dim) },
-                Extent3d { width: face_dim, height: face_dim, depth_or_array_layers: 1 },
-            );
+        let shadow = mk(&sm, &layouts[0], "vs_shadow", None, &[None, Some(live)], &[], depth(SHD, true, 2), 0.0);
+        let carve = [1.0, 13.0, 14.0, 15.0, 0.0, 3.0, 6.0]
+            .map(|k| {
+                Some(mk(&sm, &layouts[1], "vs", Some("fs"), &both, &[solid(CH), solid(CH)], depth(DEP, true, 0), k))
+            })
+            .into_iter()
+            .chain([Some(mk(
+                &sm,
+                &layouts[1],
+                "vs",
+                Some("fs_mark"),
+                &both,
+                &[laid, Some(ColorTargetState { format: CH, blend: None, write_mask: ColorWrites::empty() })],
+                depth(DEP, false, 0),
+                0.0,
+            ))])
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap_or_else(|_| unreachable!());
+        let find = mk(&pm, &layouts[2], "vs_full", Some("fs_seed"), &[], &[solid(SEED)], None, -1.0);
+        let flood = mk(&pm, &layouts[3], "vs_full", Some("fs_flood"), &[], &[solid(SEED)], None, -1.0);
+        let print = mk(&pm, &layouts[4], "vs_full", Some("fs_print"), &[], &[solid(CH)], None, -1.0);
+
+        let buffer = |size, usage| {
+            dev.create_buffer(&BufferDescriptor {
+                label: None,
+                size,
+                usage: usage | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let globals = buffer(std::mem::size_of::<Globals>() as u64, BufferUsages::UNIFORM);
+        let lights = buffer(256 * 5, BufferUsages::UNIFORM);
+        let steps = buffer(256 * 8, BufferUsages::UNIFORM);
+        let window = buffer(32, BufferUsages::UNIFORM);
+        for k in 0..8u32 {
+            q.write_buffer(&steps, k as u64 * 256, bytemuck::bytes_of(&(1u32 << k)));
         }
-        let face_view = ft.create_view(&TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        let cmp = dev.create_sampler(&SamplerDescriptor {
-            compare: Some(CompareFunction::LessEqual),
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
-        });
-        let lin = dev.create_sampler(&SamplerDescriptor {
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
+        let lvp = light_mats(lamp);
+        for (k, m) in lvp.iter().enumerate() {
+            q.write_buffer(&lights, k as u64 * 256, bytemuck::bytes_of(&m.to_cols_array()));
+        }
+        let picture = |w: u32, layers: u32, format, rows: &[&[u8]], bpp: u32| {
+            let t = dev.create_texture(&TextureDescriptor {
+                label: None,
+                size: Extent3d { width: w, height: w, depth_or_array_layers: layers },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            for (l, d) in rows.iter().enumerate() {
+                q.write_texture(
+                    TexelCopyTextureInfo {
+                        texture: &t,
+                        mip_level: 0,
+                        origin: Origin3d { x: 0, y: 0, z: l as u32 },
+                        aspect: TextureAspect::All,
+                    },
+                    d,
+                    TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: Some(w) },
+                    Extent3d { width: w, height: w, depth_or_array_layers: 1 },
+                );
+            }
+            t.create_view(&TextureViewDescriptor {
+                dimension: Some(if layers > 1 { arr } else { d2 }),
+                ..Default::default()
+            })
+        };
+        let face = picture(face_dim, face.len() as u32, CH, face, 4);
+        let noise = picture(256, 1, TextureFormat::R8Unorm, &[&noise()], 1);
+        let sampler = |compare, mode| {
+            dev.create_sampler(&SamplerDescriptor {
+                compare,
+                address_mode_u: mode,
+                address_mode_v: mode,
+                mag_filter: FilterMode::Linear,
+                min_filter: FilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        let cmp = sampler(Some(CompareFunction::LessEqual), AddressMode::ClampToEdge);
+        let lin = sampler(None, AddressMode::ClampToEdge);
+        let rep = sampler(None, AddressMode::Repeat);
+        let light_group = dev.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &layouts[0],
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::Buffer(BufferBinding {
+                    buffer: &lights,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(64),
+                }),
+            }],
         });
         Press {
             shadow,
             carve,
-            seed,
+            find,
             flood,
             print,
-            b0,
-            b1,
-            b2: {
-                let _ = &b2;
-                b2
-            },
-            bl: {
-                let _ = &bf;
-                bl
-            },
-            face_view,
+            show: vec![],
+            show_module,
+            layouts,
+            globals,
+            steps,
+            window,
+            light_group,
+            face,
+            noise,
             cmp,
             lin,
+            rep,
+            batches: vec![],
+            plates: None,
+            front: 0,
+            job: None,
+            shadows_stale: true,
+            lvp,
+            lamp,
+            drawn: Drawing::default(),
         }
     }
 
-    /// Render one frame and return w*h RGBA.
-    pub fn render(&self, gpu: &Gpu, f: &Frame) -> (Vec<u8>, f32) {
-        use wgpu::*;
-        let t0 = std::time::Instant::now();
-        let (w, h) = (f.w * f.ss, f.h * f.ss);
-        let (dev, q) = (&gpu.device, &gpu.queue);
-        let buf = |data: &[u8], u: BufferUsages| {
-            let b = dev.create_buffer(&BufferDescriptor {
+    // ------------------------------------------------------------ triangles
+    fn batch(gpu: &Gpu, v: u64, i: u64) -> Batch {
+        let b = |size: u64, usage| {
+            gpu.device.create_buffer(&BufferDescriptor {
                 label: None,
-                size: (data.len() as u64).max(16).next_multiple_of(16),
-                usage: u | BufferUsages::COPY_DST,
+                size: size.max(64).next_multiple_of(4),
+                usage: usage | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            });
-            q.write_buffer(&b, 0, data);
-            b
+            })
         };
-        let mut g = f.g;
-        g.res = [w as f32, h as f32, f.ss as f32, 0.0];
-        let ub = buf(bytemuck::bytes_of(&g), BufferUsages::UNIFORM);
-        let vb = buf(bytemuck::cast_slice(f.v), BufferUsages::VERTEX);
-        let ib = buf(bytemuck::cast_slice(f.i), BufferUsages::INDEX);
-        let mut lm = vec![0u8; 256 * 5];
-        for k in 0..5 {
-            lm[k * 256..k * 256 + 64].copy_from_slice(bytemuck::bytes_of(&g.lvp[k]));
+        Batch {
+            still: b(v * 32, BufferUsages::VERTEX),
+            live: b(v * 20, BufferUsages::VERTEX),
+            idx: b(i * 4, BufferUsages::INDEX),
+            room: (v, i),
+            parts: vec![],
         }
-        let lb = buf(&lm, BufferUsages::UNIFORM);
-        let tex = |w, h, l, fm, u| {
+    }
+    /// Put a whole mesh on the card in place `slot`.
+    pub fn load(&mut self, gpu: &Gpu, slot: usize, m: &Mesh) {
+        let (v, i) = (m.still.len() as u64, m.idx.len() as u64);
+        while self.batches.len() <= slot {
+            self.batches.push(Self::batch(gpu, 0, 0));
+        }
+        let b = &mut self.batches[slot];
+        if b.room.0 < v || b.room.1 < i {
+            let roomy = |x: u64| if slot > 1 { x + x / 2 } else { x };
+            *b = Self::batch(gpu, roomy(v), roomy(i));
+        }
+        let old = std::mem::replace(&mut b.parts, m.parts.clone());
+        if v > 0 {
+            gpu.queue.write_buffer(&b.still, 0, bytemuck::cast_slice(&m.still));
+            gpu.queue.write_buffer(&b.live, 0, bytemuck::cast_slice(&m.live));
+            gpu.queue.write_buffer(&b.idx, 0, bytemuck::cast_slice(&m.idx));
+        }
+        let casts = |p: &[Part]| p.iter().any(|q| !q.s.is_empty());
+        self.shadows_stale |= casts(&m.parts) || casts(&old);
+        self.drawn.sent += m.still.len() * 52 + m.idx.len() * 4;
+    }
+    /// Move a stretch of points.
+    pub fn bend(&mut self, gpu: &Gpu, slot: usize, first: usize, live: &[Live]) {
+        gpu.queue.write_buffer(&self.batches[slot].live, first as u64 * 20, bytemuck::cast_slice(live));
+        self.shadows_stale = true;
+        self.drawn.sent += live.len() * 20;
+    }
+    pub fn parts(&mut self, slot: usize) -> &mut Vec<Part> {
+        &mut self.batches[slot].parts
+    }
+
+    // ------------------------------------------------------------ paper
+    /// Samples a side for a print of this size.
+    fn side(q: Quality, w: f32, h: f32) -> u32 {
+        if q == Quality::High && w * h * 4.0 <= MOST { 2 } else { 1 }
+    }
+    /// How much smaller than the window's own pixels the print is.
+    pub fn scale(q: Quality, h: u32) -> f32 {
+        (q.rows() / h as f32).min(1.0)
+    }
+    /// Set up for prints of `w` by `h` pixels. `design` is print pixels per pixel of the 1080-row design.
+    pub fn paper(&mut self, gpu: &Gpu, w: u32, h: u32, design: f32, q: Quality) {
+        let ss = Self::side(q, w as f32, h as f32);
+        let dev = &gpu.device;
+        let tex = |w: u32, h: u32, l: u32, f, u| {
             dev.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d { width: w, height: h, depth_or_array_layers: l },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: TextureDimension::D2,
-                format: fm,
+                format: f,
                 usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | u,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
         };
         let none = TextureUsages::empty();
-        let sh = tex(SHADOW, SHADOW, 5, DEP, none);
-        let shv = sh.create_view(&TextureViewDescriptor {
+        let (sw, sh) = (w * ss, h * ss);
+        let flat = |t: Texture| t.create_view(&Default::default());
+        let c0 = flat(tex(sw, sh, 1, CH, none));
+        let c1 = flat(tex(sw, sh, 1, CH, none));
+        let depth = flat(tex(sw, sh, 1, DEP, none));
+        let (hw, hh) = (sw.div_ceil(2), sh.div_ceil(2));
+        let seed = [flat(tex(hw, hh, 1, SEED, none)), flat(tex(hw, hh, 1, SEED, none))];
+        let out = [(); 2].map(|_| tex(w, h, 1, CH, TextureUsages::COPY_SRC));
+        let sd = q.shadow();
+        let sh_t = tex(sd, sd, 5, SHD, none);
+        let sh_all = sh_t.create_view(&TextureViewDescriptor {
             dimension: Some(TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let c0 = tex(w, h, 1, CH, none).create_view(&Default::default());
-        let c1 = tex(w, h, 1, CH, none).create_view(&Default::default());
-        let dv = tex(w, h, 1, DEP, none).create_view(&Default::default());
-        let s = [
-            tex(w, h, 1, SEED, none).create_view(&Default::default()),
-            tex(w, h, 1, SEED, none).create_view(&Default::default()),
-        ];
-        let out = tex(f.w, f.h, 1, CH, TextureUsages::COPY_SRC);
-        let ov = out.create_view(&Default::default());
-        let (td, tw, th) = f.text.unwrap_or((&[0; 4], 1, 1));
-        let tt = tex(tw, th, 1, if f.text.is_some() { CH } else { CH }, TextureUsages::COPY_DST);
-        q.write_texture(
-            tt.as_image_copy(),
-            td,
-            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(tw * 4), rows_per_image: Some(th) },
-            Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
-        );
-        let ttv = tt.create_view(&Default::default());
-        let bg = |l: &BindGroupLayout, e: &[(u32, BindingResource)]| {
-            let e: Vec<_> = e.iter().map(|(b, r)| BindGroupEntry { binding: *b, resource: r.clone() }).collect();
-            dev.create_bind_group(&BindGroupDescriptor { label: None, layout: l, entries: &e })
-        };
-        let view = BindingResource::TextureView;
-        let lbg = bg(
-            &self.bl,
-            &[(
-                0,
-                BindingResource::Buffer(BufferBinding { buffer: &lb, offset: 0, size: std::num::NonZeroU64::new(64) }),
-            )],
-        );
-        let bg0 = bg(
-            &self.b0,
-            &[
-                (0, ub.as_entire_binding()),
-                (1, view(&shv)),
-                (2, BindingResource::Sampler(&self.cmp)),
-                (3, view(&self.face_view)),
-                (4, BindingResource::Sampler(&self.lin)),
-            ],
-        );
-        let bg1 = bg(&self.b1, &[(0, ub.as_entire_binding()), (1, view(&c0)), (2, view(&c1)), (3, view(&dv))]);
-        let mut fl = vec![0u8; 256 * 4];
-        let steps = [8u32 * f.ss / 2, 4 * f.ss / 2, 2 * f.ss / 2, 1];
-        for (k, st) in steps.iter().enumerate() {
-            fl[k * 256..k * 256 + 4].copy_from_slice(&(*st.max(&1)).to_le_bytes());
-        }
-        let fb = buf(&fl, BufferUsages::UNIFORM);
-        let bfl = self.flood.get_bind_group_layout(0);
-        let fbg: Vec<_> = (0..2)
+        let shadows = (0..5)
             .map(|k| {
-                bg(
-                    &bfl,
-                    &[
-                        (
-                            0,
-                            BindingResource::Buffer(BufferBinding {
-                                buffer: &fb,
-                                offset: 0,
-                                size: std::num::NonZeroU64::new(16),
-                            }),
-                        ),
-                        (4, view(&s[k])),
-                    ],
-                )
+                sh_t.create_view(&TextureViewDescriptor {
+                    dimension: Some(TextureViewDimension::D2),
+                    base_array_layer: k,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
             })
             .collect();
-        let bg2 = bg(
-            &self.b2,
+        let view = BindingResource::TextureView;
+        let bg = |l: usize, e: &[(u32, BindingResource)]| {
+            let e: Vec<_> = e.iter().map(|(b, r)| BindGroupEntry { binding: *b, resource: r.clone() }).collect();
+            dev.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.layouts[l], entries: &e })
+        };
+        let g = self.globals.as_entire_binding();
+        let carve = bg(
+            1,
             &[
-                (0, ub.as_entire_binding()),
-                (1, view(&c0)),
-                (2, view(&c1)),
-                (3, view(&dv)),
-                (4, view(&s[0])),
-                (5, BindingResource::Sampler(&self.lin)),
-                (6, view(&ttv)),
+                (0, g.clone()),
+                (1, view(&sh_all)),
+                (2, BindingResource::Sampler(&self.cmp)),
+                (3, view(&self.face)),
+                (4, BindingResource::Sampler(&self.lin)),
+                (5, view(&self.noise)),
+                (6, BindingResource::Sampler(&self.rep)),
             ],
         );
-        let mut e = dev.create_command_encoder(&Default::default());
+        let find = bg(2, &[(0, g.clone()), (2, view(&c1)), (3, view(&depth))]);
+        let k = design * ss as f32;
+        // The flood has to reach as far as the widest line: seven design pixels, on the grid of half the size.
+        let reach = (7.0 * k * width_scale(design) * 0.5).ceil() as u32 + 1;
+        let mut steps: Vec<u32> = (0..8u32).filter(|s| 1u32 << s <= reach.div_ceil(2)).collect();
+        steps.reverse();
+        let step = |k: usize| {
+            bg(
+                3,
+                &[
+                    (
+                        0,
+                        BindingResource::Buffer(BufferBinding {
+                            buffer: &self.steps,
+                            offset: 0,
+                            size: std::num::NonZeroU64::new(16),
+                        }),
+                    ),
+                    (4, view(&seed[k])),
+                ],
+            )
+        };
+        let flood = [step(0), step(1)];
+        let print = bg(
+            4,
+            &[
+                (0, g),
+                (1, view(&c0)),
+                (2, view(&c1)),
+                (4, view(&seed[steps.len() & 1])),
+                (5, BindingResource::Sampler(&self.lin)),
+                (6, view(&self.noise)),
+                (7, BindingResource::Sampler(&self.rep)),
+            ],
+        );
+        let faces = [0, 1].map(|i: usize| out[i].create_view(&Default::default()));
+        let show = [0, 1].map(|i: usize| {
+            bg(
+                5,
+                &[(0, self.window.as_entire_binding()), (1, view(&faces[i])), (2, BindingResource::Sampler(&self.lin))],
+            )
+        });
+        self.plates = Some(Plates {
+            c0,
+            c1,
+            depth,
+            seed,
+            out,
+            carve,
+            find,
+            flood,
+            print,
+            show,
+            shadows,
+            size: (w, h),
+            ss,
+            k,
+            steps,
+        });
+        self.job = None;
+        self.shadows_stale = true;
+    }
+    /// Bytes of textures and of triangles on the card.
+    pub fn memory(&self) -> (usize, usize) {
+        let t = self.plates.as_ref().map_or(0, |p| {
+            let (w, h, s) = (p.size.0 as usize, p.size.1 as usize, p.ss as usize);
+            let shadow = p.shadows.len() * 2 * map_area(p);
+            w * h * s * s * 12 + w * h * s * s * 2 + w * h * 8 + shadow
+        });
+        (t, self.batches.iter().map(|b| b.room.0 as usize * 52 + b.room.1 as usize * 4).sum())
+    }
+    pub fn samples(&self) -> usize {
+        self.plates.as_ref().map_or(0, |p| p.size.0 as usize * p.size.1 as usize * (p.ss * p.ss) as usize)
+    }
+
+    // ------------------------------------------------------------ printing
+    pub fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+    /// Make the next print draw its shadows again even if nothing moved.
+    pub fn stale(&mut self) {
+        self.shadows_stale = true;
+    }
+    /// Start a print. The triangles must be in place, and nothing may change until `step` says it is done.
+    pub fn begin(&mut self, gpu: &Gpu, g: &mut Globals) {
+        let Some(p) = &self.plates else { return };
+        g.res = [(p.size.0 * p.ss) as f32, (p.size.1 * p.ss) as f32, p.ss as f32, p.k];
+        g.flags[2] = width_scale(p.k / p.ss as f32);
+        g.lvp = self.lvp.map(|m| m.to_cols_array_2d());
+        for a in &mut g.parts {
+            // from the picture's own -1..1 to samples
+            a[0] = (a[0] * 0.5 + 0.5) * g.res[0];
+            a[1] = (0.5 - a[1] * 0.5) * g.res[1];
+        }
+        gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        self.job = Some(if self.shadows_stale { 0 } else { 1 });
+    }
+    /// The next bite of the print. True when it is finished and in front.
+    pub fn step(&mut self, gpu: &Gpu) -> bool {
+        let (Some(at), Some(p)) = (self.job, &self.plates) else { return false };
+        let mut e = gpu.device.create_command_encoder(&Default::default());
         let clear = |v: Color| Operations { load: LoadOp::Clear(v), store: StoreOp::Store };
-        for k in 0..5u32 {
-            let lv = sh.create_view(&TextureViewDescriptor {
-                dimension: Some(TextureViewDimension::D2),
-                base_array_layer: k,
-                array_layer_count: Some(1),
-                ..Default::default()
-            });
-            let mut p = e.begin_render_pass(&RenderPassDescriptor {
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &lv,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            p.set_pipeline(&self.shadow);
-            p.set_bind_group(0, &lbg, &[k * 256]);
-            p.set_vertex_buffer(0, vb.slice(..));
-            p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
-            p.draw_indexed(0..f.cast as u32, 0, 0..1);
+        let depth = |view| {
+            Some(RenderPassDepthStencilAttachment {
+                view,
+                depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                stencil_ops: None,
+            })
+        };
+        match at {
+            0 => {
+                let mut n = 0;
+                for (k, v) in p.shadows.iter().enumerate() {
+                    let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                        depth_stencil_attachment: depth(v),
+                        ..Default::default()
+                    });
+                    r.set_pipeline(&self.shadow);
+                    r.set_bind_group(0, &self.light_group, &[k as u32 * 256]);
+                    for b in &self.batches {
+                        if b.parts.iter().all(|q| q.s.is_empty()) {
+                            continue;
+                        }
+                        r.set_vertex_buffer(1, b.live.slice(..));
+                        r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
+                        for q in b.parts.iter().filter(|q| !q.s.is_empty() && sees(k, self.lamp, q.at, q.r)) {
+                            r.draw_indexed(q.s.clone(), 0, 0..1);
+                            n += q.s.len() / 3;
+                        }
+                    }
+                }
+                self.drawn.shadow_triangles = n;
+                self.shadows_stale = false;
+            }
+            1 => {
+                let ca = |v| {
+                    Some(RenderPassColorAttachment {
+                        view: v,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: clear(Color::TRANSPARENT),
+                    })
+                };
+                let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                    color_attachments: &[ca(&p.c0), ca(&p.c1)],
+                    depth_stencil_attachment: depth(&p.depth),
+                    ..Default::default()
+                });
+                r.set_bind_group(0, &p.carve, &[]);
+                let mut n = 0;
+                for (k, pipe) in self.carve.iter().enumerate() {
+                    let Some(pipe) = pipe else { continue };
+                    r.set_pipeline(pipe);
+                    for b in &self.batches {
+                        let mut set = false;
+                        for q in b.parts.iter().filter(|q| q.kind as usize == k && !q.i.is_empty()) {
+                            if !set {
+                                r.set_vertex_buffer(0, b.still.slice(..));
+                                r.set_vertex_buffer(1, b.live.slice(..));
+                                r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
+                                set = true;
+                            }
+                            r.draw_indexed(q.i.clone(), 0, 0..1);
+                            n += q.i.len() / 3;
+                        }
+                    }
+                }
+                self.drawn.triangles = n;
+            }
+            _ => {
+                let mut full = |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], to: &TextureView| {
+                    let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                        color_attachments: &[Some(RenderPassColorAttachment {
+                            view: to,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: clear(Color::BLACK),
+                        })],
+                        ..Default::default()
+                    });
+                    r.set_pipeline(pipe);
+                    r.set_bind_group(0, b, off);
+                    r.draw(0..3, 0..1);
+                };
+                full(&self.find, &p.find, &[], &p.seed[0]);
+                for (i, s) in p.steps.iter().enumerate() {
+                    full(&self.flood, &p.flood[i & 1], &[s * 256], &p.seed[1 - (i & 1)]);
+                }
+                let back = 1 - self.front;
+                full(&self.print, &p.print, &[], &p.out[back].create_view(&Default::default()));
+                self.front = back;
+            }
         }
+        gpu.queue.submit([e.finish()]);
+        self.job = if at >= 2 { None } else { Some(at + 1) };
+        self.job.is_none()
+    }
+    /// The finished print.
+    pub fn print(&self) -> Option<&Texture> {
+        self.plates.as_ref().map(|p| &p.out[self.front])
+    }
+
+    /// Lay the print under the window. `at` is the place in the print that comes to the window's corner, `scale` print
+    /// pixels per window pixel, `veil` how far it is inked over.
+    pub fn show(&mut self, gpu: &Gpu, to: &TextureView, format: TextureFormat, at: [f32; 2], scale: f32, veil: f32) {
+        if !self.show.iter().any(|s| s.0 == format) {
+            let dev = &gpu.device;
+            let pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&self.layouts[5])],
+                immediate_size: 0,
+            });
+            let part = |e| (Some(e), PipelineCompilationOptions::default());
+            let (v, f) = (part("vs"), part("fs"));
+            let pipe = dev.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("show"),
+                layout: Some(&pl),
+                vertex: VertexState {
+                    module: &self.show_module,
+                    entry_point: v.0,
+                    compilation_options: v.1,
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(FragmentState {
+                    module: &self.show_module,
+                    entry_point: f.0,
+                    compilation_options: f.1,
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.show.push((format, pipe));
+        }
+        let Some(p) = &self.plates else { return };
+        let linear = format.remove_srgb_suffix() != format
+            || matches!(format, TextureFormat::Rgba16Float | TextureFormat::Rgba32Float);
+        let w = [at[0], at[1], scale, scale, veil, linear as u32 as f32, 0.0, 0.0];
+        gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&w));
+        let mut e = gpu.device.create_command_encoder(&Default::default());
         {
-            let ca = |v| {
-                Some(RenderPassColorAttachment {
-                    view: v,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: clear(Color::TRANSPARENT),
-                })
-            };
-            let mut p = e.begin_render_pass(&RenderPassDescriptor {
-                color_attachments: &[ca(&c0), ca(&c1)],
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &dv,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            p.set_pipeline(&self.carve);
-            p.set_bind_group(0, &bg0, &[]);
-            p.set_vertex_buffer(0, vb.slice(..));
-            p.set_index_buffer(ib.slice(..), IndexFormat::Uint32);
-            p.draw_indexed(0..f.i.len() as u32, 0, 0..1);
-        }
-        let mut full = |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], tgt: &TextureView| {
-            let mut p = e.begin_render_pass(&RenderPassDescriptor {
+            let mut r = e.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: tgt,
+                    view: to,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: clear(Color::BLACK),
+                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
                 })],
                 ..Default::default()
             });
-            p.set_pipeline(pipe);
-            p.set_bind_group(0, b, off);
-            p.draw(0..3, 0..1);
-        };
-        full(&self.seed, &bg1, &[], &s[0]);
-        for k in 0..4 {
-            full(&self.flood, &fbg[k & 1], &[k as u32 * 256], &s[1 - (k & 1)]);
+            r.set_pipeline(&self.show.iter().find(|s| s.0 == format).unwrap().1);
+            r.set_bind_group(0, &p.show[self.front], &[]);
+            r.draw(0..3, 0..1);
         }
-        full(&self.print, &bg2, &[], &ov);
-        let bpr = (f.w * 4).next_multiple_of(256);
-        let rb = dev.create_buffer(&BufferDescriptor {
-            label: None,
-            size: (bpr * f.h) as u64,
-            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        e.copy_texture_to_buffer(
-            out.as_image_copy(),
-            TexelCopyBufferInfo {
-                buffer: &rb,
-                layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(f.h) },
-            },
-            Extent3d { width: f.w, height: f.h, depth_or_array_layers: 1 },
-        );
-        q.submit([e.finish()]);
-        rb.slice(..).map_async(MapMode::Read, |r| r.unwrap());
-        dev.poll(PollType::wait_indefinitely()).unwrap();
-        let m = rb.slice(..).get_mapped_range();
-        #[allow(clippy::needless_borrow)]
-        let m = m.unwrap();
-        let mut o = Vec::with_capacity((f.w * f.h * 4) as usize);
-        for y in 0..f.h {
-            let s = (y * bpr) as usize;
-            o.extend_from_slice(&m[s..s + (f.w * 4) as usize]);
-        }
-        (o, t0.elapsed().as_secs_f32() * 1000.0)
+        gpu.queue.submit([e.finish()]);
     }
+}
+
+fn map_area(p: &Plates) -> usize {
+    let t = p.shadows[0].texture();
+    t.width() as usize * t.height() as usize
+}
+/// Drawn lines shrink with the window, but not below what an eye can follow.
+fn width_scale(design: f32) -> f32 {
+    (0.74 / design).max(1.0)
 }

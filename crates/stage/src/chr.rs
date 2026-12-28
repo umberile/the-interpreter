@@ -3,60 +3,13 @@
 use crate::hand::{self, HandMesh, HandPose, HandSpec};
 use crate::head::{self, Face, mouth_line};
 use crate::light::{Graph, Plates};
-use crate::press::{CharU, Vtx};
 use crate::rib::Ribs;
 use crate::sdf::*;
+use crate::work::{Meter, threads};
 use glam::{Mat4, Quat, Vec3};
 
-#[derive(Default)]
-pub struct Geo {
-    pub v: Vec<Vtx>,
-    pub i: Vec<u32>,
-}
-impl Geo {
-    pub fn add(
-        &mut self,
-        pos: &[Vec3],
-        nrm: &[Vec3],
-        idx: &[u32],
-        root: &Mat4,
-        f: impl Fn(usize) -> ([f32; 3], [f32; 2], [f32; 4], u32),
-    ) {
-        let b = self.v.len() as u32;
-        for k in 0..pos.len() {
-            let (rest, st, a, ids) = f(k);
-            self.v.push(Vtx {
-                pos: root.transform_point3(pos[k]).to_array(),
-                nrm: root.transform_vector3(nrm[k]).to_array(),
-                rest,
-                st,
-                a,
-                ids,
-            });
-        }
-        self.i.extend(idx.iter().map(|i| i + b));
-    }
-}
-pub fn renormal(pos: &[Vec3], idx: &[u32], like: &[Vec3]) -> Vec<Vec3> {
-    let mut n = vec![Vec3::ZERO; pos.len()];
-    for t in idx.chunks_exact(3) {
-        let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
-        let k = (pos[b] - pos[a]).cross(pos[c] - pos[a]);
-        n[a] += k;
-        n[b] += k;
-        n[c] += k;
-    }
-    n.iter()
-        .zip(like)
-        .map(|(k, l)| {
-            let k = k.normalize_or(*l);
-            if k.dot(*l) < 0.0 { -k } else { k }
-        })
-        .collect()
-}
-
 /// One arm: where the wrist is, how the hand is turned, where the elbow leans, and the hand pose.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Arm {
     pub wrist: Vec3,
     pub fingers: Vec3,
@@ -66,7 +19,7 @@ pub struct Arm {
 }
 
 /// Everything the game may change. Angles in degrees, amounts mostly -1..1. Index 0 = own left.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Pose {
     pub yaw: f32,
     pub pitch: f32,
@@ -116,7 +69,7 @@ pub struct Spec {
     pub hair_marks: fn(&mut Ribs),
     pub light_edit: fn(Vec3, Vec3, Vec3, f32) -> f32,
 }
-fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
+pub(crate) fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
     let fz = a.fingers.normalize();
     let by = (a.back - fz * a.back.dot(fz)).normalize();
     let bx = by.cross(fz);
@@ -124,30 +77,30 @@ fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
 }
 /// Tones at which the face turns from black to amber and from amber to paper.
 pub const FACE_LEVELS: (f32, f32) = (0.24, 0.60);
-struct Skin {
-    raw: Raw,
-    st: Vec<[f32; 2]>,
-    ao: Vec<f32>,
-    ink: Vec<[f32; 2]>,
+pub(crate) struct Skin {
+    pub raw: Raw,
+    pub st: Vec<[f32; 2]>,
+    pub ao: Vec<f32>,
+    pub ink: Vec<[f32; 2]>,
 }
 pub struct Asset {
     pub spec: Spec,
-    head: Skin,
-    morphs: Vec<Vec<(u32, Vec3)>>,
-    jaw_w: Vec<f32>,
-    neck_w: Vec<f32>,
-    hair: Option<Skin>,
-    torso: Skin,
-    under: Skin,
-    hand: HandMesh,
+    pub(crate) head: Skin,
+    pub(crate) morphs: Vec<Vec<(u32, Vec3)>>,
+    pub(crate) jaw_w: Vec<f32>,
+    pub(crate) neck_w: Vec<f32>,
+    pub(crate) hair: Option<Skin>,
+    pub(crate) torso: Skin,
+    pub(crate) under: Skin,
+    pub(crate) hand: HandMesh,
     pub chart: [Vec<u8>; 2],
-    plates: Plates,
-    marks: [Ribs; 4], // light on the face; gouge marks on coat, on what is under it, on the head, on worn hair
+    pub(crate) plates: Plates,
+    pub(crate) marks: [Ribs; 4], // light on the face; gouge marks on coat, on what is under it, on the head, on worn hair
 }
 
 fn par<T: Send + Default + Clone>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let mut o = vec![T::default(); n];
-    let c = n.div_ceil(4).max(1);
+    let c = n.div_ceil(threads()).max(1);
     std::thread::scope(|s| {
         for (k, ch) in o.chunks_mut(c).enumerate() {
             let f = &f;
@@ -162,12 +115,12 @@ fn par<T: Send + Default + Clone>(n: usize, f: impl Fn(usize) -> T + Sync) -> Ve
 }
 const NM: usize = 17;
 /// Down inside the shirt collar it is dark.
-fn inside_collar(p: Vec3) -> bool {
+pub(crate) fn inside_collar(p: Vec3) -> bool {
     p.y > 19.5 && (p.x / 4.75).powi(2) + ((p.z + 0.7) / 5.2).powi(2) < 1.0
 }
 /// Past this the iris would be jammed into the corner and the eye would stare.
 const MAX_GAZE: f32 = 21.0;
-fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
+pub(crate) fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
     let q = (p - c) / s;
     let r = q.length_squared();
     if r > 6.0 { 0.0 } else { (-r).exp() }
@@ -219,6 +172,10 @@ pub fn quality(k: &str, d: f32) -> f32 {
 }
 impl Asset {
     pub fn build(spec: Spec) -> Asset {
+        Self::build_telling(spec, &Meter::default())
+    }
+    /// The same, and say on `meter` how far it has come.
+    pub fn build_telling(spec: Spec, meter: &Meter) -> Asset {
         let sc = spec.sculpt;
         let f = spec.face;
         let q = quality("LINO_MESH", 1.0);
@@ -257,6 +214,7 @@ impl Asset {
             },
             &none,
         );
+        meter.add(60);
         let n = head.raw.pos.len();
         let md = par(n, |i| morph_at(&f, head.raw.pos[i]).to_vec());
         let morphs = (0..NM)
@@ -303,11 +261,15 @@ impl Asset {
             &t_st,
             &none,
         );
+        meter.add(40);
         let hand = hand::build(&spec.hand, 0.18 * q);
+        meter.add(50);
         let chart = chart(&spec);
+        meter.add(100);
         let gr = Graph::new(&head.raw);
         let plates =
             Plates::bake(&head.raw, &gr, &sc, v(-11., -21., -15.), v(11., 13.5, 13.), FACE_LEVELS, &spec.light_edit);
+        meter.add(170);
         let mut marks: [Ribs; 4] = Default::default();
         {
             let [a, b, c, d] = &mut marks;
@@ -316,6 +278,7 @@ impl Asset {
             (spec.head_marks)(c);
             c.tie(&head.raw);
         }
+        meter.add(50);
         Asset { spec, head, morphs, jaw_w, neck_w, hair, torso, under, hand, chart, plates, marks }
     }
 
@@ -352,6 +315,11 @@ impl Asset {
             * t(at)
             * Mat4::from_quat(rn.inverse() * rh)
             * t(-at)
+    }
+
+    /// A hand in the room: fingers along +z, back of the hand +y, thumb to +x.
+    pub fn hand_mat(&self, p: &Pose, s: usize) -> Mat4 {
+        self.spec.root * hand_frame(&p.arm[s], p.arm[s].wrist, if s == 0 { 1.0 } else { -1.0 })
     }
 
     /// Where an eye is in the world. 0 = own left.
@@ -417,421 +385,6 @@ impl Asset {
             self.spec.root.transform_point3(m.transform_point3(c - d * 4.1)),
             self.spec.root.transform_point3(m.transform_point3(c + d * 12.5)),
         )
-    }
-
-    /// Bend the character into `p` and append its triangles. `idb` is the first part id.
-    pub fn emit(
-        &self,
-        p: &Pose,
-        g: &mut Geo,
-        idb: u32,
-        m_skin: u32,
-        m_hand: u32,
-        m_hair: u32,
-        m_coat: u32,
-        m_under: u32,
-        lamp: Vec3,
-    ) -> CharU {
-        let sp = &self.spec;
-        let f = &sp.face;
-        let ci = sp.idx << 8;
-        let d = std::f32::consts::PI / 180.0;
-        // --- spine, shoulders, breath
-        let piv = v(0., -22., -4.);
-        let spine = Mat4::from_translation(piv)
-            * Mat4::from_rotation_z(-p.lean[1] * d)
-            * Mat4::from_rotation_x(p.lean[0] * d)
-            * Mat4::from_translation(-piv);
-        let sh = [p.shoulder[0] + p.breath * 0.35, p.shoulder[1] + p.breath * 0.35];
-        let bend = |q: Vec3| -> Vec3 {
-            let s = if q.x > 0.0 { 0 } else { 1 };
-            let ax = q.x.abs();
-            let w = ss(1.5, sp.shoulder.x * 0.85, ax) * ss(sp.shoulder.y - 17.0, sp.shoulder.y - 2.0, q.y);
-            let ch = bump(q, v(0., sp.shoulder.y - 8.0, 10.0), v(14., 11., 10.));
-            q + v(-0.12 * (q.x / ax.max(0.1)), 1.0, 0.1) * sh[s] * w + v(0., 0.25, 0.55) * p.breath * ch
-        };
-        for (k, (part, mat)) in [(&self.torso, m_coat), (&self.under, m_under)].into_iter().enumerate() {
-            let pos: Vec<Vec3> = part.raw.pos.iter().map(|q| spine.transform_point3(bend(*q))).collect();
-            let nrm = if sh[0].abs() + sh[1].abs() > 0.01 {
-                renormal(
-                    &pos,
-                    &part.raw.idx,
-                    &part.raw.nrm.iter().map(|n| spine.transform_vector3(*n)).collect::<Vec<_>>(),
-                )
-            } else {
-                part.raw.nrm.iter().map(|n| spine.transform_vector3(*n)).collect()
-            };
-            g.add(&pos, &nrm, &part.raw.idx, &sp.root, |i| {
-                (
-                    part.raw.pos[i].to_array(),
-                    if k == 1 && sp.beard > 0.0 { [part.st[i][1] * 0.55, part.st[i][0]] } else { part.st[i] },
-                    [
-                        part.ao[i],
-                        if k == 1 && sp.beard == 0.0 && inside_collar(part.raw.pos[i]) { 0.0 } else { 1.0 },
-                        part.ink[i][0],
-                        part.ink[i][1],
-                    ],
-                    mat | ci | (idb + 1 + k as u32) << 16,
-                )
-            });
-        }
-        for (k, mat) in [(0usize, m_coat), (1, m_under)] {
-            let r = &self.marks[k];
-            if r.raw.pos.is_empty() {
-                continue;
-            }
-            let pos: Vec<Vec3> = r.raw.pos.iter().map(|q| spine.transform_point3(bend(*q))).collect();
-            let nrm: Vec<Vec3> = r.raw.nrm.iter().map(|n| spine.transform_vector3(*n)).collect();
-            let _ = mat;
-            g.add(&pos, &nrm, &r.raw.idx, &sp.root, |i| {
-                (r.raw.pos[i].to_array(), r.st[i], r.a[i], crate::props::RIB | ci | (idb + 1 + k as u32) << 16)
-            });
-        }
-        // --- face: morphs, jaw, then skull on atlas on neck
-        let mut hp = self.head.raw.pos.clone();
-        let grin = |c: f32| if c > 0.0 { c * 1.55 } else { c };
-        let amt = [
-            p.brow_in[0],
-            p.brow_in[1],
-            p.brow_out[0],
-            p.brow_out[1],
-            p.frown,
-            p.frown,
-            grin(p.corner[0]),
-            grin(p.corner[1]),
-            p.wide,
-            p.wide,
-            p.cheek,
-            p.cheek,
-            p.upper_lip,
-            p.upper_lip,
-            p.flare,
-            p.flare,
-            p.pout,
-        ];
-        for (m, a) in amt.iter().enumerate() {
-            if a.abs() > 1e-3 {
-                for (i, dv) in &self.morphs[m] {
-                    hp[*i as usize] += *dv * *a;
-                }
-            }
-        }
-        if p.press.abs() > 0.01 {
-            for q in hp.iter_mut() {
-                let ml = mouth_line(f, q.x.abs());
-                let dy = q.y - ml;
-                let w = p.press * bump(*q, v(0., f.mouth_y, 8.8), v(f.mouth_hw, 0.9, 1.6));
-                q.y -= dy * 0.45 * w;
-                q.z -= 0.28 * w;
-            }
-        }
-        let jp = f.jaw;
-        let jr = Quat::from_rotation_x(p.jaw * 17.0 * d);
-        if p.jaw > 0.001 {
-            for (q, w) in hp.iter_mut().zip(&self.jaw_w) {
-                if *w > 0.0 {
-                    let r = jp + jr * (*q - jp) + v(0., -0.25, 0.35) * p.jaw;
-                    *q = q.lerp(r, *w);
-                }
-            }
-        }
-        let nb = v(0., -17.0, -4.8);
-        let rn = Quat::from_rotation_z(-p.neck[1] * d) * Quat::from_rotation_x(p.neck[0] * d);
-        let rh =
-            Quat::from_rotation_y(p.yaw * d) * Quat::from_rotation_x(p.pitch * d) * Quat::from_rotation_z(-p.roll * d);
-        let ra = rn.inverse() * rh;
-        let at = v(0., -5.5, -3.0);
-        let base = bend(sp.neck_base) + v(0., 0.3 * (sh[0] + sh[1]) * 0.0, 0.);
-        let place = |q: Vec3, w: f32| -> Vec3 {
-            let r = Quat::IDENTITY.slerp(ra, w);
-            let q = at + r * (q - at);
-            spine.transform_point3(base + rn * (q - nb))
-        };
-        let moved: Vec<Vec3> = hp.iter().zip(&self.head.raw.pos).map(|(a, b)| *a - *b).collect();
-        let hp: Vec<Vec3> = hp.iter().zip(&self.neck_w).map(|(q, w)| place(*q, *w)).collect();
-        let hq = Quat::from_mat4(&spine) * rh;
-        let like: Vec<Vec3> = self.head.raw.nrm.iter().map(|n| hq * *n).collect();
-        let hn = renormal(&hp, &self.head.raw.idx, &like);
-        // the lamp as the head sees it picks the light plates
-        let world_h = Quat::from_mat4(&sp.root) * hq;
-        let eye_w = sp.root.transform_point3(place(v(0., -2., 4.), 1.0));
-        let ld = world_h.inverse() * (lamp - eye_w).normalize();
-        let pm = self.plates.mix(ld);
-        g.add(&hp, &hn, &self.head.raw.idx, &sp.root, |i| {
-            (
-                self.head.raw.pos[i].to_array(),
-                self.head.st[i],
-                [self.plates.at(&pm, i), 1.0, self.head.raw.nrm[i].y, 0.],
-                m_skin | ci | idb << 16,
-            )
-        });
-        {
-            let r = &self.marks[2];
-            let pos: Vec<Vec3> = r
-                .raw
-                .pos
-                .iter()
-                .zip(&r.bind)
-                .map(|(q, b)| place(*q + moved[*b as usize], self.neck_w[*b as usize]))
-                .collect();
-            let nrm: Vec<Vec3> = r.raw.nrm.iter().map(|n| hq * *n).collect();
-            g.add(&pos, &nrm, &r.raw.idx, &sp.root, |i| {
-                (
-                    r.raw.pos[i].to_array(),
-                    r.st[i],
-                    [self.plates.at(&pm, r.bind[i] as usize), r.a[i][1], r.a[i][2], r.a[i][3]],
-                    crate::props::RIB | ci | idb << 16,
-                )
-            });
-        }
-        if let Some(h) = &self.hair {
-            let pos: Vec<Vec3> = h.raw.pos.iter().map(|q| place(*q, 1.0)).collect();
-            let nrm: Vec<Vec3> = h.raw.nrm.iter().map(|n| hq * *n).collect();
-            g.add(&pos, &nrm, &h.raw.idx, &sp.root, |i| {
-                (
-                    h.raw.pos[i].to_array(),
-                    h.st[i],
-                    [
-                        h.ao[i],
-                        {
-                            let q = h.raw.pos[i];
-                            1.0 - ss(5.7, 6.2, q.x.abs()) * ss(8.0, 6.5, q.y)
-                        },
-                        0.,
-                        0.,
-                    ],
-                    m_hair | ci | (idb + 3) << 16,
-                )
-            });
-        }
-        {
-            let r = &self.marks[3];
-            let pos: Vec<Vec3> = r.raw.pos.iter().map(|q| place(*q, 1.0)).collect();
-            let nrm: Vec<Vec3> = r.raw.nrm.iter().map(|n| hq * *n).collect();
-            g.add(&pos, &nrm, &r.raw.idx, &sp.root, |i| {
-                (r.raw.pos[i].to_array(), r.st[i], r.a[i], crate::props::RIB | ci | (idb + 3) << 16)
-            });
-        }
-        // --- arms
-        for s in 0..2 {
-            let side = if s == 0 { 1.0 } else { -1.0 };
-            let a = &p.arm[s];
-            let sj = spine.transform_point3(bend(v(sp.shoulder.x * side, sp.shoulder.y, sp.shoulder.z)));
-            let mut w = a.wrist;
-            let mut dv = w - sj;
-            let max = (sp.upper + sp.fore) * 0.995;
-            if dv.length() > max {
-                dv = dv.normalize() * max;
-                w = sj + dv;
-            }
-            let l = dv.length();
-            let ca = (sp.upper * sp.upper + l * l - sp.fore * sp.fore) / (2.0 * l);
-            let hgt = (sp.upper * sp.upper - ca * ca).max(0.0).sqrt();
-            let dn = dv / l;
-            let pole0 = (a.pole - dn * a.pole.dot(dn)).normalize_or(Vec3::NEG_Y);
-            let fz = a.fingers.normalize();
-            // A wrist bends about 35 degrees before it hurts: swing the elbow round until it does not have to.
-            let el = |t: f32| sj + dn * ca + Quat::from_axis_angle(dn, t) * pole0 * hgt;
-            let cost = |t: f32| {
-                let e = el(t);
-                ((w - e).normalize().dot(fz).clamp(-1., 1.).acos() - 0.6).max(0.0) * 2.0
-                    + t.abs() * 0.3
-                    + (2.0 - e.y).max(0.0) * 0.08
-            };
-            let e = el((-20..=20).map(|k| k as f32 * 0.08).min_by(|x, y| cost(*x).total_cmp(&cost(*y))).unwrap());
-            self.sleeve(
-                g,
-                sj,
-                e,
-                w,
-                side,
-                ci | m_coat | (idb + 4 + s as u32) << 16,
-                m_under | ci | (idb + 4 + s as u32) << 16,
-            );
-            // hand
-            let hm = hand_frame(a, w, side);
-            let bones = hand::bones(&sp.hand, &a.pose);
-            // carry the forearm end of the hand mesh back along the forearm
-            let (mut ps, mut ns) = self.hand.skin(&bones);
-            let fd = hm.inverse().transform_vector3((e - w).normalize()).normalize();
-            let wr = Quat::from_rotation_arc(v(0., 0., -1.), fd);
-            for (k, q) in ps.iter_mut().enumerate() {
-                let rz = self.hand.raw.pos[k].z;
-                let t = ss(0.9, -2.2, rz);
-                if t > 0.0 {
-                    let r = Quat::IDENTITY.slerp(wr, t);
-                    *q = r * *q;
-                    ns[k] = r * ns[k];
-                }
-            }
-            let pos: Vec<Vec3> = ps.iter().map(|q| hm.transform_point3(*q)).collect();
-            let nrm: Vec<Vec3> = ns.iter().map(|q| hm.transform_vector3(*q)).collect();
-            let hb = idb + 6 + s as u32 * 6;
-            g.add(&pos, &nrm, &self.hand.raw.idx, &sp.root, |i| {
-                let r = self.hand.raw.pos[i];
-                (
-                    r.to_array(),
-                    [r.x + r.y * 1.1, r.z],
-                    [self.hand.ao[i], 1.0, self.hand.ink[i][0], self.hand.ink[i][1]],
-                    m_hand | ci | (hb + self.hand.part[i] as u32) << 16,
-                )
-            });
-            let (ps, ns) = self.hand.skin_marks(&bones);
-            let pos: Vec<Vec3> = ps.iter().map(|q| hm.transform_point3(*q)).collect();
-            let nrm: Vec<Vec3> = ns.iter().map(|q| hm.transform_vector3(*q)).collect();
-            let r = &self.hand.marks;
-            g.add(&pos, &nrm, &r.raw.idx, &sp.root, |i| {
-                (
-                    r.raw.pos[i].to_array(),
-                    r.st[i],
-                    r.a[i],
-                    crate::props::RIB | ci | (hb + self.hand.part[r.bind[i] as usize] as u32) << 16,
-                )
-            });
-        }
-        // --- drawn part of the face
-        CharU {
-            eye: [f.eye.x, f.eye.y, f.eye.z, f.er],
-            lids_l: [p.lid[0], p.lower[0], 0.6 * p.brow_out[0].min(0.6) - 0.5 * p.brow_in[0].max(0.0), 0.0],
-            lids_r: [p.lid[1], p.lower[1], 0.6 * p.brow_out[1].min(0.6) - 0.5 * p.brow_in[1].max(0.0), 0.0],
-            gaze: [p.gaze[0] * d, p.gaze[1] * d, if ld.x > 0.0 { 1.0 } else { -1.0 }, sp.iris],
-            ink: [
-                p.frown.clamp(0., 1.),
-                (0.5 * (p.brow_in[0] + p.brow_in[1])).max(0.35 * (p.brow_out[0] + p.brow_out[1])).clamp(0., 1.),
-                (p.cheek * 0.8
-                    + 0.5 * (p.corner[0] + p.corner[1]).max(-1.6 * (p.corner[0] + p.corner[1]).min(0.0))
-                    + p.upper_lip * 0.6)
-                    .clamp(0., 1.),
-                p.cheek.clamp(0., 1.),
-            ],
-            ink2: [0.0; 4],
-            mouth: [f.mouth_y, f.mouth_c, f.mouth_hw, p.jaw],
-            style: [sp.beard, 0., 0., 0.],
-        }
-    }
-
-    /// Sleeve: a tube along shoulder-elbow-wrist whose folds are a function of the bend, so cloth
-    /// bunches inside the elbow and drags from the shoulder whatever the arm does.
-    fn sleeve(&self, g: &mut Geo, s: Vec3, e: Vec3, w: Vec3, side: f32, ids: u32, _ids2: u32) {
-        let sp = &self.spec;
-        let (nu, nv) = (120usize, 72usize);
-        let w = w + (e - w).normalize() * sp.cuff_short;
-        let (l1, l2) = ((e - s).length(), (w - e).length());
-        let len = l1 + l2;
-        let ue = l1 / len;
-        let nrm = (e - s).cross(w - e).normalize_or(Vec3::X * side);
-        let bend = 1.0 - ((e - s).normalize().dot((w - e).normalize())).clamp(-1., 1.);
-        let cen = |u: f32| -> Vec3 {
-            let r = 0.17;
-            let a = s.lerp(e, (u / ue).min(1.0));
-            if u < ue - r {
-                a
-            } else if u > ue + r {
-                e.lerp(w, (u - ue) / (1.0 - ue))
-            } else {
-                let p0 = s.lerp(e, (ue - r) / ue);
-                let p2 = e.lerp(w, r / (1.0 - ue));
-                let t = (u - ue + r) / (2.0 * r);
-                p0.lerp(e, t).lerp(e.lerp(p2, t), t)
-            }
-        };
-        let mut pos = vec![];
-        let mut st = vec![];
-        let mut rest = vec![];
-        let mut ink = vec![];
-        for i in 0..=nu {
-            let u = i as f32 / nu as f32;
-            let c = cen(u);
-            let t = (cen((u + 0.01).min(1.0)) - cen((u - 0.01).max(0.0))).normalize();
-            let b = t.cross(nrm).normalize();
-            let r = if u < ue {
-                mix(sp.sleeve[0], sp.sleeve[1], ss(0.0, 1.0, u / ue))
-            } else {
-                mix(sp.sleeve[1], sp.sleeve[3], ((u - ue) / (1.0 - ue)).powf(0.8))
-            } + 0.35 * (-((u - ue) / 0.06).powi(2)).exp();
-            for j in 0..nv {
-                let an = j as f32 / nv as f32 * std::f32::consts::TAU;
-                let dir = b * an.cos() + nrm * an.sin();
-                let inner = (0.5 - 0.5 * an.cos()).powf(1.5); // 1 on the inside of the elbow
-                let x = u * len;
-                let rid = |q: f32| 1.0 - 2.0 * (q - q.floor() - 0.5).abs(); // tent
-                let e1 = (-((u - ue) * len / 6.5).powi(2)).exp() * bend.min(1.2) * inner;
-                let f1 = (rid(x / 2.6 + 0.35 * (an * 1.0).sin()) - 0.5) * 1.5 * e1;
-                let outer = 0.5 + 0.5 * an.cos();
-                let dr = noise1(x * 0.23 + side * 3.0 + an.sin() * 0.8);
-                let e2 = ss(0.35, 0.8, dr) * ss(0.02, 0.2, u) * ss(1.0, 0.88, u);
-                let f2 = (rid(x / 5.2 + 0.42 * (an + 0.6 * side).cos() + 0.2 * noise1(x * 0.11)).powf(1.6) - 0.35)
-                    * 0.95
-                    * e2
-                    * (0.45 + 0.55 * outer);
-                let f3 = (rid(x / 3.4 - 0.5 * (an * 1.0 + 1.0).sin()).powf(1.5) - 0.35)
-                    * 0.7
-                    * ss(ue + 0.12, 1.0, u)
-                    * ss(1.0, 0.93, u);
-                let hem = if u > 0.985 { 0.22 } else { 0.0 };
-                pos.push(c + dir * (r + sp.fold * (f1 + f2 + f3) + hem));
-                st.push([x, an * r]);
-                rest.push([x, an, 0.0]);
-                ink.push([(1.0 - u) * len, 1.0]);
-            }
-        }
-        // turn the hem inwards so the cuff is a dark opening
-        for k in 1..=3 {
-            let c = cen(1.0) - (cen(1.0) - cen(0.97)).normalize() * (k as f32 * 0.8);
-            let last = nu * nv;
-            for j in 0..nv {
-                let q = pos[last + j];
-                let dir = (q - cen(1.0)).normalize();
-                pos.push(c + dir * ((q - cen(1.0)).length() - 0.35 - 0.1 * k as f32));
-                st.push([len + k as f32, 0.0]);
-                rest.push([0.; 3]);
-                ink.push([9.0, 0.0]);
-            }
-        }
-        if sp.cuff_short < 2.0 {
-            // shirt cuff
-            let ax = (cen(1.0) - cen(0.97)).normalize();
-            let b = ax.cross(nrm).normalize();
-            let mut m = Mat4::from_mat3(glam::Mat3::from_cols(nrm, ax, b));
-            m.w_axis = cen(1.0).extend(1.0);
-            let k = g.v.len();
-            g.lathe(
-                &(sp.root * m),
-                &[(sp.sleeve[3] - 0.45, -1.0), (sp.sleeve[3] - 0.35, 1.5), (sp.sleeve[3] - 0.75, 1.5)],
-                40,
-                0,
-                0,
-            );
-            for q in &mut g.v[k..] {
-                q.ids = _ids2 % (1 << 16) + ((40 + (side < 0.0) as u32) << 16);
-            }
-        }
-        let rows = nu + 4;
-        let mut idx = vec![];
-        for i in 0..rows - 1 {
-            for j in 0..nv {
-                let (a, b) = ((i * nv + j) as u32, (i * nv + (j + 1) % nv) as u32);
-                let (c, d) = (a + nv as u32, b + nv as u32);
-                idx.extend_from_slice(&[a, c, b, b, c, d]);
-            }
-        }
-        let like: Vec<Vec3> = (0..pos.len())
-            .map(|k| {
-                let i = (k / nv).min(nu);
-                (pos[k.min(nu * nv + nv - 1)] - cen(i as f32 / nu as f32)).normalize_or(Vec3::Y)
-            })
-            .collect();
-        let n = renormal(&pos, &idx, &like);
-        let inside = (nu + 1) * nv;
-        // st wraps at an = TAU: duplicate-free because t only offsets the taper, the seam sits on the inside
-        g.add(&pos, &n, &idx, &sp.root, |k| {
-            (
-                rest[k],
-                st[k],
-                [if k >= inside { 0.0 } else { 1.0 }, if k >= inside { 0.0 } else { 1.0 }, ink[k][0], ink[k][1]],
-                ids,
-            )
-        });
     }
 }
 
