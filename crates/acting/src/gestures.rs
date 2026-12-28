@@ -90,6 +90,11 @@ fn air(side: usize, x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p: HandPos
     hold(On::Chest, By::Wrist, [x * k, y, z], [f[0] * k, f[1], f[2]], [b[0] * k, b[1], b[2]], p)
 }
 
+/// Past the edge of the table, fingers down, on the way into the lap or out of it.
+fn edge(side: usize) -> Hold {
+    let k = if side == FAR { 1.0 } else { -1.0 };
+    hold(On::Seat, By::Wrist, [13.0 * k, 4.0, 16.5], [-0.45 * k, -0.80, 0.30], [0.1 * k, 0.35, 0.93], RELAX)
+}
 /// She lays the pencil down before the hand can do something else.
 fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
     if !(s.pencil && side == FAR) { score } else { score.after(0.42, lay_pencil(s)) }
@@ -256,7 +261,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     NEAR,
                     0.15,
                     0.5,
-                    hold(On::Room, By::Tips, [-2.0, 1.2, 13.0], [0.92, -0.25, 0.1], [0.0, 1.0, 0.2], REST),
+                    hold(On::Room, By::Tips, [-1.0, 1.2, 8.0], [0.92, -0.25, 0.0], [0.0, 1.0, 0.2], REST),
                 )
                 .eyes(0.95, At::Other, 0.4)
                 .home(NEAR, 1.35, 0.4)
@@ -464,11 +469,11 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             let at = |k: usize, up: f32| {
                 air(
                     NEAR,
-                    8.0,
-                    17.0 + up,
-                    21.0,
-                    [0.10, 0.96, 0.10],
-                    [-0.35, 0.10, 0.93],
+                    s.pick(19.0, 17.0),
+                    12.0 + up,
+                    19.0,
+                    [0.22, 0.95, 0.18],
+                    [-0.45, 0.05, 0.89],
                     if k == 0 { FIST } else { count(k) },
                 )
             };
@@ -734,10 +739,10 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 0.15,
                 0.36,
                 Look {
-                    lean: [-5.0, 0.0],
-                    neck: [-9.0, 0.0],
+                    lean: [-8.0, 0.0],
+                    neck: [-13.0, 0.0],
                     pitch: -2.0,
-                    shoulder: [2.5; 2],
+                    shoulder: [4.0; 2],
                     breath: 0.8,
                     brow_out: [0.7; 2],
                     brow_in: [0.4; 2],
@@ -750,8 +755,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 0.6,
                 0.3,
                 Look {
-                    lean: [-4.0, 0.0],
-                    neck: [-7.0, 0.0],
+                    lean: [-7.0, 0.0],
+                    neck: [-11.0, 0.0],
                     shoulder: [0.0; 2],
                     breath: 0.3,
                     brow_out: [0.4; 2],
@@ -808,7 +813,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(2.5, 0.2, Z),
         "shrug" => {
             let open =
-                |side: usize, up: f32| air(side, 23.0, 7.0 + up, 24.0, [0.70, 0.10, 0.70], [0.15, -0.97, 0.15], OFFER);
+                |side: usize, up: f32| air(side, 19.0, 8.0 + up, 21.0, [0.62, 0.22, 0.75], [0.10, -0.97, 0.25], OFFER);
             free_hand(
                 s,
                 FAR,
@@ -819,9 +824,10 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                         0.12,
                         0.33,
                         Look {
-                            shoulder: [8.0, 9.0],
-                            roll: -10.0,
-                            neck: [2.0, -4.0],
+                            shoulder: [9.5, 10.5],
+                            roll: -13.0,
+                            neck: [3.0, -6.0],
+                            lean: [-3.0, 1.5],
                             brow_in: [0.8; 2],
                             brow_out: [0.9; 2],
                             corner: [-0.8; 2],
@@ -888,8 +894,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     frown: 1.1,
                     brow_in: [-0.6; 2],
                     brow_out: [-0.5; 2],
-                    shoulder: [5.0, 6.0],
-                    lean: [-3.0, -2.0],
+                    shoulder: [8.0, 9.0],
+                    lean: [-5.0, -4.0],
                     ..Z
                 },
                 Pace::Quick,
@@ -914,7 +920,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "whisper" => {
             // Over to you, with the other hand between the words and whoever should not hear them.
             let m = f.mouth;
-            let shield = on(On::Head, By::Palm, m + vec3(5.6, 1.6, 3.6), [-0.12, 0.95, 0.28], [0.97, 0.1, -0.2], PALM);
+            let shield = on(On::Head, By::Palm, m + vec3(6.2, -0.6, 3.2), [-0.30, 0.72, 0.62], [0.95, 0.1, 0.25], PALM);
             free_hand(
                 s,
                 FAR,
@@ -947,21 +953,25 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "hide_hands" => {
             let lap = |side: usize| {
                 let k = if side == FAR { 1.0 } else { -1.0 };
-                hold(On::Seat, By::Wrist, [7.5 * k, -7.0, 11.5], [-0.75 * k, -0.35, 0.45], [0.2 * k, 0.9, 0.3], RELAX)
+                hold(On::Seat, By::Wrist, [11.0 * k, -8.0, 17.0], [-0.35 * k, -0.30, 0.88], [0.1 * k, 0.95, 0.3], RELAX)
             };
             free_hand(
                 s,
                 FAR,
                 Score::new(6.5)
-                    .hand(FAR, 0.0, 0.5, lap(FAR))
-                    .hand(NEAR, 0.1, 0.5, lap(NEAR))
+                    .hand(FAR, 0.0, 0.42, edge(FAR))
+                    .hand(NEAR, 0.08, 0.42, edge(NEAR))
+                    .hand(FAR, 0.42, 0.25, lap(FAR))
+                    .hand(NEAR, 0.5, 0.25, lap(NEAR))
                     .body(0.0, 0.5, Look { shoulder: [2.5, 2.5], lean: [1.5, 0.0], neck: [2.0, 0.0], press: 0.3, ..Z })
                     .eyes(0.0, At::Hands, 0.3)
                     .eyes(0.5, At::Other, 0.4)
                     .eyes_free(1.2)
                     .body(5.4, 0.8, Z)
-                    .home(FAR, 5.5, 0.6)
-                    .home(NEAR, 5.7, 0.6),
+                    .hand(FAR, 5.4, 0.25, edge(FAR))
+                    .hand(NEAR, 5.6, 0.25, edge(NEAR))
+                    .home(FAR, 5.67, 0.5)
+                    .home(NEAR, 5.87, 0.5),
             )
         }
         "open_hands" => {
@@ -1020,7 +1030,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 hold(
                     On::Room,
                     By::Index,
-                    s.pick([-2.0, 21.0, 9.0], [-6.0, 20.0, 9.0]),
+                    s.pick([2.0, 25.0, 12.0], [-3.0, 24.0, 12.0]),
                     [0.95, 0.10, -0.12],
                     [-0.1, 0.85, 0.5],
                     POINT,
@@ -1051,9 +1061,11 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(1.55, 0.6, Z)
         }
         "rub_knee" => {
-            let knee =
-                |z: f32| hold(On::Seat, By::Wrist, [-12.0, -7.5, z], [0.1, -0.35, 0.92], [-0.1, 0.95, 0.3], RELAX);
-            let mut c = Score::new(3.9).hand(NEAR, 0.0, 0.5, knee(9.0)).eyes(0.3, At::Nowhere, 0.5).body(
+            let knee = |z: f32| {
+                hold(On::Seat, By::Wrist, [-13.0, -8.0, z + 8.0], [0.05, -0.30, 0.95], [-0.1, 0.95, 0.3], RELAX)
+            };
+            let c = Score::new(4.1).hand(NEAR, 0.0, 0.38, edge(NEAR)).hand(NEAR, 0.38, 0.22, knee(9.0));
+            let mut c = c.eyes(0.3, At::Nowhere, 0.5).body(
                 0.0,
                 0.5,
                 Look { lean: [4.0, -3.0], shoulder: [0.0, -3.0], neck: [3.0, 2.0], press: 0.4, ..Z },
@@ -1070,15 +1082,22 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                         Look { lean: [3.0, -3.0], shoulder: [0.0, -1.0], neck: [3.0, 2.0], press: 0.4, ..Z },
                     );
             }
-            c.home(NEAR, 3.1, 0.55).eyes_free(3.0).body(3.0, 0.7, Z)
+            c.hand(NEAR, 3.1, 0.25, edge(NEAR)).home(NEAR, 3.37, 0.5).eyes_free(3.0).body(3.0, 0.7, Z)
         }
         "touch_chin" => {
             let at = |dx: f32, dy: f32| {
-                on(On::Head, By::Pinch, f.chin + vec3(dx, dy, 1.6), [0.50, 0.80, -0.30], [-0.45, 0.25, 0.85], CHIN)
+                on(
+                    On::Head,
+                    By::Pinch,
+                    f.chin + vec3(dx - 0.6, dy - 0.4, 1.0),
+                    [0.42, 0.88, -0.22],
+                    [-0.62, 0.20, 0.76],
+                    CHIN,
+                )
             };
             Score::new(3.4)
                 .hand(NEAR, 0.0, 0.5, at(0.0, 0.0))
-                .eyes(0.2, At::Nowhere, 0.4)
+                .eyes(0.2, At::Spot(vec3(20.0, 58.0, 60.0)), 0.55)
                 .body(
                     0.1,
                     0.5,
@@ -1169,7 +1188,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 s,
                 FAR,
                 Score::new(4.6)
-                    .eyes(0.0, At::Hands, 0.8)
+                    .eyes(0.0, At::Spot(vec3(-14.0, 0.0, 26.0)), 0.8)
                     .body(
                         0.0,
                         0.55,
@@ -1423,23 +1442,24 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         }
         // ------------------------------------------------------------------ table
         "drink" => {
-            let side = s.pick(NEAR, FAR);
-            let k = if side == FAR { 1.0 } else { -1.0 };
+            // The far hand: the cup is then between it and you, and can be seen.
+            let (side, k) = (FAR, 1.0);
             let cup = left(s.who, room::cup(s.who)) + vec3(0.0, 3.6, 0.0);
             let kind = s.pick(Kind::CupHis, Kind::CupHers);
+            let size = room::cup_size(s.who);
             let grip = on(
                 On::Room,
-                By::Round,
+                By::Round(size.0),
                 cup,
-                s.pick([0.80, -0.05, 0.10], [0.85, -0.05, -0.05]),
-                s.pick([-0.12, 0.15, 0.95], [-0.10, 0.15, -0.95]),
+                s.pick([0.90, -0.05, 0.25], [0.85, -0.05, -0.05]),
+                s.pick([0.10, 0.15, -0.95], [-0.10, 0.15, -0.95]),
                 CUP,
             );
             // The rim at the lips: the cup leans, the head goes back to meet it.
             let sip = |tilt: f32, d: f32| {
                 on(
                     On::Head,
-                    By::Round,
+                    By::Round(size.0),
                     f.mouth + vec3(0.0, -2.9 + tilt * 2.2 + d * -3.0, 4.2 + d * 5.0),
                     [-0.80 * k, 0.12, -0.45],
                     [0.55 * k, 0.12 + tilt * 0.35, 0.8],

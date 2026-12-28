@@ -1,11 +1,12 @@
 //! Hands on their way. A hand that is sent somewhere else starts from where it is, at the speed it has, goes
 //! over or round what is in between, and lands. One step is one print.
 
-use crate::body::{Solid, between, elbow};
+use crate::body::{BEND, Solid, between, ease, elbow, relief, turned};
 use crate::hold::*;
 use crate::score::{Pace, curve};
 use glam::{Quat, Vec3, vec3};
 use interp_stage::chr::Pose;
+use interp_stage::rig::arm_joints;
 
 /// The furthest a wrist goes from one print to the next, in centimetres. More would be a hole in the drawing.
 pub const STRIDE: f32 = 12.0;
@@ -26,9 +27,11 @@ struct Way {
 #[derive(Clone, Debug)]
 pub struct Limb {
     pub hand: Hand,
-    pub elbow: Vec3,
+    /// Where the elbow is, in character space.
+    pub elbow: Option<Vec3>,
     speed: Vec3,
     way: Option<Way>,
+    relief: Option<Quat>,
     /// What it was last told to do.
     pub key: u64,
 }
@@ -61,25 +64,33 @@ fn along(w: &Way, goal: &Hand, n: f32) -> Hand {
             *a *= 1.0 - open * [0.9, 0.7, 0.6][k];
         }
     }
-    Hand {
-        at: w.from.at.lerp(goal.at, e) + w.lift * arc + glide,
-        turn: w.from.turn.slerp(goal.turn, turn).normalize(),
-        pose,
+    let mut at = w.from.at.lerp(goal.at, e) + w.lift * arc + glide;
+    // Into the lap: back over the edge of the table first, then down. And out again the other way round.
+    let (a, b) = (w.from.at.y, goal.at.y);
+    if b < -1.0 && a > -1.0 {
+        at.y = a + (b - a) * e.clamp(0.0, 1.0).powi(4) + 2.0 * arc;
+    } else if a < -1.0 && b > -1.0 {
+        at.y = a + (b - a) * (1.0 - (1.0 - e.clamp(0.0, 1.0)).powi(4)) + 2.0 * arc;
     }
+    Hand { at, turn: w.from.turn.slerp(goal.turn, turn).normalize(), pose }
 }
 
 /// How bad it would be to be here: into the body, the table, the other hand.
-fn trouble(p: &Person, solid: &Solid, h: &Hand, side: usize, other: &Hand, slack: f32) -> f32 {
+fn trouble(p: &Person, solid: &Solid, h: &Hand, side: usize, other: &Hand, slack: f32, lap: bool) -> f32 {
     let st = p.sticks(h, side);
-    let body = (0.6 - solid.deepest(&st).0).max(0.0);
-    let table = (0.5 - solid.lowest(&st)).max(0.0);
-    let hand = (0.5 - slack - between(&st, &p.sticks(other, 1 - side)).0).max(0.0);
-    body * body * 3.0 + table * table * 2.0 + hand * hand * 3.0
+    let body = (0.4 - slack - solid.deepest(&st).0).max(0.0);
+    let table = if lap { 0.0 } else { (0.3 - solid.lowest(&st)).max(0.0) };
+    let hand = (0.3 - slack - between(&st, &p.sticks(other, 1 - side)).0).max(0.0);
+    body * body * 1.4 + table * table * 0.8 + hand * hand * 1.4
 }
 
 impl Limb {
     pub fn new(hand: Hand) -> Limb {
-        Limb { hand, elbow: Vec3::NEG_Y, speed: Vec3::ZERO, way: None, key: 0 }
+        Limb { hand, elbow: None, speed: Vec3::ZERO, way: None, relief: None, key: 0 }
+    }
+    /// On its way into the lap or out of it, or there: the table does not stop it.
+    fn passing(&self, goal: &Hand) -> bool {
+        goal.at.y < -1.0 || self.way.as_ref().is_some_and(|w| w.from.at.y < -1.0)
     }
     pub fn moving(&self) -> bool {
         self.way.is_some()
@@ -92,20 +103,36 @@ impl Limb {
 
 /// Take both hands one print further. `laid` says which one lies on the other when both are where they
 /// should be.
-pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2], laid: Option<usize>, print: i64) {
-    let solid = Solid::new(p, pose);
-    let goals = [p.resolve(&orders[0].hold, 0, pose), p.resolve(&orders[1].hold, 1, pose)];
+pub fn step(
+    p: &Person,
+    solid: &Solid,
+    pose: &Pose,
+    limbs: &mut [Limb; 2],
+    orders: &[Order; 2],
+    laid: Option<usize>,
+    print: i64,
+) {
+    let shoulder: [Vec3; 2] = std::array::from_fn(|s| p.spec.shoulder_at(pose, own(p.who, s)));
+    let mut goals: [Hand; 2] = std::array::from_fn(|s| p.resolve(&orders[s].hold, s, pose));
+    for s in 0..2 {
+        // How the wrist gets there without breaking is settled once, when the hand sets out.
+        if limbs[s].key != orders[s].key || limbs[s].relief.is_none() {
+            limbs[s].relief = Some(relief(p, solid, shoulder[s], &goals[s], s, orders[s].hold.by));
+        }
+        goals[s] = turned(p, &goals[s], s, orders[s].hold.by, limbs[s].relief.unwrap());
+    }
     // --- new ways
     for s in 0..2 {
         if limbs[s].key == orders[s].key {
             continue;
         }
         let from = limbs[s].hand;
-        let d = (goals[s].at - from.at).length() + from.turn.angle_between(goals[s].turn) * 5.0;
+        let d = (goals[s].at - from.at).length() + from.turn.angle_between(goals[s].turn) * 7.0;
         let prints = orders[s].prints.unwrap_or(3.0 + (d / 8.0).min(4.0)).max(d / STRIDE * 1.4).max(1.0).round();
         let mut way =
             Way { from, speed: limbs[s].speed, start: print - 1, prints, pace: orders[s].pace, lift: Vec3::ZERO };
-        if (goals[s].at - from.at).length() > 3.5 || goals[s].at.y < 0.0 || from.at.y < 0.0 {
+        let lap = goals[s].at.y < -1.0 || from.at.y < -1.0;
+        if (goals[s].at - from.at).length() > 6.0 {
             // Look for a way that touches nothing: a little higher, then higher and further out.
             let base = 0.8 + 0.07 * (goals[s].at - from.at).length();
             let out = if own(p.who, s) == 0 { 1.0 } else { -1.0 };
@@ -113,7 +140,7 @@ pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2],
             for up in [0.0, 2.5, 5.0, 8.0, 12.0, 17.0] {
                 for (x, z) in [(0.0, 0.0), (0.0, 5.0), (0.0, 10.0), (0.0, -5.0), (5.0, 3.0), (-5.0, 4.0), (9.0, 6.0)] {
                     way.lift = vec3(x * out, base + up, z);
-                    let mut c = up * up * 0.012 + (x * x + z * z) * 0.02;
+                    let mut c = up * 0.25 + up * up * 0.03 + (x * x + z * z) * 0.03;
                     for k in 1..=7 {
                         let n = prints * k as f32 / 8.0;
                         let o = match (&limbs[1 - s].way, limbs[1 - s].key == orders[1 - s].key) {
@@ -121,8 +148,9 @@ pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2],
                             _ => limbs[1 - s].hand,
                         };
                         // Two hands that lie on each other may come apart, and lie down on each other again.
-                        let slack = if k == 1 || k == 7 { GRASP } else { 0.0 };
-                        c += trouble(p, &solid, &along(&way, &goals[s], n), s, &o, slack);
+                        let e = curve(way.pace, k as f32 / 8.0);
+                        let slack = PRESS.max(GRASP * (1.0 - e.min(1.0 - e).max(0.0) * 4.0));
+                        c += trouble(p, solid, &along(&way, &goals[s], n), s, &o, slack, lap);
                         if c > best.0 {
                             break;
                         }
@@ -157,6 +185,18 @@ pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2],
             }
         }
     }
+    // --- no wrist is bent further than wrists go, not even on the way
+    for s in 0..2 {
+        for _ in 0..2 {
+            let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow);
+            let j = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir));
+            let over = ease((j[2] - j[1]).normalize(), next[s].turn * Vec3::Z, BEND + 12.0);
+            if over == Quat::IDENTITY {
+                break;
+            }
+            next[s] = turned(p, &next[s], s, By::Palm, over);
+        }
+    }
     // --- out of everything that is in the way
     let resting = laid.is_some() && limbs.iter().all(|l| l.way.is_none());
     for _ in 0..4 {
@@ -169,7 +209,7 @@ pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2],
                 moved = true;
             }
             let low = solid.lowest(&st);
-            if low < -0.05 {
+            if low < -0.05 && !limbs[s].passing(&goals[s]) {
                 next[s].at.y -= low;
                 moved = true;
             }
@@ -207,10 +247,9 @@ pub fn step(p: &Person, pose: &Pose, limbs: &mut [Limb; 2], orders: &[Order; 2],
             d = d.normalize() * STRIDE;
             next[s].at = limbs[s].hand.at + d;
         }
-        let o = own(p.who, s);
-        let shoulder = p.spec.shoulder_at(pose, o);
-        let was = (limbs[s].elbow != Vec3::NEG_Y).then_some(limbs[s].elbow);
-        limbs[s].elbow = elbow(p, &solid, shoulder, &next[s], s, was);
+        let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow);
+        let at_elbow = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir))[1];
+        limbs[s].elbow = Some(at_elbow);
         limbs[s].speed = d;
         limbs[s].hand = next[s];
     }

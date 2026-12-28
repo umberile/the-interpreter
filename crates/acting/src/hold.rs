@@ -33,7 +33,8 @@ pub enum By {
     /// The tip of a pencil held for writing.
     Pencil,
     /// The middle of something round that the hand closes on from the side.
-    Round,
+    /// Its radius.
+    Round(f32),
     Knuckles,
     Thumb,
 }
@@ -116,7 +117,7 @@ pub fn contact(s: &HandSpec, pose: &HandPose, by: By) -> Vec3 {
             let c = (a + t) * 0.5;
             c - (k - c).normalize() * 4.1
         }
-        By::Round => vec3(1.0, -1.2 * s.thick - room::CUP_RADIUS, s.mcp[1].z - 0.2),
+        By::Round(r) => vec3(1.0, -1.2 * s.thick - r, s.mcp[1].z - 0.2),
         By::Knuckles => s.mcp[1] + vec3(0.0, 0.6, 0.6),
         By::Thumb => b[15].transform_point3(s.thumb[3]),
     }
@@ -178,10 +179,14 @@ impl Person {
             pose: h.pose,
         }
     }
+    /// How high a point is above whatever lies under it.
+    pub fn above(&self, q: Vec3) -> f32 {
+        q.y - room::floor(self.spec.root.transform_point3(q))
+    }
     /// Close the fingers of a hand that lies on the table, or on the other hand, until they touch.
-    pub fn settle(&self, h: &Hand, side: usize, other: Option<&Hand>, floor: f32, arch: f32) -> HandPose {
+    pub fn settle(&self, h: &Hand, side: usize, other: Option<&Hand>, arch: f32) -> HandPose {
         let on: Vec<Stick> = other.map(|o| self.sticks(o, 1 - side)).unwrap_or_default();
-        let solid = |q: Vec3| on.iter().map(|s| s.to(q)).fold(q.y - floor, f32::min);
+        let solid = |q: Vec3| on.iter().map(|s| s.to(q)).fold(self.above(q), f32::min);
         hand::close_on(&self.spec.hand, &h.pose, arch, &self.hand_mat(h, side), &solid)
     }
 }

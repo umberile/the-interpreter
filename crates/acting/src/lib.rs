@@ -1,8 +1,11 @@
+pub mod actor;
 pub mod body;
+pub mod dice;
 pub mod gestures;
 pub mod hold;
 pub mod limb;
 pub mod look;
+pub mod measure;
 pub mod room;
 pub mod score;
 pub mod shape;

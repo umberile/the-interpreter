@@ -46,10 +46,12 @@ pub const FOLDER_HALF: Vec3 = vec3(10.5, 0.4, 7.4);
 
 /// Their cups, standing.
 pub fn cup(who: Who) -> Vec3 {
-    if who == Who::Inspector { vec3(13.0, 0.0, -3.0) } else { vec3(-13.0, 0.0, 15.0) }
+    if who == Who::Inspector { vec3(13.0, 0.0, -3.0) } else { vec3(-9.5, 0.0, 17.0) }
 }
-pub const CUP_RADIUS: f32 = 3.5;
-pub const CUP_HEIGHT: f32 = 7.0;
+/// Radius half way up, and height. His is the glass of water of the first picture.
+pub fn cup_size(who: Who) -> (f32, f32) {
+    if who == Who::Inspector { (3.4, 7.0) } else { (2.6, 8.8) }
+}
 pub const PLATE: Vec3 = vec3(-3.0, 0.0, 6.0);
 /// The kettle on the stove behind her, by its handle.
 pub const KETTLE: Vec3 = vec3(69.0, 15.0, -30.0);
@@ -57,6 +59,11 @@ pub const KETTLE: Vec3 = vec3(69.0, 15.0, -30.0);
 pub fn pencil_down() -> (Vec3, Vec3) {
     let p = pad();
     (p.transform_point3(vec3(-7.0, 0.6, -7.2)), p.transform_point3(vec3(8.0, 0.6, -6.4)))
+}
+/// How high the ground is under a place: the table, or the folder with the pad on it.
+pub fn floor(p: Vec3) -> f32 {
+    let q = folder().inverse().transform_point3(p);
+    if q.x.abs() < FOLDER_HALF.x && q.z.abs() < FOLDER_HALF.z { 0.85 + (q.x + FOLDER_HALF.x) * 0.05 } else { 0.0 }
 }
 /// Papers and pictures put on the table, in the order they come: the first ones go where all can see them.
 pub fn paper(n: usize) -> Mat4 {

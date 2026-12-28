@@ -1,28 +1,50 @@
 //! What is in a hand's way: the table, the trunk, the head, the other hand. And where the elbow goes.
 
-use crate::hold::{Hand, Person};
+use crate::hold::{By, Hand, Person, contact, own};
+use crate::room;
 use glam::{Mat4, Quat, Vec3, vec3};
 use interp_sim::Who;
 use interp_stage::chr::Pose;
 use interp_stage::head;
-use interp_stage::rig::Stick;
+use interp_stage::rig::{Stick, arm_joints};
+use std::f32::consts::{PI, TAU};
 
 /// The solid parts of one person, for one pose of the trunk and head.
 pub struct Solid<'a> {
     p: &'a Person,
+    /// Cups that stand on the table: middle of the foot in character space, radius and height.
+    cups: Vec<(Vec3, f32, f32)>,
     spine: Mat4,
     skull: Mat4,
 }
 
-/// Under the table top, next to the belly, there is room for hands: the lap.
+/// Between the belly and the edge of the table there is room for hands to go down, and under the top there
+/// are the knees.
 pub fn in_lap(q: Vec3) -> bool {
-    q.z < LAP.z && q.x.abs() < LAP.x
+    q.x.abs() < LAP.x && (q.z < LAP.z || (q.y < -2.5 && q.z < 42.0))
 }
-pub const LAP: Vec3 = vec3(19.0, 0.0, 21.0);
+pub const LAP: Vec3 = vec3(22.0, 0.0, 21.0);
 
 impl<'a> Solid<'a> {
     pub fn new(p: &'a Person, pose: &Pose) -> Solid<'a> {
-        Solid { p, spine: p.spec.spine(pose).inverse(), skull: p.spec.skull(pose).inverse() }
+        Solid { p, cups: vec![], spine: p.spec.spine(pose).inverse(), skull: p.spec.skull(pose).inverse() }
+    }
+    /// Mind the cups on the table, all but the one that is being reached for.
+    pub fn with_cups(mut self, but: Option<Who>) -> Solid<'a> {
+        for who in [Who::Prisoner, Who::Inspector].into_iter().filter(|w| Some(*w) != but) {
+            let (r, h) = room::cup_size(who);
+            self.cups.push((self.p.inv.transform_point3(room::cup(who)), r, h));
+        }
+        self
+    }
+    /// How far from the nearest cup.
+    pub fn cup(&self, q: Vec3) -> f32 {
+        let one = |c: &(Vec3, f32, f32)| {
+            let d = q - c.0;
+            let (a, b) = (vec3(d.x, 0.0, d.z).length() - c.1, d.y - c.2);
+            a.max(b).min(0.0) + vec3(a.max(0.0), b.max(0.0), 0.0).length()
+        };
+        self.cups.iter().map(one).fold(99.0, f32::min)
     }
     pub fn trunk(&self, q: Vec3) -> f32 {
         let r = self.spine.transform_point3(q);
@@ -40,10 +62,10 @@ impl<'a> Solid<'a> {
         if self.p.who == Who::Inspector { d.min(head::inspector_hair(r)) } else { d }
     }
     pub fn table(&self, q: Vec3) -> f32 {
-        if in_lap(q) { 99.0 } else { q.y }
+        if in_lap(q) { 99.0 } else { self.p.above(q) }
     }
     pub fn body(&self, q: Vec3) -> f32 {
-        self.trunk(q).min(self.head(q))
+        self.trunk(q).min(self.head(q)).min(self.cup(q))
     }
     fn out(&self, q: Vec3) -> Vec3 {
         let e = 0.4;
@@ -83,8 +105,13 @@ pub fn between(a: &[Stick], b: &[Stick]) -> (f32, Vec3) {
     worst
 }
 
+/// How far an elbow swings round its arm in one print, in radians.
+const SWING: f32 = 0.6;
+/// Degrees a wrist bends without looking broken.
+pub const BEND: f32 = 56.0;
+
 /// The way to the elbow: natural (down, out and back), not through the trunk or the table, not bending the
-/// wrist more than a wrist bends, and close to where it was.
+/// wrist more than a wrist bends, and close to where it was (a place, in character space).
 pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, was: Option<Vec3>) -> Vec3 {
     let (u, f) = (p.spec.upper, p.spec.fore);
     let mut d = h.at - shoulder;
@@ -114,22 +141,67 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
         for (k, deep) in [(0.35, 0.05), (0.65, 0.3)] {
             c += (3.2 - solid.trunk(e.lerp(w, k))).max(0.0) * deep;
         }
-        if !in_lap(w) || w.y > 0.0 {
-            c += (2.5 - e.y).max(0.0) * 0.09 + (3.2 - e.lerp(w, 0.5).y).max(0.0) * 0.1;
-        }
-        if let Some(was) = was {
-            c += (1.0 - dir.dot(was)) * 1.6;
+        // Nobody lifts an elbow over their shoulder without a reason.
+        c += (e.y - shoulder.y + 3.0).max(0.0) * 0.07;
+        for k in [0.0, 0.4, 0.75] {
+            let q = e.lerp(w, k);
+            if !in_lap(q) {
+                c += (3.2 - q.y).max(0.0) * 0.08;
+            }
         }
         c
     };
-    let mut best = (f32::MAX, base);
+    // Where it was is where it starts: an elbow swings, it does not jump. It goes to the best place there is,
+    // the shorter way round.
+    let from = was.map(|e| {
+        let w = e - (shoulder + dn * ca);
+        let w = (w - dn * w.dot(dn)).normalize_or(base);
+        dn.cross(base).dot(w).atan2(base.dot(w))
+    });
+    let mut best = (f32::MAX, 0.0);
     for k in -26..=26 {
-        let t = k as f32 * 0.09;
-        let dir = Quat::from_axis_angle(dn, t) * base;
-        let c = cost(dir, t);
+        let t = k as f32 * PI / 26.0;
+        // Of two that are as good, the one it is already near.
+        let stay = from.map(|f| ((t - f + 3.0 * PI).rem_euclid(TAU) - PI).abs() * 0.12).unwrap_or(0.0);
+        let c = cost(Quat::from_axis_angle(dn, t) * base, t) + stay;
         if c < best.0 {
-            best = (c, dir);
+            best = (c, t);
         }
     }
-    best.1
+    let t = match from {
+        Some(f) => f + ((best.1 - f + 3.0 * PI).rem_euclid(TAU) - PI).clamp(-SWING, SWING),
+        None => best.1,
+    };
+    Quat::from_axis_angle(dn, t) * base
+}
+
+/// The turn a hand needs for the wrist to bear it (see `BEND`), going on touching what it touches.
+pub fn relief(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, by: By) -> Quat {
+    let mut turn = Quat::IDENTITY;
+    for _ in 0..3 {
+        let g = turned(p, h, side, by, turn);
+        let dir = elbow(p, solid, shoulder, &g, side, None);
+        let j = arm_joints(p.spec.upper, p.spec.fore, shoulder, &p.arm(&g, dir));
+        let over = ease((j[2] - j[1]).normalize(), g.turn * Vec3::Z, BEND);
+        if over == Quat::IDENTITY {
+            break;
+        }
+        turn = (over * turn).normalize();
+    }
+    turn
+}
+/// The turn that brings `fingers` to within `most` degrees of the forearm.
+pub fn ease(arm: Vec3, fingers: Vec3, most: f32) -> Quat {
+    let over = arm.dot(fingers).clamp(-1.0, 1.0).acos() - most.to_radians();
+    if over < 0.02 {
+        return Quat::IDENTITY;
+    }
+    Quat::from_axis_angle(fingers.cross(arm).normalize_or(Vec3::Y), over)
+}
+/// A hand turned about the place where it touches.
+pub fn turned(p: &Person, h: &Hand, side: usize, by: By, turn: Quat) -> Hand {
+    let c = contact(&p.spec.hand, &h.pose, by) * vec3(if own(p.who, side) == 0 { -1.0 } else { 1.0 }, 1.0, 1.0);
+    let touch = h.at + h.turn * c;
+    let t = (turn * h.turn).normalize();
+    Hand { at: touch - t * c, turn: t, pose: h.pose }
 }
