@@ -482,7 +482,9 @@ impl Actor {
         }
         let mut face = look;
         face.yaw += self.head[0];
-        face.pitch += self.head[1];
+        // A head that is bowed any further is only hair.
+        let bow = if who == Who::Inspector { 17.0 } else { 23.0 };
+        face.pitch = (face.pitch + self.head[1]).clamp(-22.0, bow);
         face.roll -= self.head[0] * 0.07;
         // --- blinks
         if print >= self.next_blink && self.blink.is_none() && !still {
@@ -582,13 +584,20 @@ impl Actor {
             Handling::Take(Kind::Pencil, _) => self.pencil = true,
             Handling::Leave(Kind::Pencil) => self.pencil = false,
             Handling::Take(kind, side) => {
-                let at = self.hand_mat(side).inverse() * self.whole(kind);
+                let at = match kind {
+                    // Whatever comes out of a pocket is where the fingers are.
+                    Kind::Bread => {
+                        let c = contact(&self.p.spec.hand, &self.limbs[side].hand.pose, By::Pinch);
+                        Mat4::from_translation(c + vec3(0.0, -0.8, 1.6))
+                    }
+                    _ => self.hand_mat(side).inverse() * self.whole(kind),
+                };
                 self.held.retain(|h| h.kind != kind);
                 self.held.push(Held { kind, side, at });
             }
             Handling::Leave(kind) => {
                 if let Some(h) = self.held.iter().find(|h| h.kind == kind).cloned() {
-                    let m = self.hand_mat(h.side) * h.at;
+                    let m = self.carried(&h);
                     self.held.retain(|h| h.kind != kind);
                     // A sheet stays where it was put; what has a place of its own goes back to it.
                     if kind == Kind::Sheet {
@@ -596,7 +605,10 @@ impl Actor {
                     }
                 }
             }
-            Handling::Bring(kind, at) => self.bring(kind, Mat4::from_translation(self.p.flip(Vec3::from(at)))),
+            Handling::Bring(kind, at) => {
+                self.held.retain(|h| h.kind != kind);
+                self.bring(kind, Mat4::from_translation(self.p.flip(Vec3::from(at))));
+            }
             Handling::Gone(kind) => {
                 self.held.retain(|h| h.kind != kind);
                 self.brought.retain(|b| b.0 != kind);
@@ -608,6 +620,22 @@ impl Actor {
                 self.changes.push(Change { kind, from, to, start: print, prints: (over * PRINTS).max(1.0) });
             }
         }
+    }
+    /// Something in a hand, in the room.
+    fn carried(&self, h: &Held) -> Mat4 {
+        let m = self.hand_mat(h.side);
+        if h.kind != Kind::Sheet {
+            return m * h.at;
+        }
+        // A sheet lies flat under fingertips and hangs from them when they lift it.
+        let tips = m.transform_point3(contact(&self.p.spec.hand, &self.limbs[h.side].hand.pose, By::Tips));
+        let f = m.transform_vector3(Vec3::Z);
+        let up = tips.y - room::floor(tips);
+        let hang = ((up - 1.2) / 6.0).clamp(0.0, 1.0) * 1.0;
+        Mat4::from_translation(vec3(tips.x, tips.y - 0.35, tips.z))
+            * Mat4::from_rotation_y((-f.z).atan2(f.x))
+            * Mat4::from_rotation_z(-hang)
+            * Mat4::from_translation(vec3(3.0, 0.0, 0.0))
     }
     fn bring(&mut self, kind: Kind, m: Mat4) {
         self.brought.retain(|b| b.0 != kind);
@@ -652,7 +680,7 @@ impl Actor {
             v.push(Thing { kind: Kind::Pencil, at, amount: self.pencil as u8 as f32 });
         }
         for h in &self.held {
-            v.push(Thing { kind: h.kind, at: self.hand_mat(h.side) * h.at, amount: self.amount(h.kind) });
+            v.push(Thing { kind: h.kind, at: self.carried(h), amount: self.amount(h.kind) });
         }
         for (k, m) in &self.brought {
             if !v.iter().any(|t| t.kind == *k) {

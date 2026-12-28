@@ -305,6 +305,9 @@ impl Checker<'_> {
                 look(e.at, &p.only, true);
             }
         }
+        for b in self.s.beats.iter().filter(|b| !b.does.is_empty() && !GESTURES.contains(&b.does.as_str())) {
+            found.push((b.at, format!("nobody knows how to play \"{}\"", b.does)));
+        }
         for (at, m) in found {
             self.fault(at, m);
         }
