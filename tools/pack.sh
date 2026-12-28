@@ -10,6 +10,7 @@ mkdir -p "$out/licences"
 cp "$exe" "$out/The Interpreter.exe"
 cp ASSET_CREDITS.md "$out/licences/credits.txt"
 cp assets/fonts/*-OFL.txt "$out/licences/"
+tools/licences.py "$out/licences/libraries.txt"
 if [ $# -gt 1 ]; then
   zip=$(realpath -m "$2")
   rm -f "$zip"
