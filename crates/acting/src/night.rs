@@ -483,14 +483,24 @@ impl Acting {
         let heard: u32 = all.iter().map(|p| p.beats).sum();
         let answer = matches!(night.moments[i].what, Event::Voice { .. });
         for (j, p) in parts.iter_mut().enumerate() {
-            let mouth = look(At::Mouth, if j == k { 0.8 } else { 0.65 });
+            // The one it is meant for turns to you, the other one only looks.
+            let mouth = look(At::Mouth, if j == k { 0.8 } else { 0.45 });
             let mut looks = vec![(0.0, mouth)];
-            if j == k {
-                // To whoever said it, once it is understood.
-                looks.push((seconds * 0.9, look(At::Other, 0.8)));
-            } else if !answer {
-                // How do they take it?
-                looks.push((seconds * p.dice.within(0.55, 0.8), look(At::Other, 0.5)));
+            if !answer {
+                // In a long one they look at each other in between: did he say that? How does she take it?
+                let mut t = p.dice.within(2.2, 4.5);
+                while t < seconds - 2.5 {
+                    looks.push((t, look(At::Other, p.dice.within(0.3, 0.75))));
+                    t += p.dice.within(0.6, 1.5);
+                    looks.push((t, if p.dice.chance(0.8) { mouth } else { look(At::Mouth, 0.7) }));
+                    t += p.dice.within(2.0, 5.0);
+                }
+                if j == k {
+                    // To whoever said it, once it is understood.
+                    looks.push((seconds * 0.9, look(At::Other, 0.8)));
+                } else {
+                    looks.push((seconds * p.dice.within(0.6, 0.85), look(At::Other, 0.6)));
+                }
             }
             p.looks = looks;
             // --- what they make of it

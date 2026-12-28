@@ -5,7 +5,6 @@ use crate::hold::{Hold, On};
 use crate::look::Look;
 use crate::rest::Heart;
 use crate::score::{At, Pace, Score};
-use crate::shape::RELAX;
 use crate::sit::Sit;
 use interp_sim::Who;
 
@@ -145,7 +144,7 @@ pub fn idle(n: usize, d: &mut Dice, who: Who, s: &Sit, h: &Heart) -> Score {
             let t = d.within(2.5, 5.0);
             let by = [d.within(-1.8, 1.4), 0.0, d.within(-1.2, 1.6)];
             let turn = d.within(-9.0, 9.0);
-            let h = s.alone[free].moved(by).tipped(0.0, turn, 0.0).with(RELAX);
+            let h = s.alone[free].moved(by).tipped(0.0, turn, 0.0);
             if s.pencil && free == 0 || s.hands[free].on != On::Room {
                 return Score::new(0.1);
             }

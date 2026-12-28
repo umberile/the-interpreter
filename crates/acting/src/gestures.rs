@@ -320,6 +320,9 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 Score::new(3.7)
                     .eyes(0.0, At::Paper, 0.6)
                     .body(0.0, 0.4, Look { pitch: 8.0, lean: [2.0, 1.0], ..Z })
+                    // The other hand gets out of the way of the cover.
+                    .hand(FAR, 0.0, 0.35, lay(s, FAR, -24.0, 0.0, 3.8, RELAX))
+                    .home(FAR, 3.2, 0.45)
                     .hand(NEAR, 0.05, 0.4, edge(0.05))
                     .thing(0.48, Turn(Kind::Folder, 0.85, 0.5))
                     .hand(NEAR, 0.48, 0.5, edge(0.85))
@@ -801,7 +804,13 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.25,
-                    Look { lean: [5.0, 4.5 * k], shoulder: [4.0 + 2.5 * k, 4.0 - 2.5 * k], neck: [3.0, -4.0 * k], pitch: 4.0, ..Z },
+                    Look {
+                        lean: [5.0, 4.5 * k],
+                        shoulder: [4.0 + 2.5 * k, 4.0 - 2.5 * k],
+                        neck: [3.0, -4.0 * k],
+                        pitch: 4.0,
+                        ..Z
+                    },
                 )
                 .body(
                     0.28,

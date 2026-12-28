@@ -1,0 +1,257 @@
+//! What an eye would call wrong, checked in numbers over nights that nobody watches: everybody does everything
+//! there is to do, in any order, and the player clicks ahead as often as they like.
+
+use interp_acting::actor::{Actor, Rank, STEP, Wish};
+use interp_acting::gestures::{Scene, gesture};
+use interp_acting::look::{Look, Mood, mood};
+use interp_acting::measure::measure;
+use interp_acting::rehearse::{Rehearsal, everything};
+use interp_acting::score::{At, Gaze};
+use interp_acting::{Acting, Now, night::INK_GONE};
+use interp_sim::players::PLAYERS;
+use interp_sim::*;
+use interp_stage::chr::Pose;
+use std::sync::Arc;
+
+const PRACTICE: &str = include_str!("../../sim/tests/fixtures/practice.txt");
+
+fn script(text: &str) -> Arc<Script> {
+    let (s, problems) = parse(&[("practice.txt", text)]);
+    assert!(problems.is_empty(), "{}", problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n"));
+    Arc::new(s)
+}
+/// Every print of a night by itself.
+fn film(text: &str, seed: u64, hurry: f32) -> Vec<(i64, [Pose; 2])> {
+    let mut r = Rehearsal::new(script(text), PLAYERS[seed as usize % 5], seed, hurry, false);
+    let mut v: Vec<(i64, [Pose; 2])> = vec![];
+    while let Some(f) = r.next() {
+        if v.last().is_none_or(|l| l.0 != f.print) {
+            v.push((f.print, f.pose));
+        }
+    }
+    v
+}
+
+#[test]
+fn everybody_knows_every_word() {
+    for who in [Who::Prisoner, Who::Inspector] {
+        for pencil in [false, true] {
+            let s = Scene { who, pencil: pencil && who == Who::Inspector, lines: 2.4, papers: 1, take: 5 };
+            for w in GESTURES {
+                let g = gesture(w, &s).unwrap_or_else(|| panic!("{w}"));
+                assert!(g.len > 0.4 && g.len < 9.0, "{w} takes {}", g.len);
+                assert!(!g.body.is_empty() || !g.eyes.is_empty(), "{w} does nothing");
+                // And everything is over when it is over.
+                let l = g.body_at(g.len + 0.5);
+                l.each(|n, x| assert!(x.abs() < 0.01, "{w} leaves {n} at {x}"));
+                for h in &g.hands {
+                    assert!(h.last().is_none_or(|c| c.to.is_none()), "{w} does not bring a hand home");
+                }
+            }
+            assert!(gesture("somersault", &s).is_none());
+        }
+    }
+}
+
+#[test]
+fn the_handbook_lists_the_same_words() {
+    let doc = include_str!("../../../docs/CONTENT.md");
+    let part = doc.split("## Behaviour").nth(1).unwrap().split("\n## ").next().unwrap();
+    let rows = part.lines().filter(|l| l.starts_with("| ") && l.contains('`'));
+    let mut words: Vec<&str> = rows.flat_map(|l| l.split('`').skip(1).step_by(2)).collect();
+    let mut known = GESTURES.to_vec();
+    (words.sort(), known.sort());
+    assert_eq!(words, known);
+}
+
+/// The worst that may happen, in centimetres and degrees, and how often in a thousand prints more than half of
+/// it may. Where these are not nothing, it is a sleeve in a coat or a print in the middle of something fast.
+#[test]
+fn hands_go_through_nothing_and_nothing_jumps() {
+    let run = |seeds: std::ops::Range<u64>| {
+        let (mut prints, mut table, mut body) = (0u32, 0u32, 0u32);
+        for seed in seeds {
+            let hurry = [0.0, 0.4, 1.5, 4.0][seed as usize % 4];
+            let mut r =
+                Rehearsal::new(script(&everything(PRACTICE, seed)), PLAYERS[seed as usize % 5], seed, hurry, false);
+            let mut before: Option<(i64, [Pose; 2])> = None;
+            while let Some(f) = r.next() {
+                if before.as_ref().is_some_and(|b| b.0 == f.print) {
+                    continue;
+                }
+                let (print, pose) = (f.print, f.pose);
+                prints += 1;
+                for (k, a) in r.acting.actors().unwrap().into_iter().enumerate() {
+                    // Only what came right before can be compared.
+                    let was = before.as_ref().filter(|b| b.0 == print - 1).map(|b| &b.1[k]);
+                    let m = measure(a, was);
+                    let at = || format!("night {seed}, print {print}, {:?}: {:?}", a.p.who, a.playing());
+                    assert!(m.hands < 2.7, "one hand is {:.1} in the other. {}", m.hands, at());
+                    assert!(m.head < 28.0, "the head turns {:.0} at once. {}", m.head, at());
+                    for s in 0..2 {
+                        assert!(m.table[s] < 5.5, "a hand is {:.1} in the table. {}", m.table[s], at());
+                        assert!(m.body[s] < 5.5, "a hand is {:.1} in the body. {}", m.body[s], at());
+                        assert!(m.wrist[s] < 12.6, "a wrist jumps {:.1}. {}", m.wrist[s], at());
+                        assert!(m.tip[s] < 30.0, "a finger jumps {:.1}. {}", m.tip[s], at());
+                        assert!(m.elbow[s] < 36.0, "an elbow jumps {:.1}. {}", m.elbow[s], at());
+                        assert!(m.short[s] < 0.6, "an arm is {:.1} too short. {}", m.short[s], at());
+                        table += (m.table[s] > 1.0) as u32;
+                        body += (m.body[s] > 1.5) as u32;
+                    }
+                }
+                before = Some((print, pose));
+            }
+        }
+        (prints, table, body)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || run(t * 7..t * 7 + 7))).collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let sum = all.iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
+    assert!(sum.0 > 6000, "only {} prints", sum.0);
+    assert!(sum.1 * 1000 < sum.0 * 5, "{} of {} prints have a hand in the table", sum.1, sum.0);
+    assert!(sum.2 * 1000 < sum.0 * 3, "{} of {} prints have a hand in the body", sum.2, sum.0);
+}
+
+#[test]
+fn faces_change_no_faster_than_a_print_can_carry() {
+    let far = |a: &Pose, b: &Pose| {
+        let (s, half) = (&STEP, 1.001);
+        let pairs = [
+            (a.frown, b.frown, s.frown),
+            (a.jaw, b.jaw, s.jaw),
+            (a.wide, b.wide, s.wide),
+            (a.press, b.press, s.press),
+            (a.pout, b.pout, s.pout),
+            (a.breath, b.breath, s.breath),
+            (a.twist, b.twist, s.twist),
+            (a.lean[0], b.lean[0], s.lean[0]),
+            (a.lean[1], b.lean[1], s.lean[1]),
+            (a.neck[0], b.neck[0], s.neck[0]),
+            (a.shoulder[0], b.shoulder[0], s.shoulder[0]),
+            (a.shoulder[1], b.shoulder[1], s.shoulder[1]),
+            (a.corner[0], b.corner[0], s.corner[0]),
+            (a.brow_in[1], b.brow_in[1], s.brow_in[1]),
+        ];
+        pairs.iter().position(|(x, y, most)| (x - y).abs() > most * half)
+    };
+    for seed in 0..4 {
+        let v = film(&everything(PRACTICE, seed), seed, seed as f32);
+        for w in v.windows(2).filter(|w| w[1].0 == w[0].0 + 1) {
+            for k in 0..2 {
+                assert_eq!(far(&w[0].1[k], &w[1].1[k]), None, "night {seed}, print {}", w[1].0);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_same_night_moves_the_same_way() {
+    let text = everything(PRACTICE, 3);
+    let (a, b) = (film(&text, 3, 1.0), film(&text, 3, 1.0));
+    assert!(a.len() > 100 && a == b);
+    // And another one does not.
+    assert!(film(&text, 8, 1.0) != a);
+}
+
+/// One night shown on a slow screen and on a quick one.
+#[test]
+fn a_quicker_screen_shows_the_same_prints() {
+    let night = Night::new(script(PRACTICE));
+    let show = |rate: f64| {
+        let mut a = Acting::new(4);
+        let mut v = vec![];
+        for n in 0..(rate * 9.0) as i64 {
+            let t = n as f64 / rate;
+            // The first moment is on for three seconds, then the player thinks.
+            let (moment, since) = if t < 3.0 { (0, t) } else { (night.moments.len(), t - 3.0) };
+            let f = a.at(&Now { night: &night, moment, since: since as f32, speech: None }, t);
+            if v.last().is_none_or(|l: &(i64, [Pose; 2])| l.0 != f.print) {
+                v.push((f.print, f.pose));
+            }
+        }
+        v
+    };
+    let (slow, quick) = (show(24.0), show(144.0));
+    assert_eq!(slow.len(), quick.len());
+    assert!(slow == quick);
+}
+
+#[test]
+fn a_saved_night_opens_where_it_was() {
+    let mut night = Night::new(script(PRACTICE));
+    for _ in 0..3 {
+        let c = night.faithful().unwrap();
+        night.choose(&c).unwrap();
+    }
+    let len = night.moments.len();
+    let mut a = Acting::new(4);
+    let f = a.at(&Now { night: &night, moment: len, since: 0.0, speech: None }, 50.0);
+    assert_eq!(f.clock, night.moments[len - 1].clock as f32);
+    assert_eq!(f.tape, night.tape);
+    assert!(f.ink);
+    night.prisoner.flags.push(INK_GONE.into());
+    assert!(!a.at(&Now { night: &night, moment: len, since: 1.0, speech: None }, 51.0).ink);
+}
+
+/// Who waits without anybody asking anything of them holds still between two breaths.
+#[test]
+fn a_picture_of_two_people_waiting_is_mostly_still() {
+    let night = Night::new(script(PRACTICE));
+    let mut a = Acting::new(9);
+    let mut still = 0;
+    let all = 12 * 40;
+    for n in 0..all {
+        let t = n as f64 / 12.0 + 0.01;
+        still +=
+            !a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t).changed as i32;
+    }
+    assert!(still * 100 > all * 25 && still * 100 < all * 90, "{still} of {all}");
+}
+
+/// Eyes first, then the head.
+#[test]
+fn a_glance_begins_with_the_eyes() {
+    for who in [Who::Prisoner, Who::Inspector] {
+        let w = Wish {
+            base: mood(who, Mood::Patience),
+            gaze: Gaze { at: At::Other, turn: 0.9 },
+            mouth: None,
+            alarm: 0.1,
+            other: glam::vec3(if who == Who::Prisoner { 20.0 } else { -20.0 }, 28.0, 0.0),
+            paper: glam::Vec3::ZERO,
+        };
+        let mut a = Actor::new(who, 3, 0, &w);
+        for n in 0..20 {
+            a.step(n, &w);
+        }
+        let before = a.pose;
+        let s = a.scene(0.0, 0);
+        a.play(20, Rank::Answer, gesture("stare", &s).unwrap());
+        a.step(20, &w);
+        let (eyes, head) = ((a.pose.gaze[0] - before.gaze[0]).abs(), (a.pose.yaw - before.yaw).abs());
+        assert!(eyes > 12.0 && head < 12.0, "{who:?}: eyes {eyes:.0}, head {head:.0}");
+        for n in 21..40 {
+            a.step(n, &w);
+        }
+        assert!((a.pose.yaw - before.yaw).abs() > 25.0, "{who:?} never turns to you");
+        assert!(a.pose.gaze[0].abs() < 12.0);
+    }
+}
+
+/// The moods can be told apart by numbers, too, and none of them is at the end of what a face can do.
+#[test]
+fn feelings_change_the_body() {
+    use interp_acting::rest::heart;
+    let mut n = Night::new(script(PRACTICE));
+    let calm = heart(&n.prisoner, Who::Prisoner, 9).look(Who::Prisoner);
+    n.prisoner.feel(Feel::Fear, 6, 1);
+    let afraid = heart(&n.prisoner, Who::Prisoner, 9).look(Who::Prisoner);
+    assert!(afraid.shoulder[0] > calm.shoulder[0] + 2.0);
+    // It is not there before it happened.
+    assert!(heart(&n.prisoner, Who::Prisoner, 1).look(Who::Prisoner) == calm);
+    n.inspector.feel(Feel::Tired, 7, 1);
+    let tired: Look = heart(&n.inspector, Who::Inspector, 9).look(Who::Inspector);
+    assert!(tired.lean[0] > calm.lean[0] + 4.0);
+}
