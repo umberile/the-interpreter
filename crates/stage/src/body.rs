@@ -596,8 +596,28 @@ impl Build<'_> {
                 d0.push(r + sp.fold * (f2 + f3) + hem);
                 d1.push(sp.fold * f1);
                 st.push([x, an * r]);
-                rest.push(v(x, an, 0.0));
-                ink.push([1.0, (1.0 - u) * len, 1.0]);
+                // Where the crest of the nearest fold runs, and how marked it is, for the line that is cut along it
+                // where the lamp does not reach: signed centimetres near the crest, and a strength from 0 to 1.
+                let e3 = ss(ue + 0.12, 1.0, u) * ss(1.0, 0.93, u);
+                let crest = |q: f32, long: f32, pow: f32| {
+                    let c = q - q.floor() - 0.5;
+                    ((c * tau).sin() * long / tau, (c * tau).cos().max(0.0).powf(pow))
+                };
+                let of = [
+                    (crest(x / 2.6 + 0.35 * an.sin(), 2.6, 0.5), 0.9 * e1),
+                    (
+                        crest(x / 5.2 + 0.42 * (an + 0.6 * side).cos() + 0.2 * noise1(x * 0.11), 5.2, 0.5),
+                        (0.5 * ss(0.02, 0.2, u) * ss(1.0, 0.88, u)).max(1.1 * e2),
+                    ),
+                    (crest(x / 3.4 - 0.5 * (an + 1.0).sin(), 3.4, 0.5), 0.8 * e3),
+                ];
+                let best = of.iter().map(|f| f.1).fold(0.0, f32::max);
+                let ((d, near), k) = *of.iter().find(|f| f.1 == best).unwrap();
+                // where two families of folds meet neither is drawn
+                let clear = of.iter().filter(|f| f.1 < best).map(|f| f.1).fold(0.0, f32::max);
+                let k = (k * ss(0.0, 0.25, best - clear) * near).clamp(0.0, 1.0);
+                rest.push(v(x, an, d));
+                ink.push([1.0, (1.0 - u) * len, 1.0 + k]);
             }
         }
         // the hem is turned inwards so that the cuff is a dark opening

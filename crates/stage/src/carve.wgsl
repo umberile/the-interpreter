@@ -163,6 +163,11 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
     ink = max(ink, aast(k0.w + rag - (1. - ch.ink.z) * .16));
     ink = max(ink, aast(k1.y + rag - (1. - ch.ink.w) * .16));
     if (R.y > 9.5) { ink = 0.; }
+    if (ch.style.y > .5) { // where an inky finger has been: a blot, and the smear it was wiped into
+      let b = R.xy - vec2f(1.5, -8.95); let l = dot(b, vec2f(.80, .60)); let q = dot(b, vec2f(-.60, .80));
+      let body = .62 - length(vec2f(l * select(1., .55, l > 0.), q * 1.35)) + (vn(R.xy * 3.1) - .5) * .30;
+      ink = max(ink, aast(min(body, (vn(vec2f(q * 7., l * .7)) - .30 + .45 * (.5 - l)) * .8)) * f32(R.z > 2.));
+    }
     cut = min(cut, 1. - ink);
     // Mouth interior: the strip of skin stretched between the lips when the jaw drops.
     let ml = ch.mouth.x + ch.mouth.y * R.x * R.x; let my = R.y - ml;
@@ -175,6 +180,15 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
     // ---------------------------------------------------------------- cloth: black, with its lit edge cut clean
     let w = ss(M.key.x, M.key.y, tone * select(.5, 1., v.a.w > .5)); cut = gouge(st, w, pitch, len, seed, M.ext.z); // the body is drawn by hand, the sleeves by the light
     let e = ss(.02, .5, key) * .30; cut = max(cut, aast(fres - (.93 - e)) * f32(key > .05));
+    if (v.a.w > 1.) {
+      // In the black an arm is drawn by its folds: a cut along each crest, broad where it turns to the lamp, thin where
+      // it only turns up, none where it turns away. Each starts and stops at its own place round the arm.
+      let turned = ss(-.75, .55, ndl) * .85 + ss(.0, .9, n.y) * .4;
+      let run = vn(vec2f(v.rest.y * 1.15 + floor(v.st.x / 2.6 + .5) * 5.7, seed)) ;
+      let hw = (v.a.w - 1.) * turned * (ss(.30, .70, run) * .52) * (1. - ss(.25, .7, tone));
+      let pw = max(length(vec2f(dpdx(v.rest.z), dpdy(v.rest.z))), 1e-5);
+      let least = .75 * G.res.z * pw; cut = max(cut, clamp((max(hw, least) - abs(v.rest.z)) / pw + .5, 0., 1.) * f32(hw > .07));
+    }
     if (v.a.w > .5) { let hem = max(aast(.22 - v.a.z), aast(.07 - abs(v.a.z - 1.5)) * f32(vn(v.st.yx * 1.1) > .35)); cut = max(cut, hem); } // the cuff: a turned edge and its stitching
   } else {
     let w = ss(M.key.x, M.key.y, tone); cut = gouge(st, w, pitch, len, seed, M.ext.z);
@@ -182,6 +196,13 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
   }
   if (kind == 14) {
     let fw = ss(M.key.x, M.key.y, tone); if (max(v.rest.z - 10.2, v.rest.x - 5.2) + .8 * vn(v.rest.xz * 2.) > .4) { cut = aast(fw - .34 - .14 * (vn(v.rest.xz * vec2f(3.2, 1.1) + seed) - .5)); } // fingers are too small for hatching: one clean edge
+  }
+  if (kind == 14 && id >= 32u && id < 38u) {
+    // The writing hand of the inspector: ink on the sides of the first two fingers and the thumb, in the creases first.
+    let f = id - 32u; let r = v.rest; var far = -1.;
+    if (f == 1u || f == 2u) { far = r.z - 14.6; } else if (f == 5u) { far = r.x - 5.7; }
+    let blot = vn(r.xz * vec2f(1.9, 1.3) + 5.) * .65 + vn(r.xz * 5.3) * .35;
+    cut = min(cut, 1. - aast((blot - .67 + .04 * min(far, 2.)) * .8) * f32(far > 0.));
   }
   if (kind != 1 && v.a.w > 0. && v.a.w < .5) {
     let ln = aast(v.a.w * (.35 + 1.1 * vn(v.rest.xy * 1.7 + v.rest.z)) - abs(v.a.z));

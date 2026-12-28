@@ -12,7 +12,7 @@ fn open_front(p: Vec3, coat: f32, body: f32, hw: f32, neck: f32) -> f32 {
     let cut = if p.z > 0.0 { neck.min(p.x.abs() - hw) } else { neck };
     smin(smax(coat, -cut, 0.25), body + 1.7, 0.05)
 }
-// ---------------------------------------------------------------- prisoner's borrowed jacket
+// ---------------------------------------------------------------- prisoner's old jacket
 fn p_body(p: Vec3) -> f32 {
     let a = v(p.x.abs(), p.y, p.z);
     let mut d = ell(a, v(0., 1., 0.5), v(16.8, 23., 12.0));
@@ -29,36 +29,42 @@ fn p_v(p: Vec3) -> f32 {
 fn p_jacket(p: Vec3) -> f32 {
     let a = v(p.x.abs(), p.y, p.z);
     let mut d = p_body(p);
-    // It does not fit: cloth drags from the one done-up button to the armholes and along the shoulders.
+    // It fitted him once. Nothing fills it now: from the shoulder's edge the cloth hangs in long folds, and over the
+    // chest it sags between the lapel and the armhole.
     let s = if p.x > 0.0 { 1.0 } else { -1.0 };
-    for (k, (x1, y1, z1, r)) in
-        [(13.5f32, 9.5f32, 9.0f32, 0.5f32), (14.5, 5.0, 8.2, 0.55), (14.0, 0.5, 8.0, 0.5), (12.0, -4.0, 9.0, 0.4)]
-            .iter()
-            .enumerate()
-    {
-        let o = if s > 0.0 { 0.8 } else { -0.5 } * k as f32 * 0.3;
+    for (x0, y0, z0, x1, z1, x2, r) in [
+        (14.6f32, 15.5f32, 6.0f32, 13.2f32, 9.0f32, 12.2f32, 0.75f32),
+        (11.8, 14.0, 8.6, 10.4, 11.6, 9.4, 0.65),
+        (8.6, 9.5, 11.6, 7.4, 13.2, 6.6, 0.5),
+    ] {
+        let o = 0.35 * s;
         let ln = catmull(
             &[
-                (v(2.4, 3.0 - 0.4 * k as f32, 13.0), 0.1),
-                (v(7.5, mix(3.0, *y1, 0.45) - 0.9 + o, 12.2), *r),
-                (v(*x1, *y1 + o, *z1), 0.15),
+                (v(x0, y0 + o, z0), 0.1),
+                (v(x1 + o, y0 - 8.0, z1), r),
+                (v(x2, y0 - 19.0, z1 + 0.6), r * 0.8),
+                (v(x2 + 0.4, y0 - 27.0, z1), 0.1),
             ],
             5,
         );
-        d = scut(d, tube(a, &ln), 1.5);
+        d = scut(d, tube(a, &ln), 1.3);
     }
-    for k in 0..4 {
-        let y = 17.5 - 3.0 * k as f32;
+    for k in 0..2 {
+        let y = 13.6 - 3.6 * k as f32 + 0.5 * s;
+        let ln =
+            catmull(&[(v(6.4, y + 1.0, 11.0), 0.1), (v(9.4, y - 1.4, 11.0), 0.5), (v(13.4, y + 1.6, 7.6), 0.1)], 5);
+        d = scut(d, tube(a, &ln), 1.1);
+    }
+    // the padding stands where a shoulder used to be; behind it the cloth falls in
+    d = scut(d, tube(a, &[(v(12.0, 18.6, 3.4), 0.2), (v(15.4, 17.0, 3.8), 0.7), (v(18.2, 13.6, 4.0), 0.2)]), 1.6);
+    for k in 0..3 {
+        let x = 6.0 + 4.2 * k as f32;
         let ln = [
-            (v(9.0, y + 1.5, -9.0 + 0.3 * k as f32), 0.12),
-            (v(14.0, y + 0.3, -6.5), 0.45),
-            (v(18.5, y - 1.8, -2.5), 0.1),
+            (v(x, 15.0 - k as f32, -12.6 + 1.3 * k as f32), 0.12),
+            (v(x + 0.8, 5.0, -13.2 + 1.5 * k as f32), 0.7),
+            (v(x + 0.4, -8.0, -12.0 + 1.4 * k as f32), 0.2),
         ];
         d = scut(d, tube(a, &ln), 1.4);
-    }
-    for k in 0..3 {
-        let ln = [(v(15.0, 12.0 - 2.5 * k as f32, 8.0), 0.45), (v(11.5, 11.0 - 3.0 * k as f32, 10.2), 0.15)];
-        d = scut(d, tube(a, &ln), 1.2);
     }
     // lapel lies on the chest as a thicker leaf
     let hw = p_v(p);
@@ -67,10 +73,10 @@ fn p_jacket(p: Vec3) -> f32 {
     if p.z > 0.0 {
         d -= 0.55 * ss(lw + 0.25, lw - 0.25, lap) * ss(3.0, 5.0, p.y);
     }
-    // collar stands off the neck and rides up
+    // the collar stands away from the neck all round: a finger's breadth of dark
     let c = v(0., 19.6, -1.2);
     let q = p - c;
-    let rr = ((q.x / 8.0).powi(2) + (q.z / 8.6).powi(2)).sqrt();
+    let rr = ((q.x / 8.7).powi(2) + (q.z / 9.3).powi(2)).sqrt();
     let col = v((rr - 1.0) * 7.0, 0., (p.y - 19.6 - 0.16 * -q.z).abs() - 2.0);
     let col = v(col.x.abs() - 0.55, col.z, 0.).max(Vec3::ZERO).length() - 0.35;
     if a.x > hw * 0.7 || p.z < 0.0 {
@@ -167,22 +173,23 @@ fn i_blouse(p: Vec3) -> f32 {
 /// Jacket: a few big zones and nothing else. Most of it stays black.
 fn p_marks(r: &mut Ribs, knit: &mut Ribs) {
     let f: rib::F = &p_jacket;
-    // it does not close: cloth drags from the one button to the armholes
+    // long hanging folds from the edge of the shoulder, on the side of the lamp
     r.fan(
         f,
-        &[v(8.2, 6.0, 14.0), v(10.5, 8.5, 12.0), v(14.0, 12.5, 8.0)],
-        &[v(6.2, 0.6, 14.0), v(9.5, 0.8, 13.0), v(14.5, 3.0, 8.5)],
+        &[v(14.2, 13.8, 7.4), v(13.6, 7.0, 9.6), v(12.8, -2.0, 10.6), v(12.4, -9.0, 10.4)],
+        &[v(8.6, 8.8, 12.6), v(7.6, 3.0, 14.0), v(6.8, -4.0, 14.4), v(6.6, -10.0, 14.0)],
         4,
-        (0.14, 0.34),
-        0.25,
+        (0.16, 0.42),
+        0.35,
         rib::CUT,
     );
+    // and the sag across the chest
     r.fan(
         f,
-        &[v(9.6, 19.4, 6.0), v(12.5, 18.8, 4.5), v(16.0, 17.2, 2.5)],
-        &[v(9.8, 12.4, 11.0), v(12.5, 12.4, 9.0), v(16.0, 11.6, 6.0)],
-        5,
-        (0.16, 0.42),
+        &[v(7.0, 17.4, 9.6), v(10.0, 15.6, 9.4), v(14.6, 17.4, 4.4)],
+        &[v(8.6, 13.4, 11.0), v(11.0, 11.6, 10.4), v(14.4, 13.6, 6.8)],
+        3,
+        (0.16, 0.40),
         0.3,
         rib::CUT,
     );
@@ -196,9 +203,12 @@ fn p_marks(r: &mut Ribs, knit: &mut Ribs) {
             0.35,
         ); // armhole seam
         r.mark(f, &m(&[[6.5, 22.5, 1.5], [10.0, 21.0, 0.5], [14.5, 19.8, 0.0]]), 0.17, rib::DARK, 0.4); // shoulder seam
-        // the back is stretched flat: the cloth pulls sideways from the armhole
-        for (y0, y1, w) in [(15.5f32, 14.5f32, 0.26f32), (12.5, 12.2, 0.34)] {
-            r.mark(f, &m(&[[17.5, y0, -5.0], [13.0, y0 - 0.4, -9.5], [6.0, y1, -13.5]]), w, rib::DARK, 0.25);
+        // behind the padding the back falls in, and hangs
+        for (x, y, w) in [(13.0f32, 14.0f32, 0.30f32), (9.4, 13.0, 0.24)] {
+            r.mark(f, &m(&[[x + 1.0, y, -10.5], [x + 0.8, y - 7.0, -11.5], [x, y - 16.0, -12.0]]), w, rib::DARK, 0.3);
+        }
+        for (x, y, w) in [(13.0f32, 11.0f32, 0.26f32), (9.4, 8.0, 0.22)] {
+            r.mark(f, &m(&[[x + 0.6, y, 9.6], [x - 0.4, y - 8.0, 11.6], [x - 1.0, y - 17.0, 12.0]]), w, rib::DARK, 0.3);
         }
     }
     // ribbed collar of the sweater, seen turning
@@ -378,7 +388,7 @@ fn i_nicks(r: &mut Ribs) {
     // the throat stays in the shadow of the chin; its cords are cut out of the black
     for s in [1.0f32, -1.0] {
         r.mark(f, &[v(4.3 * s, -9.2, 0.6), v(3.7 * s, -12.5, 0.4), v(2.9 * s, -16.5, 0.8)], 0.17, rib::DARK, 0.35);
-        r.mark(f, &[v(1.3 * s, -11.8, 4.0), v(1.0 * s, -14.0, 3.6), v(0.8 * s, -16.6, 3.0)], 0.10, rib::DARK, 0.3);
+        r.mark(f, &[v(1.6 * s, -13.0, 2.0), v(1.3 * s, -14.8, 2.2), v(0.9 * s, -16.8, 2.6)], 0.10, rib::DARK, 0.3);
     }
 }
 /// Grey hair drawn back: a few long lines from the hairline to the knot part it into locks.
@@ -464,9 +474,9 @@ pub fn prisoner() -> Spec {
         shoulder: v(17.0, 13.6, 0.0),
         upper: 29.0,
         fore: 26.5,
-        sleeve: [7.0, 6.0, 4.7, 3.7],
-        cuff_short: 2.4,
-        fold: 0.6,
+        sleeve: [6.9, 6.1, 5.1, 4.1],
+        cuff_short: 2.1,
+        fold: 0.85,
         hand: worker(),
         root: p_root(),
         beard: 1.0,

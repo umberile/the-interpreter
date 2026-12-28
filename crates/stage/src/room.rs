@@ -628,22 +628,33 @@ fn script(g: &mut Geo, m: &Mat4, x0: f32, x1: f32, z: f32, y: f32, tall: f32, se
             .map(|i| {
                 let t = i as f32 / n as f32;
                 let up = if i % 2 == 0 { -1.0 } else { 1.0 } * tall * (0.45 + 0.75 * hash(w + i as f32));
-                (v(x + l * t + up * 0.25, y, z + up), 0.055)
+                (v(x + l * t + up * 0.25, y, z + up), 0.062)
             })
             .collect();
-        ribbon(g, m, &pts, INKED, id);
+        ribbon(g, m, &pts, id);
         x += l + 0.45;
     }
 }
-/// A flat strip lying on a sheet.
-fn ribbon(g: &mut Geo, m: &Mat4, p: &[(Vec3, f32)], mat: u32, id: u32) {
-    let mut last: Option<(Vec3, Vec3)> = None;
+/// A line of ink lying on a sheet, half as wide as each point says: a mark like those on the people, so that it stays a
+/// line however small it gets.
+fn ribbon(g: &mut Geo, m: &Mat4, p: &[(Vec3, f32)], id: u32) {
+    let (mut last, mut len): (Option<[u32; 2]>, f32) = (None, 0.0);
     for i in 0..p.len() {
         let d = (p[(i + 1).min(p.len() - 1)].0 - p[i.saturating_sub(1)].0).normalize_or(Vec3::X);
-        let s = v(-d.z, 0., d.x) * p[i].1;
-        let e = (p[i].0 - s, p[i].0 + s);
-        if let Some(q) = last {
-            g.quad(m, [q.0, q.1, e.1, e.0], [[0.; 2]; 4], mat, id);
+        if i > 0 {
+            len += (p[i].0 - p[i - 1].0).length();
+        }
+        let (q, w) = p[i];
+        let n = m.transform_vector3(Vec3::Y).normalize().to_array();
+        let e = [-1.0f32, 1.0].map(|s| {
+            let r = s * (w * 1.25 + 0.05);
+            let pos = m.transform_point3(q + v(-d.z, 0., d.x) * r).to_array();
+            let a = [1.0, w, crate::rib::INK + 16.0, 0.5];
+            g.v.push(Vtx { pos, nrm: n, rest: q.to_array(), st: [r, len], a, ids: RIB | id << 16 });
+            g.v.len() as u32 - 1
+        });
+        if let Some(l) = last {
+            g.i.extend_from_slice(&[l[0], l[1], e[0], e[0], l[1], e[1]]);
         }
         last = Some(e);
     }
@@ -792,10 +803,10 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
                         (v(s * l * 0.55, 2.86, z - 0.75), 0.24),
                         (v(s * l, 2.86, z - 0.95), 0.03),
                     ];
-                    ribbon(thin, &m, &q, INKED, id + 1);
+                    ribbon(thin, &m, &q, id + 1);
                 }
             }
-            ribbon(thin, &m, &[(v(0., 2.86, 2.3), 0.1), (v(0., 2.86, -2.4), 0.07)], INKED, id + 1);
+            ribbon(thin, &m, &[(v(0., 2.86, 2.3), 0.1), (v(0., 2.86, -2.4), 0.07)], id + 1);
         }
         Thing::Bread => place(g, &s.bread, &m),
         Thing::Soup => {
