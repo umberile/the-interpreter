@@ -79,9 +79,9 @@ const HASTE: f32 = 0.3;
 /// Seconds that something they do has to be on the page before it can be passed over.
 const NOTICED: f32 = 0.4;
 
-/// How long it takes to look up, read this and look at the face again.
+/// How long it takes to look at the face and read this. It stays above the next line as well.
 pub fn reading(words: &str) -> f32 {
-    (0.6 + 0.28 * words.split_whitespace().count() as f32).max(2.0)
+    (0.6 + 0.22 * words.split_whitespace().count() as f32).max(2.0)
 }
 
 /// The colour of somebody's language, on ink.
@@ -289,6 +289,13 @@ impl Play {
     }
     pub fn set_picks(&mut self, p: &[Pick]) {
         self.picks = p.to_vec();
+    }
+    #[cfg(test)]
+    pub fn set_choice(&mut self, c: &Choice) {
+        match c {
+            Choice::Render { picks, quiet } => (self.picks, self.quiet) = (picks.clone(), *quiet),
+            Choice::Answer(i) => self.reply = Some(*i),
+        }
     }
     pub fn set_focus(&mut self, stop: usize) {
         self.focus = stop;

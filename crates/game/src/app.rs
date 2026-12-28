@@ -620,7 +620,7 @@ pub fn pictures(dir: &str) {
     game.keep = false;
     game.aloud = true;
     game.room = true;
-    game.script = crate::trial::with_papers(&game.script);
+    game.script = crate::trial::with_papers(&crate::trial::writing());
     let night = players::play(&game.script, Player::Honest, 0);
     for (size, w, h, text) in sizes {
         game.screen = Screen::Title;
@@ -857,9 +857,7 @@ mod tests {
         let mut g = Game::new(Settings { text, look, ..Default::default() });
         g.keep = false;
         g.room = true;
-        if let Some(s) = script {
-            g.script = s;
-        }
+        g.script = script.unwrap_or_else(crate::trial::writing);
         g
     }
 
@@ -983,6 +981,9 @@ mod tests {
         let faults = crate::trial::faults(&c);
         let look = g.settings.look;
         assert!(faults.is_empty(), "{what}, {w} by {h}, text {text}, {look:?}: {faults:#?}");
+        for t in &c.written {
+            assert!(!t.words.contains(['\'', '"']), "{what}: a mark of a keyboard in {:?}", t.words);
+        }
         c
     }
 
@@ -1092,19 +1093,19 @@ mod tests {
     #[test]
     fn no_text_is_cut_off_or_overlaps_at_the_hardest_sizes() {
         // Hints and numbers are the smallest; the choices are a third larger.
-        read_nights(crate::trial::stretched(&crate::trial::with_papers(&content::load())), 8.5);
+        read_nights(crate::trial::stretched(&crate::trial::with_papers(&crate::trial::writing())), 8.5);
     }
 
     #[test]
     fn no_text_of_the_real_writing_is_cut_off_or_overlaps() {
-        read_nights(crate::trial::with_papers(&content::load()), 10.0);
+        read_nights(crate::trial::with_papers(&crate::trial::writing()), 10.0);
     }
 
     /// Whatever you choose, the line you are choosing for and the button stay where they are.
     #[test]
     fn nothing_moves_while_you_choose() {
         let fonts = fonts();
-        let real = crate::trial::with_papers(&content::load());
+        let real = crate::trial::with_papers(&crate::trial::writing());
         for (script, size) in
             [(crate::trial::stretched(&real), HARD[0]), (real.clone(), HARD[0]), (real, (1920.0, 1080.0, 100))]
         {
@@ -1137,11 +1138,202 @@ mod tests {
         }
     }
 
+    /// Whoever hammers on Enter or the mouse sees every reaction all the same, and never says a line that
+    /// was not read.
+    #[test]
+    fn nobody_can_hurry_past_a_reaction_or_into_a_line() {
+        let fonts = fonts();
+        let dt = 1.0 / 60.0;
+        for (look, seed, mouse) in
+            [(Look::Room, 4, true), (Look::Room, 1, false), (Look::Text, 4, false), (Look::Text, 1, true)]
+        {
+            let mut g = game(100, look, Some(crate::trial::practice()));
+            let night = players::play(&g.script, Player::Reckless, seed);
+            g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
+            let mut reactions = 0;
+            for c in &night.choices {
+                // Ten presses a second, wherever the button is or will be.
+                let (mut last, mut shown, mut waited) = (usize::MAX, 0.0, 0.0);
+                for step in 0..6000 {
+                    let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                    let (seen, len, said) = (p.seen, p.night.moments.len(), p.night.choices.len());
+                    if seen != last {
+                        if last < len {
+                            assert!(seen == last + 1, "{} moments at once", seen - last);
+                            if matches!(
+                                p.night.moments[last].what,
+                                Event::Did { .. } | Event::Tape(_) | Event::Silence { .. }
+                            ) {
+                                reactions += 1;
+                                assert!(shown >= 0.35, "a reaction was there for {shown} seconds");
+                            }
+                        }
+                        (last, shown) = (seen, 0.0);
+                    }
+                    let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
+                    if step % 6 == 0 && mouse {
+                        let at = g.spots.iter().find(|s| [8, 40, 41].iter().any(|k| s.0 == id(&[*k])));
+                        input.mouse = at.map_or((800.0, 872.0), |(_, r)| (r.x + r.w * 0.5, r.y + r.h * 0.5));
+                        input.clicked = true;
+                    } else if step % 6 == 0 {
+                        input.keys.push(Key::Enter);
+                    }
+                    let c = g.frame(&fonts, 1600.0, 900.0, dt, input).0;
+                    shown += dt;
+                    let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                    assert_eq!(p.night.choices.len(), said, "a press that was meant for something else said a line");
+                    if let Some(Event::Did { text, .. }) = p.night.moments.get(p.seen).map(|m| &m.what) {
+                        let begins = text.split(' ').next().unwrap();
+                        assert!(c.written.iter().any(|t| t.words.contains(begins)), "{text:?} is not on the page");
+                    }
+                    waited += if p.choosing() || p.night.over() { dt } else { 0.0 };
+                    if waited > 2.0 {
+                        break;
+                    }
+                }
+                assert!(waited > 2.0, "it never became your turn");
+                // Then somebody reads it, and says what was said in the night that this one follows.
+                let away = Input { mouse: (-9.0, -9.0), ..Default::default() };
+                for _ in 0..40 {
+                    g.frame(&fonts, 1600.0, 900.0, dt, away.clone());
+                }
+                let Screen::Play(p) = &mut g.screen else { panic!("the night was left") };
+                p.set_choice(c);
+                let said = p.night.choices.len();
+                g.frame(&fonts, 1600.0, 900.0, dt, Input { keys: vec![Key::Enter], ..away });
+                let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                assert_eq!(p.night.choices.len(), said + 1, "a press that was meant did not say it");
+            }
+            assert!(reactions > 3, "only {reactions} reactions in that night");
+        }
+    }
+
+    /// A line has the colour of its language wherever it is written, and the red light goes on with the
+    /// words that say so.
+    #[test]
+    fn both_looks_print_the_same_colours() {
+        let fonts = fonts();
+        let script = crate::trial::practice();
+        let night = players::play(&script, Player::Reckless, 4);
+        let mut kinds = [0; 4];
+        for look in [Look::Room, Look::Text] {
+            let mut g = game(100, look, Some(script.clone()));
+            for (i, m) in night.moments.iter().enumerate() {
+                let mut p = Play::new(night.clone());
+                p.pause_at(i, 99.0);
+                g.screen = Screen::Play(Box::new(p));
+                let c = inspect(&mut g, &fonts, (1600.0, 900.0, 100), "a line");
+                let (words, who, kind) = match &m.what {
+                    Event::Said { by, pieces, .. } => (&pieces[0].words, *by, 0),
+                    Event::Told { to, pieces, .. } if !pieces.is_empty() => (&pieces[0].words, *to, 1),
+                    Event::Voice { to, words, .. } => (&words.words, *to, 2),
+                    Event::Tape(on) => {
+                        kinds[3] += 1;
+                        let has = |t: &str| c.written.iter().any(|w| w.words == t);
+                        assert!(has(if *on { "Recording" } else { "Not recording" }) && has(click(*on)), "{look:?}");
+                        continue;
+                    }
+                    _ => continue,
+                };
+                kinds[kind] += 1;
+                let begins: Vec<&str> = words.split(' ').take(3).collect();
+                let begins = begins.join(" ");
+                // The lowest of them, if it was said before.
+                let lines = c.written.iter().filter(|t| t.words.contains(&begins));
+                let line = lines.max_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
+                let line = line.unwrap_or_else(|| panic!("{words:?} is not on the page, {look:?}"));
+                assert_eq!(line.color, language(who), "{words:?}, {look:?}");
+            }
+        }
+        assert!(kinds.iter().all(|n| *n > 0), "{kinds:?}");
+    }
+
+    /// Whoever asks for large letters gets large letters, also when the line is long.
+    #[test]
+    fn large_text_is_large() {
+        let fonts = fonts();
+        let real = crate::trial::writing();
+        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.4, "written")] {
+            for look in [Look::Room, Look::Text] {
+                for (w, h) in [(960.0, 600.0), (1280.0, 720.0), (1920.0, 1080.0)] {
+                    let mut d = players::Dice::new(3);
+                    let mut n = Night::new(script.clone());
+                    let mut worst = (f32::MAX, 0.0, 0.0);
+                    while n.current.is_some() {
+                        let choices = |text: i32| {
+                            let mut g = game(text, look, Some(script.clone()));
+                            let mut p = Play::new(n.clone());
+                            p.settle();
+                            let first = p.options(n.current.as_ref().unwrap(), 0)[0].words.clone();
+                            g.screen = Screen::Play(Box::new(p));
+                            let c = g.frame(&fonts, w, h, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() }).0;
+                            let first = first.split(' ').next().unwrap();
+                            c.written
+                                .iter()
+                                .filter(|t| t.words.contains(first))
+                                .map(|t| t.size)
+                                .fold(f32::MAX, f32::min)
+                        };
+                        let (usual, large) = (choices(100), choices(170));
+                        if large / usual < worst.0 {
+                            worst = (large / usual, usual, large);
+                        }
+                        let c = players::choose(Player::Reckless, &n, &mut d);
+                        n.choose(&c).unwrap();
+                    }
+                    let (k, usual, large) = worst;
+                    println!(
+                        "{name}, {look:?}, {w} by {h}: choices of {usual:.1} pixels become {large:.1}, {k:.2} times"
+                    );
+                    assert!(k >= least, "{name}, {look:?}, {w} by {h}: {usual} pixels only become {large}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn settings_can_be_changed_with_the_keys_alone() {
+        let fonts = fonts();
+        let mut g = game(100, Look::Room, None);
+        g.options = true;
+        g.aloud = true;
+        let press = |g: &mut Game, k: Key| {
+            let input = Input { mouse: (-9.0, -9.0), keys: vec![k], ..Default::default() };
+            g.frame(&fonts, 1600.0, 900.0, 0.02, input);
+        };
+        let before = (g.settings.text, g.settings.full, g.settings.volume);
+        // Nothing happens by accident on the way in.
+        press(&mut g, Key::Enter);
+        assert_eq!((g.settings.text, g.settings.full, g.settings.volume), before);
+        press(&mut g, Key::Right);
+        press(&mut g, Key::Right);
+        press(&mut g, Key::Left);
+        assert_eq!(g.settings.text, 110);
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Right);
+        assert_eq!(g.settings.look, Look::Text);
+        press(&mut g, Key::Right);
+        assert_eq!(g.settings.look, Look::Text, "the end of a row is its end");
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Right);
+        assert!(g.settings.full);
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Left);
+        assert_eq!(g.settings.volume, before.2 - 10);
+        press(&mut g, Key::Down);
+        assert!(g.options);
+        press(&mut g, Key::Enter);
+        assert!(!g.options, "Enter on the last row leaves");
+        g.options = true;
+        press(&mut g, Key::Escape);
+        assert!(!g.options, "and Escape leaves from anywhere");
+    }
+
     /// A page that is slow to lay out makes the picture behind it stumble.
     #[test]
     fn the_heaviest_pages_are_quick_to_lay_out() {
         let fonts = fonts();
-        let script = crate::trial::stretched(&crate::trial::with_papers(&content::load()));
+        let script = crate::trial::stretched(&crate::trial::with_papers(&crate::trial::writing()));
         let night = players::play(&script, Player::Reckless, 1);
         let first = Night::new(script.clone());
         for (what, n, sheet) in [

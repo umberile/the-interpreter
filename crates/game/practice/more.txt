@@ -1,0 +1,47 @@
+# More for the practice scene in crates/sim/tests/fixtures: what the page has to show and that scene has not.
+# It is only read by the tests and by --pictures, and only when there is no other writing.
+
+line i.record
+  by inspector
+  when turn >= 3
+  urgent
+  - Before we go on: from here this goes on the tape.
+    act warn
+    soft: She would like to record the rest of this.
+    sharp: Every word from now on is recorded, and every word counts.
+  - It's nothing to be afraid of, unless you make it so.
+    act comfort
+    alt: "Anything you say" and so on. You know how it goes.
+      act warn
+  +
+    alt: Mind what you call people.
+      act coach
+  quiet: Say less.
+    act coach
+  quiet: She has no paper about the goat.
+    act coach
+  tape on
+
+line p.aside
+  by prisoner to interpreter
+  when turn >= 5
+  urgent
+  - You talk like somebody from the village. Whose side are you on?
+  reply: Nobody's. I only say what is said.
+    honest
+  reply: Yours, as far as I can.
+    act comfort
+  reply: I grew up beside the barn, and I still have an aunt there.
+
+line i.two
+  by inspector to interpreter
+  on clash facts
+  when tape on
+  accuses
+  urgent
+  - These are two different nights. You gave me both of them.
+  reply: He was not clear.
+    excuse unclear
+  reply: I put the wrong word. It was the other one.
+    excuse misheard
+    honest

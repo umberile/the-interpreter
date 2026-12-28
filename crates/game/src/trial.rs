@@ -1,9 +1,23 @@
 //! Finding out whether a page holds: the hardest writing that is allowed, and a look at everything
 //! that was drawn for text that is cut off, covered or on top of other text.
 
+use crate::content::{FILES, load, read};
 use interp_gfx::*;
 use interp_sim::*;
 use std::sync::Arc;
+
+/// The writing there is. While that is only the practice scene, with everything in it that a page can hold.
+pub fn writing() -> Arc<Script> {
+    if FILES.iter().any(|(n, _)| n.ends_with("practice.txt")) { practice() } else { load() }
+}
+
+/// The practice scene and what was added to it for the page. Always the same, whatever is written.
+pub fn practice() -> Arc<Script> {
+    read(&[
+        ("practice.txt", include_str!("../../sim/tests/fixtures/practice.txt")),
+        ("more.txt", include_str!("../practice/more.txt")),
+    ])
+}
 
 /// The same script with one paper of every make added at the end, so that all of them can be looked at,
 /// and something on the first page if there was nothing.

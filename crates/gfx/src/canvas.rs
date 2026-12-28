@@ -113,7 +113,7 @@ pub struct Written {
     /// The font has no such letter.
     pub missing: bool,
     pub words: String,
-    /// The colour of its first letter.
+    /// The colour of most of its letters.
     pub color: Color,
 }
 
@@ -252,15 +252,18 @@ impl Canvas {
         self.blocks += 1;
         for r in l.rows.iter().filter(|r| r.w > 0.0) {
             let mut words = String::new();
-            let mut first: Option<&Placed> = None;
-            let mut word = 0;
+            let mut word = None;
+            let mut inks: Vec<(Color, usize)> = vec![];
             for g in l.glyphs.iter().filter(|g| g.y == r.base) {
-                if first.is_some() && g.word != word {
+                if word.is_some_and(|w| w != g.word) {
                     words.push(' ');
                 }
-                word = g.word;
+                word = Some(g.word);
                 words.push(g.letter);
-                first.get_or_insert(g);
+                match inks.iter_mut().find(|i| i.0 == g.color) {
+                    Some(i) => i.1 += 1,
+                    None => inks.push((g.color, 1)),
+                }
             }
             let rect = self.at(Rect::new(x + r.x, y + r.base - 0.68 * r.size, r.w, 0.88 * r.size));
             self.written.push(Written {
@@ -273,7 +276,7 @@ impl Canvas {
                 broken: l.broken > 0,
                 missing: l.glyphs.iter().any(|g| g.glyph == 0),
                 words,
-                color: first.map_or(Color::hex(0), |g| g.color),
+                color: inks.iter().max_by_key(|i| i.1).map_or(Color::hex(0), |i| i.0),
             });
         }
     }
