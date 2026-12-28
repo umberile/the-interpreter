@@ -532,6 +532,7 @@ pub const NEUTRAL: Pose = Pose {
     flare: 0.,
     shoulder: [0.; 2],
     lean: [0., 0.],
+    twist: 0.,
     breath: 0.,
     arm: [ARM0; 2],
 };
@@ -572,6 +573,7 @@ pub fn prisoner_hero() -> Pose {
         flare: 0.6,
         shoulder: [3.5, 4.0],
         lean: [10., 0.],
+        twist: 0.,
         breath: 0.6,
         arm: [
             room_arm(p_root(), [-30.8, 9.0, 3.6], [-0.44, -0.12, 0.90], [0.0, 1.0, 0.18], [1.0, -0.5, 0.0], GRIPPING),
@@ -602,6 +604,7 @@ pub fn inspector_hero() -> Pose {
         flare: 0.0,
         shoulder: [0.; 2],
         lean: [2., 0.],
+        twist: 0.,
         breath: 0.2,
         arm: [
             room_arm(i_root(), [47.0, 3.6, 13.5], [-0.97, -0.10, 0.10], [0.02, 0.97, 0.22], [0.8, -0.5, 0.4], REST),
@@ -667,6 +670,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 1.0,
                     shoulder: [9.5, 10.5],
                     lean: [-3., -4.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([-33.0, 9.4, 0.5], [-0.44, -0.12, 0.90], [0.0, 1.0, 0.18], el_l, GRIPPING),
@@ -697,6 +701,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.0,
                     shoulder: [0.5, 5.0],
                     lean: [-2., 4.],
+                    twist: 0.,
                     breath: 0.2,
                     arm: [
                         arm([-20.0, 4.4, 5.0], [-0.55, -0.10, 0.82], [0.05, 1.0, 0.15], el_l, RELAX),
@@ -727,6 +732,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.0,
                     shoulder: [0.0, 0.0],
                     lean: [2., 0.],
+                    twist: 0.,
                     breath: 0.4,
                     arm: [
                         arm([-24.5, 6.6, 9.0], [-0.90, -0.12, 0.40], [0.0, 1.0, 0.15], el_l, DRAPE),
@@ -758,6 +764,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                 flare: 1.6,
                 shoulder: [6.0, 6.0],
                 lean: [11., -2.],
+                twist: 0.,
                 breath: 1.0,
                 arm: [
                     arm([-13.0, 4.6, 5.0], [-0.72, -0.04, 0.70], [-0.10, 0.95, 0.10], el_l, FIST),
@@ -787,6 +794,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.6,
                     shoulder: [-1.5, 0.5],
                     lean: [9., 0.],
+                    twist: 0.,
                     breath: -0.4,
                     arm: [
                         arm([-29.0, 7.6, 7.0], [-0.62, -0.16, 0.76], [0.0, 1.0, 0.18], el_l, GRIPPING),
@@ -817,6 +825,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.3,
                     shoulder: [-3.0, -3.0],
                     lean: [-1., 0.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([-15.0, 4.0, 4.0], [-0.55, -0.06, 0.80], [0.0, 1.0, 0.1], el_l, FLAT),
@@ -855,6 +864,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.9,
                     shoulder: [6.5, 6.5],
                     lean: [-7., 0.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([40.0, 17.5, 4.5], [-0.72, 0.62, -0.30], [0.10, 0.50, 0.85], el_l, RELAX),
@@ -930,6 +940,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 1.5,
                     shoulder: [3.5, 3.5],
                     lean: [12., 0.],
+                    twist: 0.,
                     breath: 0.9,
                     arm: [
                         arm([42.0, 4.8, 13.0], [-0.95, -0.02, 0.20], [0.05, 0.75, 0.62], el_l, FIST),
@@ -960,6 +971,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.3,
                     shoulder: [-1.0, 0.0],
                     lean: [8., 0.],
+                    twist: 0.,
                     breath: -0.3,
                     arm: [
                         arm([38.5, 6.6, 10.0], [-0.92, -0.14, 0.24], [0.0, 1.0, 0.2], el_l, GRIPPING),
@@ -990,6 +1002,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.2,
                     shoulder: [-3.0, -3.0],
                     lean: [-5., 0.],
+                    twist: 0.,
                     breath: 0.9,
                     arm: [near, arm([26.5, 4.2, 1.0], [-0.72, -0.10, 0.66], [0.0, 1.0, 0.1], el_r, FLAT)],
                     ..h

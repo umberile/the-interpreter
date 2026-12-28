@@ -35,9 +35,18 @@ pub enum Thing {
     Water,
     /// The corner of the player's own notebook, low on the right.
     Notebook,
+    /// A loose paper, 14 by 10 and 7 lines long. The amount is how many of its two folds are made.
+    Sheet,
+    /// The pencil when no hand holds it: its tip at the origin, the shaft along +y.
+    Pencil,
+    /// The inspector's glasses when she does not wear them, in the space of her skull. While this is `None` they are
+    /// on her nose.
+    Glasses,
+    /// The kettle. Its origin is the middle of its handle; the spout points along +x.
+    Kettle,
 }
 impl Thing {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 17;
     pub const ALL: [Thing; Thing::COUNT] = [
         Thing::Folder,
         Thing::Pad,
@@ -52,39 +61,87 @@ impl Thing {
         Thing::Shoes,
         Thing::Water,
         Thing::Notebook,
+        Thing::Sheet,
+        Thing::Pencil,
+        Thing::Glasses,
+        Thing::Kettle,
     ];
-    /// Where it lies when nobody says otherwise.
+    /// Where it is when nobody says otherwise.
     pub fn place(self) -> Place {
-        let p = |x, z, turn| Place { x, z, turn };
+        let p = Place::flat;
         match self {
-            Thing::Folder => p(24.0, 10.0, 17.0),
-            Thing::Pad => p(24.6, 9.6, 12.0),
+            Thing::Folder => folder().into(),
+            Thing::Pad => pad().into(),
             Thing::Typed => p(1.5, 9.5, -7.0),
-            Thing::Letter => p(-3.0, 12.0, 9.0),
-            Thing::Receipt => p(8.5, 13.5, -14.0),
-            Thing::Tin => p(-6.0, 6.0, 0.0),
-            Thing::Bread => p(-17.0, 19.0, 24.0),
-            Thing::Soup => p(-21.0, 20.0, 0.0),
-            Thing::Cup => p(-8.0, 12.0, -30.0),
-            Thing::ChippedCup => p(13.5, 17.0, 35.0),
+            Thing::Letter => p(-2.0, 11.0, 9.0),
+            Thing::Receipt => p(6.0, 13.0, -14.0),
+            Thing::Tin => p(-4.0, 7.0, 0.0),
+            Thing::Bread => p(-3.0, 6.0, 24.0),
+            Thing::Soup => p(-6.0, 9.0, 0.0),
+            Thing::Cup => p(-9.5, 17.0, -30.0),
+            Thing::ChippedCup => p(13.0, -3.0, 35.0),
             Thing::Shoes => p(0.5, 11.0, 24.0),
-            Thing::Water => p(-11.0, 17.0, 0.0),
+            Thing::Water => p(-9.5, 17.0, 0.0),
             Thing::Notebook => p(44.0, 52.0, 17.0),
+            Thing::Sheet => p(1.0, 9.0, -12.6),
+            Thing::Pencil => pencil_down().into(),
+            Thing::Glasses => Mat4::IDENTITY.into(),
+            Thing::Kettle => (Mat4::from_translation(KETTLE) * Mat4::from_rotation_y(PI)).into(),
         }
     }
 }
-/// A place on the table: centimetres to the right of the middle and towards the player, and a turn in degrees.
+/// A place in the room: x to the right, y up from the table, z towards the player, centimetres.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Place {
-    pub x: f32,
-    pub z: f32,
-    pub turn: f32,
+    pub at: Mat4,
+    /// What a hand has done to it. Folder: how far its cover is lifted, in radians. Pad: how far the top sheet is
+    /// turned over, 0 to 1. Sheet: how many of its two folds are made.
+    pub amount: f32,
 }
 impl Place {
-    fn mat(self, y: f32) -> Mat4 {
-        Mat4::from_translation(v(self.x, y, self.z)) * Mat4::from_rotation_y(self.turn.to_radians())
+    /// Lying or standing on the table, turned by some degrees.
+    pub fn flat(x: f32, z: f32, turn: f32) -> Place {
+        (Mat4::from_translation(v(x, 0.0, z)) * Mat4::from_rotation_y(turn.to_radians())).into()
+    }
+    pub fn amount(self, amount: f32) -> Place {
+        Place { amount, ..self }
     }
 }
+impl From<Mat4> for Place {
+    fn from(at: Mat4) -> Place {
+        Place { at, amount: 0.0 }
+    }
+}
+
+// Where things are that hands and eyes go to.
+/// The window high in the wall, and the lamp on the water tower far behind it.
+pub const WINDOW: Vec3 = Vec3::new(-72.0, 46.5, WZ + 1.0);
+/// The kettle on the stove behind the inspector, by its handle.
+pub const KETTLE: Vec3 = Vec3::new(72.0, 36.0, -44.0);
+/// The folder under the pad, closed. It opens along its left edge.
+pub fn folder() -> Mat4 {
+    Mat4::from_translation(v(24.0, 0.3, 10.0)) * Mat4::from_rotation_y(0.30)
+}
+/// The page she writes on. Its own x runs down the page (towards her), its z from the end of a line to the beginning,
+/// y out of the paper.
+pub fn pad() -> Mat4 {
+    Mat4::from_translation(v(24.0, 0.0, 10.0))
+        * Mat4::from_rotation_y(0.30)
+        * Mat4::from_translation(v(-10.5, 0.9, 0.0))
+        * Mat4::from_rotation_z(COVER)
+        * Mat4::from_translation(v(11.4, 0.2, -0.9))
+        * Mat4::from_rotation_y(-0.10)
+}
+/// How the closed cover lies on the papers under it.
+const COVER: f32 = 0.05;
+/// The pencil when it is put down, on the pad.
+pub fn pencil_down() -> Mat4 {
+    let p = pad();
+    let (a, b) = (p.transform_point3(v(-7.0, 0.6, -7.2)), p.transform_point3(v(8.0, 0.6, -6.4)));
+    Mat4::from_rotation_translation(Quat::from_rotation_arc(Vec3::Y, (b - a).normalize()), a)
+}
+/// Lines that fit on her page.
+pub const LINES: usize = 8;
 
 /// Everything in the room that can be otherwise.
 #[derive(Clone, PartialEq, Debug)]
@@ -107,7 +164,7 @@ pub struct Room {
     pub drift: f32,
     /// Ink on the inspector's chin.
     pub chin: bool,
-    /// Lines written on her pad; 3.5 is three lines and a half. Nine fill the page.
+    /// Lines written on her pad; 3.5 is three lines and a half. Eight fill the page.
     pub lines: f32,
     pub things: [Option<Place>; Thing::COUNT],
 }
@@ -127,7 +184,7 @@ impl Default for Room {
             lines: 0.0,
             things: [None; Thing::COUNT],
         };
-        for t in [Thing::Folder, Thing::Pad, Thing::Water] {
+        for t in [Thing::Folder, Thing::Pad, Thing::Water, Thing::Kettle] {
             r.put(t);
         }
         r
@@ -138,8 +195,8 @@ impl Room {
     pub fn put(&mut self, t: Thing) {
         self.things[t as usize] = Some(t.place());
     }
-    pub fn put_at(&mut self, t: Thing, p: Place) {
-        self.things[t as usize] = Some(p);
+    pub fn put_at(&mut self, t: Thing, p: impl Into<Place>) {
+        self.things[t as usize] = Some(p.into());
     }
     pub fn take(&mut self, t: Thing) {
         self.things[t as usize] = None;
@@ -167,22 +224,29 @@ impl Room {
     }
     /// Where the point of the pencil belongs for the word she is writing, in the room.
     pub fn pencil_at(&self) -> Vec3 {
-        let p = self.things[Thing::Pad as usize].unwrap_or(Thing::Pad.place());
-        let (l, at) = (self.lines.clamp(0.0, 8.99).floor(), self.lines.fract());
-        p.mat(self.pad_y()).transform_point3(v(line_x(l), 0.3, mix(LINE_Z.0, LINE_Z.1, at)))
+        let l = self.lines.clamp(0.0, LINES as f32 - 0.01);
+        self.page().transform_point3(v(line_x(l.floor()), 0.05, LINE_Z - LINE_LONG * l.fract()))
     }
-    fn pad_y(&self) -> f32 {
-        // it lies on the folder if the folder is there
-        let on = match (self.things[Thing::Folder as usize], self.things[Thing::Pad as usize]) {
-            (Some(f), Some(p)) => (f.x - p.x).abs() < 9.0 && (f.z - p.z).abs() < 7.0,
-            _ => false,
-        };
-        if on { 1.05 } else { 0.0 }
+    /// The pad where it is now: on the cover of the folder it goes up with the cover.
+    fn page(&self) -> Mat4 {
+        let p = self.things[Thing::Pad as usize].unwrap_or(Thing::Pad.place()).at;
+        match self.things[Thing::Folder as usize] {
+            Some(f) if f.amount > 0.0 && (f.at.w_axis - p.w_axis).truncate().length() < 6.0 => {
+                let h = v(-10.5, 0.6, 0.0);
+                f.at * Mat4::from_translation(h)
+                    * Mat4::from_rotation_z(f.amount)
+                    * Mat4::from_translation(-h)
+                    * f.at.inverse()
+                    * p
+            }
+            _ => p,
+        }
     }
 }
-const LINE_Z: (f32, f32) = (4.7, -4.6);
+const LINE_Z: f32 = 4.6;
+const LINE_LONG: f32 = 9.0;
 fn line_x(l: f32) -> f32 {
-    -6.1 + 1.42 * l
+    -6.2 + 1.5 * l
 }
 
 /// Shapes that are sculpted once, like the people.
@@ -335,8 +399,7 @@ fn shade(lamp: Vec3) -> Mat4 {
 fn light() -> Mat4 {
     recorder() * at(-12.4, 3.9, 7.4) * Mat4::from_rotation_x(PI / 2.0)
 }
-/// High in the wall: a small barred window, and far off, on its legs, the water tower.
-const WINDOW: Vec3 = Vec3::new(-72.0, 46.5, WZ + 1.0);
+/// High in the wall: a small barred window, and far off, on its legs, the water tower. From the middle of the window:
 const TOWER: (f32, f32) = (4.6, 1.2);
 fn window(g: &mut Geo) {
     let m = Mat4::from_translation(WINDOW);
@@ -364,7 +427,7 @@ fn window(g: &mut Geo) {
     cut((2.0, -7.2), (-2.2, -9.6), 0.07);
 }
 /// An iron stove against the wall behind the inspector, and the kettle on it.
-const HOB: Vec3 = Vec3::new(80.0, 16.0, -72.0);
+const HOB: Vec3 = Vec3::new(KETTLE.x + 3.0, KETTLE.y - 14.5, KETTLE.z - 2.0);
 fn stove(g: &mut Geo) {
     let m = Mat4::from_translation(HOB);
     g.boxm(&m, v(0., -22.0, 0.), v(15.0, 21.0, 11.0), DARK, STOVE);
@@ -377,9 +440,11 @@ fn stove(g: &mut Geo) {
     for y in [12.0f32, 13.2] {
         g.boxm(&m, v(11.5, y, -5.5), v(3.4, 0.22, 0.2), LINE, STOVE + 2);
     }
-    // the kettle
-    let k = m * at(-4.0, 0.3, 2.0);
-    let body: Vec<(f32, f32)> = [
+}
+/// An iron kettle, hung from the middle of its handle.
+fn kettle(g: &mut Geo, m: &Mat4) {
+    let k = *m * at(0.0, -14.2, 0.0);
+    let body = [
         (6.4, 0.0),
         (7.3, 0.9),
         (7.5, 2.6),
@@ -390,14 +455,13 @@ fn stove(g: &mut Geo) {
         (1.0, 9.4),
         (0.9, 10.2),
         (0.0, 10.4),
-    ]
-    .into();
-    g.lathe(&k, &body, 40, KETTLE, STOVE + 3);
+    ];
+    g.lathe(&k, &body, 40, IRON, STOVE + 3);
     g.pipe(
         &k,
-        &[(v(-6.4, 2.6, 0.), 1.5), (v(-8.6, 4.2, 0.), 1.15), (v(-10.0, 6.4, 0.), 0.85), (v(-11.3, 7.5, 0.), 0.8)],
+        &[(v(6.4, 2.6, 0.), 1.5), (v(8.6, 4.2, 0.), 1.15), (v(10.0, 6.4, 0.), 0.85), (v(11.3, 7.5, 0.), 0.8)],
         14,
-        KETTLE,
+        IRON,
         STOVE + 4,
     );
     let arc: Vec<(Vec3, f32)> = (0..=14)
@@ -406,12 +470,9 @@ fn stove(g: &mut Geo) {
             (v(a.cos() * 5.6, 7.6 + a.sin() * 6.6, 0.), 0.42)
         })
         .collect();
-    g.pipe(&k, &arc, 8, KETTLE, STOVE + 5);
+    g.pipe(&k, &arc, 8, IRON, STOVE + 5);
 }
-fn spout() -> Vec3 {
-    HOB + v(-4.0 - 11.8, 8.4, 2.0)
-}
-
+const SPOUT: Vec3 = Vec3::new(11.8, -5.9, 0.0);
 /// What moves without a hand: clock hands, reels, light, bulb, steam, the lamp on the tower.
 pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
     let id = Mat4::IDENTITY;
@@ -431,8 +492,8 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
         g.lathe(&l, &[(0.0, 1.7), (0.75, 1.5), (1.3, 1.0), (1.35, 0.2)], 24, RED, LIGHT_ID + 1);
         for k in 0..9 {
             let q = l * Mat4::from_rotation_y(k as f32 / 9.0 * TAU + 0.2);
-            let n = if k % 2 == 0 { 1.0 } else { 0.6 };
-            g.boxm(&q, v(0., 0.15, 2.5 + n), v(0.11, 0.05, n), RED, LIGHT_ID + 1);
+            let n = if k % 2 == 0 { 1.15 } else { 0.7 };
+            g.boxm(&q, v(0., 0.15, 2.4 + n), v(0.16, 0.05, n), RED, LIGHT_ID + 1);
         }
     } else {
         // dead glass: a thin ring and a glint
@@ -469,7 +530,10 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
             );
         }
     }
-    if r.steam > 0.02 {
+    if r.steam > 0.02
+        && let Some(k) = r.things[Thing::Kettle as usize]
+    {
+        let spout = k.at.transform_point3(SPOUT);
         // one line that swells, wanders and is lifted off the block; a second, shorter, beside it
         for (k, (dx, long, w)) in [(0.0f32, 40.0f32, 1.0f32), (2.4, 25.0, 0.62)].into_iter().enumerate() {
             let n = 26;
@@ -478,7 +542,7 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
             let q = |t: f32| {
                 let y = l * t;
                 let sway = (y * 0.17 - ph * 1.9).sin() * (0.4 + 2.6 * t) + (y * 0.075 - ph * 1.1 + 1.0).sin() * 2.4 * t;
-                spout() + v(dx * (0.3 + t) - 1.2 * t + sway, y + k as f32 * 1.5, 0.0)
+                spout + v(dx * (0.3 + t) - 1.2 * t + sway, y + k as f32 * 1.5, 0.0)
             };
             let mut last: Option<(Vec3, Vec3)> = None;
             for i in 0..=n {
@@ -590,36 +654,70 @@ fn block(g: &mut Geo, m: &Mat4, x0: f32, x1: f32, z: f32, y: f32, h: f32, mat: u
 
 /// Everything on the table that throws a shadow, and what does not.
 fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo) {
-    let m = p.mat(0.0);
+    let m = p.at;
     let id = PAPERS;
     match t {
         Thing::Folder => {
-            g.boxm(&m, v(0., 0.22, 0.), v(10.5, 0.12, 7.4), WOOD, id);
-            g.boxm(&m, v(0.3, 0.5, 0.2), v(9.9, 0.14, 6.9), PAPER, id + 1);
-            let open = m * at(-10.5, 0.82, 0.) * Mat4::from_rotation_z(0.035);
+            g.boxm(&m, v(0., -0.05, 0.), v(10.5, 0.12, 7.4), WOOD, id);
+            g.boxm(&m, v(0.3, 0.25, 0.2), v(9.9, 0.12, 6.9), PAPER, id + 1);
+            let open = m * at(-10.5, 0.6, 0.) * Mat4::from_rotation_z(COVER + p.amount);
             g.boxm(&open, v(10.6, 0.0, 0.0), v(10.6, 0.08, 7.5), WOOD, id + 2);
-            // the index card
-            sheet(thin, &open, 3.4, 2.2, 0.12, 0.0, 0.0, PAPER, id + 3);
-            let c = open * at(15.6, 0.0, 3.6);
-            sheet(thin, &c, 4.0, 2.6, 0.12, 0.0, 0.0, PAPER, id + 3);
-            for k in 0..4 {
-                block(thin, &c, -3.2, 1.0 + 1.7 * hash(k as f32), -1.6 + 1.1 * k as f32, 0.16, 0.16, INKED, id + 3);
-            }
         }
         Thing::Pad => {
-            let m = p.mat(r.pad_y());
-            g.boxm(&m, v(0., 0.14, 0.), v(7.8, 0.14, 5.9), PAPER, id + 4);
+            let m = r.page();
+            g.boxm(&m, v(0., -0.09, 0.), v(7.6, 0.09, 5.8), PAPER, id + 4);
             // the lines run away from us because it faces her
             let turn = m * Mat4::from_rotation_y(PI / 2.0);
-            let full = r.lines.clamp(0.0, 9.0);
-            for l in 0..9 {
+            let turned = p.amount.clamp(0.0, 1.0);
+            // what is under the top sheet is an older page, written full
+            let full = if turned > 0.02 { LINES as f32 } else { r.lines.clamp(0.0, LINES as f32) };
+            for l in 0..LINES {
                 let some = (full - l as f32).clamp(0.0, 1.0);
                 if some > 0.02 {
-                    let end = mix(-LINE_Z.0, -LINE_Z.1 - 1.6 * hash(l as f32 * 2.7 + 1.0), some);
-                    script(thin, &turn, -LINE_Z.0, end, line_x(l as f32), 0.32, 0.20, l as f32 * 7.7, id + 4);
+                    let ragged = 1.0 - 0.14 * hash(l as f32 * 2.7 + 1.0 + turned.ceil() * 9.0);
+                    let end = -LINE_Z + LINE_LONG * some.min(ragged);
+                    script(thin, &turn, -LINE_Z, end, line_x(l as f32), 0.04, 0.20, l as f32 * 7.7, id + 4);
+                }
+            }
+            if turned > 0.02 {
+                // the top sheet goes over in a curve, held at the edge far from her
+                let n = 12;
+                let (mut q, mut last) = (v(-7.6, 0.05, 0.), None::<[Vec3; 2]>);
+                for i in 0..=n {
+                    let t = i as f32 / n as f32;
+                    let a = turned * (2.2 + 0.85 * turned) * (1.0 - 0.35 * (1.0 - t) * (1.0 - turned));
+                    let e = [q + v(0., 0., 5.8), q - v(0., 0., 5.8)];
+                    if let Some([b, c]) = last {
+                        g.quad(&m, [b, e[0], e[1], c], [[0.; 2]; 4], PAPER, id + 9);
+                    }
+                    last = Some(e);
+                    q += v(a.cos(), a.sin().max(0.02), 0.0) * (15.2 / n as f32);
                 }
             }
         }
+        Thing::Sheet => {
+            // folded in three along its short sides: the right third over, then both over the left one
+            let (f1, f2) = (p.amount.clamp(0.0, 1.0) * 3.1, (p.amount - 1.0).clamp(0.0, 1.0) * 3.1);
+            let two = m * at(-2.33, 0.05, 0.) * Mat4::from_rotation_z(f2);
+            let one = two * at(4.66, 0.03, 0.) * Mat4::from_rotation_z(f1);
+            for (k, (m, x0, x1)) in [(m, -7.0f32, -2.33f32), (two, 0.0, 4.66), (one, 0.0, 4.67)].iter().enumerate() {
+                g.quad(
+                    m,
+                    [v(*x0, 0.05, 5.), v(*x1, 0.05, 5.), v(*x1, 0.05, -5.), v(*x0, 0.05, -5.)],
+                    [[5., *x0], [5., *x1], [-5., *x1], [-5., *x0]],
+                    PAPER,
+                    id + 9 + k as u32,
+                );
+                for l in 0..5 {
+                    let end = if k == 2 { x1 - 1.0 - 1.5 * hash(l as f32) } else { x1 - 0.1 };
+                    let from = if k == 0 { x0 + 0.9 } else { x0 + 0.1 };
+                    script(thin, m, from, end, -3.4 + 1.7 * l as f32, 0.09, 0.3, (l * 3 + k) as f32 * 3.0, id + 9);
+                }
+            }
+        }
+        Thing::Pencil => pencil(g, &m, Vec3::ZERO, v(0., 16.0, 0.), 39),
+        Thing::Glasses => spectacles(g, &m, 38),
+        Thing::Kettle => kettle(g, &m),
         Thing::Typed => {
             sheet(thin, &m, 9.0, 12.0, 0.08, 0.15, 0.5, PAPER, id + 5);
             // a date set apart, then even lines of even words, no name under it
@@ -703,9 +801,9 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
         Thing::Soup => {
             let id = POTS + 4;
             let bowl = [(3.4, 0.0), (3.5, 0.7), (5.4, 1.5), (7.4, 3.2), (8.3, 5.0)];
-            g.lathe(&m, &bowl, 56, LIGHT, id);
+            g.lathe(&m, &bowl, 56, ENAMEL, id);
             thin.lathe(&m, &[(8.35, 5.0), (8.0, 5.05)], 56, INKED, id);
-            thin.lathe(&m, &[(8.0, 5.05), (7.0, 3.6)], 56, LIGHT, id);
+            thin.lathe(&m, &[(8.0, 5.05), (7.0, 3.6)], 56, ENAMEL, id);
             thin.lathe(&m, &[(7.1, 3.7), (0.0, 3.7)], 48, WOOD, id + 1);
             for (x, z) in [(-2.0f32, 2.4f32), (1.5, 3.8), (-4.4, 0.4)] {
                 thin.lathe(&(m * at(x, 3.72, z)), &[(0.62, 0.05), (0.0, 0.12)], 10, PAPER, id + 1); // carrot, seen from afar
@@ -736,8 +834,11 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
         Thing::Water => {
             let w = m * Mat4::from_scale(Vec3::splat(0.84));
             thin.lathe(&w, &[(2.7, 0.3), (3.3, 10.5)], 48, GLASS, POTS + 13);
-            thin.lathe(&w, &[(0.0, 0.35), (2.6, 0.35)], 32, GLASS, POTS + 14);
-            thin.lathe(&w, &[(0.0, 6.4), (3.0, 6.4)], 40, GLASS, POTS + 15);
+            for (r, y) in [(2.7, 0.35), (3.02, 6.4)] {
+                let n = thin.v.len();
+                thin.lathe(&w, &[(0.0, y), (r, y)], 40, GLASS, POTS + 14);
+                thin.v[n..].iter_mut().for_each(|q| q.a[2] = r); // where the line round it runs
+            }
         }
         Thing::Notebook => {
             thin.boxm(&m, v(0., 0.3, 0.), v(17., 0.3, 11.5), DARK, BOOK);
@@ -772,7 +873,7 @@ fn place(g: &mut Geo, what: &Geo, m: &Mat4) {
 /// An enamel cup: pale, a dark rim, a handle towards +x. The chip is a bite out of the rim down to the iron.
 pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: bool, id: u32) {
     let seg = 56;
-    let (h, r0, r1) = (7.6, 3.1, 3.9);
+    let (h, r0, r1) = (7.2, 3.0, 3.75);
     // depth of the bite at an angle; it faces +z, towards the player, until she turns it to herself
     let bite = |a: f32| -> f32 {
         if !chip {
@@ -800,12 +901,12 @@ pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: bool, id: u32) {
             });
         };
         let (ta, tb) = (top(a), top(b));
-        wall(g, [0.3, 0.3], [ta - band, tb - band], 0.0, LIGHT);
+        wall(g, [0.3, 0.3], [ta - band, tb - band], 0.0, ENAMEL);
         wall(g, [ta - band, tb - band], [ta, tb], 0.0, INKED);
         wall(g, [4.0, 4.0], [ta, tb], -0.35, INSIDE_CUP);
         // the lip itself
         let p = [ring(a, ta, 0.0), ring(b, tb, 0.0), ring(b, tb, -0.35), ring(a, ta, -0.35)];
-        thin.quad(m, p, [[0.; 2]; 4], if bitten { CUT } else { LIGHT }, id);
+        thin.quad(m, p, [[0.; 2]; 4], if bitten { CUT } else { ENAMEL }, id);
     }
     thin.lathe(m, &[(3.4, 5.2), (0.0, 5.2)], 32, WOOD, id + 1);
     let ear: Vec<(Vec3, f32)> = (0..=12)
@@ -814,7 +915,7 @@ pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: bool, id: u32) {
             (v(3.35 + a.cos() * 2.5, 4.1 + a.sin() * 2.35, 0.0), 0.48)
         })
         .collect();
-    g.pipe(m, &ear, 10, LIGHT, id + 2);
+    g.pipe(m, &ear, 10, ENAMEL, id + 2);
 }
 
 /// Turn a sculpt into triangles, asking `look` for material and cut direction at each point.
@@ -970,7 +1071,7 @@ pub fn held(g: &mut Geo, h: Hold, m: &Mat4, tip: (Vec3, Vec3), s: &Sculpts) {
                 &q,
                 &[(v(0., 0., 0.8), 0.3), (v(0., 0., 1.8), 1.1), (v(0., 0., 3.6), 1.25), (v(0., 0., 5.0), 0.3)],
                 10,
-                LIGHT,
+                ENAMEL,
                 id,
             );
         }
@@ -982,14 +1083,21 @@ pub fn held(g: &mut Geo, h: Hold, m: &Mat4, tip: (Vec3, Vec3), s: &Sculpts) {
 pub const CUP: (Mat4, f32) =
     (Mat4::from_cols_array(&[0., 0., 1., 0., 1., 0., 0., 0., 0., 1., 0., 0., -3.6, -5.0, 8.2, 1.]), 3.75);
 
-/// All of it, ready for the press: what stands still, and what moves by itself.
-pub fn build(r: &Room, s: &Sculpts, lamp: Vec3) -> Mesh {
+/// Walls, table, lamp and recorder: made once.
+pub fn build(lamp: Vec3) -> Mesh {
     let mut m = Mesh::default();
     let mut g = Geo::default();
     furniture(&mut g);
     m.take(&g, true);
+    let mut g = Geo::default();
+    walls(&mut g, lamp);
+    m.take(&g, false);
+    m
+}
+/// Whatever lies about, each with its own shadow.
+pub fn things(r: &Room, s: &Sculpts) -> Mesh {
+    let mut m = Mesh::default();
     let mut thin = Geo::default();
-    walls(&mut thin, lamp);
     for t in Thing::ALL {
         if let Some(p) = r.things[t as usize] {
             let mut g = Geo::default();

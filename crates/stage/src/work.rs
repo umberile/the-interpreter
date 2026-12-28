@@ -27,7 +27,7 @@ pub struct Made {
     pub bent: Vec<(usize, usize, Vec<Live>)>,
     pub parts: [Vec<Part>; 2],
     pub held: Option<Mesh>,
-    pub room: Option<Mesh>,
+    pub things: Option<Mesh>,
     pub moving: Option<Mesh>,
     pub drawn: [Drawn; 2],
     /// Milliseconds it took.
@@ -134,6 +134,11 @@ impl Poser {
             made.bent.push((w, m.bodies[w].groups[g].start, buf));
         }
         made.parts = self.parts.clone();
+        if view.room.has(room::Thing::Glasses)
+            && let Some(k) = m.bodies[1].glasses
+        {
+            (made.parts[1][k].i, made.parts[1][k].s) = (0..0, 0..0); // she has taken them off
+        }
         made.drawn = [0, 1].map(|w| m.bodies[w].drawn(&m.cast[w], &people[w], LAMP));
         made.drawn[1].ch.style[1] = view.room.chin as u32 as f32;
         // --- what the hands hold
@@ -155,9 +160,9 @@ impl Poser {
         }
         // --- the room: what stands, and what moves by itself
         let r = &view.room;
-        let still = |r: &Room| (r.lines, r.things);
-        if self.room.as_ref().map(still) != Some(still(r)) {
-            made.room = Some(room::build(r, &m.sculpts, crate::BULB));
+        let lying = |r: &Room| (r.lines, r.things);
+        if self.room.as_ref().map(lying) != Some(lying(r)) {
+            made.things = Some(room::things(r, &m.sculpts));
         }
         if self.room.as_ref() != Some(r) {
             let mut g = Geo::default();

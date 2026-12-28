@@ -33,11 +33,12 @@ pub const SHADE: u32 = 24;
 pub const INSIDE: u32 = 25;
 pub const RIB: u32 = 26;
 pub const INKED: u32 = 27;
-pub const KETTLE: u32 = 28;
+pub const IRON: u32 = 28;
 pub const LEATHER: u32 = 29;
 pub const CRUST: u32 = 30;
 pub const INSIDE_CUP: u32 = 31;
-pub const MATERIALS: usize = 32;
+pub const ENAMEL: u32 = 32;
+pub const MATERIALS: usize = 36;
 
 impl Geo {
     pub fn quad(&mut self, m: &Mat4, p: [Vec3; 4], uv: [[f32; 2]; 4], mat: u32, id: u32) {

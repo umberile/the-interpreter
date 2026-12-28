@@ -53,6 +53,8 @@ pub struct Body {
     /// Points of each group, then the group each part belongs to with its own points.
     pub groups: [Range<usize>; GROUPS],
     part_v: Vec<Range<usize>>,
+    /// Which part are the glasses.
+    pub glasses: Option<usize>,
     trunk: Trunk,
     head: Head,
     worn: Vec<(Vec3A, Vec3A, f32)>,
@@ -76,12 +78,8 @@ struct Rig {
 }
 impl Rig {
     fn new(a: &Asset, p: &Pose) -> Rig {
-        let piv = v(0., -22., -4.);
         Rig {
-            spine: Mat4::from_translation(piv)
-                * Mat4::from_rotation_z(-p.lean[1] * DEG)
-                * Mat4::from_rotation_x(p.lean[0] * DEG)
-                * Mat4::from_translation(-piv),
+            spine: a.spec.spine(p),
             root: a.spec.root,
             sh: [p.shoulder[0] + p.breath * 0.35, p.shoulder[1] + p.breath * 0.35],
             breath: p.breath,
@@ -235,7 +233,9 @@ impl Body {
             });
             worn.extend((0..r.raw.pos.len()).map(|i| (r.raw.pos[i].into(), r.raw.nrm[i].into(), 1.0)));
         }
+        let mut glasses = None;
         if who == 1 {
+            glasses = Some(b.parts.len());
             let mut g = Geo::default();
             props::spectacles(&mut g, &Mat4::IDENTITY, 38);
             let p: Vec<Vec3> = g.v.iter().map(|q| q.pos.into()).collect();
@@ -279,6 +279,7 @@ impl Body {
             mesh,
             groups: [0..g0, g0..g1, g1..g2, g2..g3],
             part_v: b.parts,
+            glasses,
             trunk,
             head,
             worn,
@@ -288,7 +289,7 @@ impl Body {
 
     /// The numbers each group depends on. If they are the same as last time the group is left as it is.
     pub fn keys(&self, p: &Pose) -> [Vec<u32>; GROUPS] {
-        let mut t = vec![p.lean[0], p.lean[1], p.shoulder[0], p.shoulder[1], p.breath];
+        let mut t = vec![p.lean[0], p.lean[1], p.twist, p.shoulder[0], p.shoulder[1], p.breath];
         let arm = |s: usize| {
             let a = &p.arm[s];
             let mut k = t.clone();
@@ -306,8 +307,8 @@ impl Body {
         for q in [p.brow_in, p.brow_out, p.corner] {
             h.extend_from_slice(&q);
         }
-        // the trunk itself only cares about the first five
-        t.truncate(5);
+        // the trunk itself only cares about the first six
+        t.truncate(6);
         [t, h, l, r].map(|k| k.iter().map(|x| x.to_bits()).collect())
     }
 
@@ -542,34 +543,13 @@ fn neck(a: &Asset, p: &Pose, rig: &Rig) -> (Vec3, Quat, Quat) {
     (rig.bend(&a.spec, a.spec.neck_base), rn, rn.inverse() * rh)
 }
 
-/// Shoulder, elbow and wrist. The elbow swings round until the wrist does not bend further than a wrist does.
+/// Shoulder, elbow and wrist.
 fn joints(a: &Asset, p: &Pose, rig: &Rig, s: usize) -> (Vec3, Vec3, Vec3) {
     let sp = &a.spec;
     let side = if s == 0 { 1.0 } else { -1.0 };
-    let arm = &p.arm[s];
     let sj = rig.spine.transform_point3(rig.bend(sp, v(sp.shoulder.x * side, sp.shoulder.y, sp.shoulder.z)));
-    let mut w = arm.wrist;
-    let mut dv = w - sj;
-    let max = (sp.upper + sp.fore) * 0.995;
-    if dv.length() > max {
-        dv = dv.normalize() * max;
-        w = sj + dv;
-    }
-    let l = dv.length();
-    let ca = (sp.upper * sp.upper + l * l - sp.fore * sp.fore) / (2.0 * l);
-    let hgt = (sp.upper * sp.upper - ca * ca).max(0.0).sqrt();
-    let dn = dv / l;
-    let pole = (arm.pole - dn * arm.pole.dot(dn)).normalize_or(Vec3::NEG_Y);
-    let fz = arm.fingers.normalize();
-    let el = |t: f32| sj + dn * ca + Quat::from_axis_angle(dn, t) * pole * hgt;
-    let cost = |t: f32| {
-        let e = el(t);
-        ((w - e).normalize().dot(fz).clamp(-1., 1.).acos() - 0.6).max(0.0) * 2.0
-            + t.abs() * 0.3
-            + (2.0 - e.y).max(0.0) * 0.08
-    };
-    let e = el((-20..=20).map(|k| k as f32 * 0.08).min_by(|x, y| cost(*x).total_cmp(&cost(*y))).unwrap());
-    (sj, e, w)
+    let [s, e, w] = crate::rig::arm_joints(sp.upper, sp.fore, sj, &p.arm[s]);
+    (s, e, w)
 }
 
 impl Build<'_> {

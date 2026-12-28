@@ -36,7 +36,7 @@ pub struct Globals {
     pub res: [f32; 4],
     pub flags: [f32; 4],
     pub lamp2: [f32; 4],
-    pub mats: [MatU; 32],
+    pub mats: [MatU; crate::props::MATERIALS],
     pub chars: [CharU; 2],
     pub parts: [[f32; 4]; 128],
 }
@@ -292,21 +292,26 @@ impl Press {
             write_mask: ColorWrites::COLOR,
         });
         let shadow = mk(&sm, &layouts[0], "vs_shadow", None, &[None, Some(live)], &[], depth(SHD, true, 2), 0.0);
-        let carve = [1.0, 13.0, 14.0, 15.0, 0.0, 3.0, 6.0]
+        let carve = [1.0, 13.0, 14.0, 15.0, 0.0, 3.0]
             .map(|k| {
                 Some(mk(&sm, &layouts[1], "vs", Some("fs"), &both, &[solid(CH), solid(CH)], depth(DEP, true, 0), k))
             })
             .into_iter()
-            .chain([Some(mk(
-                &sm,
-                &layouts[1],
-                "vs",
-                Some("fs_mark"),
-                &both,
-                &[laid, Some(ColorTargetState { format: CH, blend: None, write_mask: ColorWrites::empty() })],
-                depth(DEP, false, 0),
-                0.0,
-            ))])
+            .chain(["fs_glass", "fs_mark"].map(|entry| {
+                Some(mk(
+                    &sm,
+                    &layouts[1],
+                    "vs",
+                    Some(entry),
+                    &both,
+                    &[
+                        laid.clone(),
+                        Some(ColorTargetState { format: CH, blend: None, write_mask: ColorWrites::empty() }),
+                    ],
+                    depth(DEP, false, 0),
+                    0.0,
+                ))
+            }))
             .collect::<Vec<_>>()
             .try_into()
             .unwrap_or_else(|_| unreachable!());

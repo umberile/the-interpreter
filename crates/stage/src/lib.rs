@@ -23,6 +23,7 @@ pub mod light;
 pub mod press;
 pub mod props;
 pub mod rib;
+pub mod rig;
 pub mod room;
 pub mod sdf;
 pub mod work;
@@ -56,12 +57,12 @@ pub enum Choice {
     Fixed(Quality),
 }
 
-fn materials() -> [MatU; 32] {
+fn materials() -> [MatU; props::MATERIALS] {
     use props::*;
     // key: tone where cutting starts / tone fully cleared / pitch cm / cut length cm
     // amb: amber starts to clear / fully cleared / pitch factor;  ext: kind, fill share, -, contour strength
     let m = |k: [f32; 4], a: [f32; 3], e: [f32; 4]| MatU { key: k, amb: [a[0], a[1], a[2], 0.], ext: e };
-    let mut t = [MatU::default(); 32];
+    let mut t = [MatU::default(); props::MATERIALS];
     t[SKIN_P as usize] = m([0.12, 0.36, 0.62, 5.0], [0.50, 0.70, 1.0], [1., 1.6, 0., 1.]);
     t[SKIN_I as usize] = m([0.12, 0.36, 0.56, 5.0], [0.50, 0.70, 1.0], [1., 1.55, 0., 1.]);
     t[HAND_P as usize] = m([0.14, 0.42, 0.50, 5.0], [0.72, 1.10, 1.0], [14., 2.6, 0., 1.]);
@@ -76,7 +77,7 @@ fn materials() -> [MatU; 32] {
     t[METAL as usize] = m([0.12, 0.9, 0.8, 12.0], [1.3, 2.0, 1.0], [0., 1.3, 0.6, 0.8]);
     t[PAPER as usize] = m([0.08, 0.25, 0.7, 9.0], [0.25, 0.55, 1.0], [0., 0.5, 0., 0.8]);
     t[BULB as usize] = m([1., 1., 1., 1.], [0., 1., 1.], [4., 0., 1., 0.6]);
-    t[RED as usize] = m([0., 1., 1., 1.], [0., 1., 1.], [5., 0., 0., 0.6]);
+    t[RED as usize] = m([0., 1., 1., 1.], [0., 1., 1.], [5., 0., 0., 0.]);
     t[GLASS as usize] = m([0., 1., 1., 1.], [0., 1., 1.], [6., 0., 0., 0.5]);
     t[DARK as usize] = m([0.7, 1.6, 0.6, 6.0], [1.5, 2.0, 1.0], [0., 0.0, 0., 0.7]);
     t[LIGHT as usize] = m([0.10, 0.45, 0.5, 5.0], [0.45, 0.8, 1.0], [0., 0.6, 0., 0.8]);
@@ -89,10 +90,11 @@ fn materials() -> [MatU; 32] {
     t[RIB as usize] = m([0.10, 0.75, 1., 1.], [0.55, 0.56, 1.], [12., 0., 0., 1.]);
     t[REEL as usize] = m([0.08, 0.4, 0.5, 5.0], [0.3, 0.6, 1.0], [9., 0.4, 0., 0.8]);
     t[INKED as usize] = m([0., 0., 1., 1.], [0., 1., 1.], [4., 0., 0., 0.]);
-    t[KETTLE as usize] = m([0.10, 0.9, 0.9, 7.0], [1.4, 2.0, 1.0], [0., 0.5, 0.3, 0.9]);
+    t[IRON as usize] = m([0.10, 0.9, 0.9, 7.0], [1.4, 2.0, 1.0], [0., 0.5, 0.3, 0.9]);
     t[LEATHER as usize] = m([0.12, 0.55, 0.45, 4.0], [0.95, 1.4, 1.0], [0., 0.5, 0.2, 1.]);
     t[CRUST as usize] = m([0.18, 0.8, 0.55, 4.0], [1.6, 2.2, 1.0], [0., 0.5, 0.5, 1.]);
     t[INSIDE_CUP as usize] = m([0.10, 0.6, 0.5, 4.0], [0.7, 1.2, 1.0], [0., 0.6, 0., 0.8]);
+    t[ENAMEL as usize] = m([0.06, 0.40, 0.5, 5.0], [0.45, 0.8, 1.0], [0., 2.4, 0.2, 0.9]);
     t
 }
 
@@ -150,6 +152,7 @@ impl Stage {
         for w in 0..2 {
             press.load(gpu, w, &model.bodies[w].mesh);
         }
+        press.load(gpu, 3, &room::build(BULB));
         Stage {
             cast: c.clone(),
             helper: Helper::new(model.clone()),
@@ -270,7 +273,7 @@ impl Stage {
             for w in 0..2 {
                 self.press.parts(w).clone_from(&m.parts[w]);
             }
-            for (slot, mesh) in [(2, m.held.take()), (3, m.room.take()), (4, m.moving.take())] {
+            for (slot, mesh) in [(2, m.held.take()), (4, m.moving.take()), (5, m.things.take())] {
                 if let Some(k) = mesh {
                     self.press.load(gpu, slot, &k);
                 }

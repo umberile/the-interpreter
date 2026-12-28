@@ -6,7 +6,7 @@ struct Globals {
   res: vec4f,   // width and height in samples, samples per pixel side, samples per design pixel (the design is 1080 high)
   flags: vec4f, // view (0 print, 1 clay, 2 light shapes), radius of the penumbra, width scale of drawn lines, -
   lamp2: vec4f, // strength, reach, falloff, -
-  mats: array<MatU, 32>, chars: array<CharU, 2>,
+  mats: array<MatU, 36>, chars: array<CharU, 2>,
   parts: array<vec4f, 128>, // per part number: where its cut edges are anchored (samples), how ragged, how much rim
 }
 // Whole-number hash: the same marks on every graphics card.

@@ -128,8 +128,8 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
   // --- tone: how much lamp reaches this point
   let fall = min(pow(G.lamp2.y / dist, G.lamp2.z), 1.6);
   var tone = 0.; var key = 0.;
-  if (kind == 1) { tone = v.a.x * G.lamp2.w; } else if (KIND != 6 && kind != 4 && kind != 5 && kind != 10 && kind != 11) {
-    let at = v.w + n * .35 + l * .25; var sh = lamp_shadow(at);
+  if (kind == 1) { tone = v.a.x * G.lamp2.w; } else if (kind != 4 && kind != 5 && kind != 10 && kind != 11) {
+    let at = v.w + n * .35 + l * .25; var sh = 1.; if (id < 120u) { sh = lamp_shadow(at); } // nobody's shadow reaches the stove: it would be lost
     if (KIND == 3) { for (var k = 0; k < 6; k++) { let q = f32(k) * 1.0472; sh = min(sh, lamp_tap(at + vec3f(cos(q), 0., sin(q)) * 1.8)); } } // no pinholes of light between an arm and a chest
     var cone = ss(G.lamp.w - .02, G.lamp.w + .02, l.y); if (id < 42u) { cone = mix(.62, 1., cone); }
     let ao = v.a.x; key = max(ndl, 0.) * sh * cone * fall * G.lamp2.x * mix(ao, 1., .35);
@@ -187,11 +187,6 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
     let ln = aast(v.a.w * (.35 + 1.1 * vn(v.rest.xy * 1.7 + v.rest.z)) - abs(v.a.z));
     if (kind != 13) { cut = min(cut, 1. - ln); } else { cut = max(cut, ln * f32(cut < .5)); }
   }
-  if (kind == 6) { // glass: only its edges and one long reflection are cut, the rest is not there
-    let fr = 1. - abs(dot(n, vd)); let q = atan2(v.rest.x, v.rest.z);
-    if (abs(n.y) > .8) { cut = f32(v.rest.y > 5.) * f32(length(v.rest.xz) > 2.55); acut = 1.; if (cut < .5) { discard; } }
-    else { let hy = v.rest.y; let e = f32(fr > .74) + f32(abs(q - .62) < .13 * ss(1.0, 2.6, hy) * ss(5.9, 4.4, hy)) + f32(abs(q - .60) < .09 * ss(6.9, 7.8, hy) * ss(9.9, 8.6, hy)) + f32(abs(q - .36) < .035 * ss(1.6, 3., hy) * ss(5.0, 3.6, hy)) + f32(hy > 10.25); if (e < .5) { discard; } cut = 1.; acut = 1.; }
-  }
   if (kind == 8) { let k = fract(v.st.x / 1.25); let e = min(k, 1. - k) * 1.25; cut = min(cut, 1. - aast(.045 - e) * f32(abs(v.st.y) > 1.2)); }
   if (kind == 9) { // reel flange: three windows show the tape wound inside
     let q = v.rest.xz; let r = length(q); let a3 = abs(fract(atan2(q.x, q.y) / 6.28318 * 3.) - .5) * 2.;
@@ -201,7 +196,7 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
   if (kind == 10) { cut = f32(vn(v.st.yx * vec2f(.22, .9) + seed) > 0.5 - M.key.x) ; acut = 0.; } // a line cut straight into the dark
   if (kind == 4) { cut = M.key.y; acut = M.key.x; }
   if (kind == 11) { let r = length(v.rest.xz); cut = 1.; acut = gouge(vec2f(atan2(v.rest.x, v.rest.z) * 7., r), ss(11.2, 6.2, r), .8, 9., 2., .5); } // the lamp's own light
-  if (kind == 5) { cut = 1.; acut = 1.; red = 1.; }
+  if (kind == 5) { cut = 0.; acut = 0.; red = 1.; }
   return FO(vec4f(cut, acut, red, tone), vec4f(f32(id) / 255., line, n.xy * .5 + .5));
 }
 
@@ -224,4 +219,23 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
   let c = clamp(max(w, least) - abs(v.st.x + wob) / px + .5, 0., 1.) * ss(least * .30, least * .62, w);
   if (c < .02 || nv < .03) { discard; }
   return vec4f(f32(md != 1), f32(md == 3), 0., c);
+}
+
+// Glass: only its edges and one long reflection are cut, the rest is not there.
+fn slit(q: f32, y: f32, at: f32, w: f32, lo: f32, hi: f32, px: f32) -> f32 {
+  let h = w * ss(lo, lo + 1.7, y) * ss(hi, hi - 1.6, y); return clamp((h - abs(q - at)) / px + .5, 0., 1.) * f32(h > px * .3);
+}
+@fragment fn fs_glass(v: VO) -> @location(0) vec4f {
+  let r = v.rest; let n = normalize(v.n); let vd = normalize(G.cam.xyz - v.w); let q = atan2(r.x, r.z);
+  let nv = abs(dot(n, vd)); let pn = max(length(vec2f(dpdx(nv), dpdy(nv))), 1e-5); let pq = max(length(vec2f(dpdx(q), dpdy(q))), 1e-5);
+  let rr = length(r.xz); let pr = max(length(vec2f(dpdx(rr), dpdy(rr))), 1e-5); let py = max(length(vec2f(dpdx(r.y), dpdy(r.y))), 1e-5);
+  let least = .8 * G.res.z; var c = 0.;
+  if (abs(n.y) > .8) { c = clamp((rr - v.a.z) / pr + least + .5, 0., 1.); } // a level seen from above: the line round it
+  else {
+    c = clamp((.24 - nv) / pn + .5, 0., 1.);
+    c = max(c, max(slit(q, r.y, .62, .13, 1., 5.9, pq), max(slit(q, r.y, .60, .09, 6.9, 9.9, pq), slit(q, r.y, .36, .035, 1.6, 5., pq))));
+    c = max(c, clamp((r.y - 10.35) / py + least + .5, 0., 1.));
+  }
+  if (c < .02) { discard; }
+  return vec4f(1., 1., 0., c);
 }

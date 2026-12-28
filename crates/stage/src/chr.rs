@@ -6,7 +6,7 @@ use crate::light::{Graph, Plates};
 use crate::rib::Ribs;
 use crate::sdf::*;
 use crate::work::{Meter, threads};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 
 /// One arm: where the wrist is, how the hand is turned, where the elbow leans, and the hand pose.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,6 +41,8 @@ pub struct Pose {
     pub flare: f32,
     pub shoulder: [f32; 2],
     pub lean: [f32; 2],
+    /// The trunk turned on the chair, degrees to own left. The head goes with it.
+    pub twist: f32,
     pub breath: f32,
     pub arm: [Arm; 2],
 }
@@ -69,7 +71,7 @@ pub struct Spec {
     pub hair_marks: fn(&mut Ribs),
     pub light_edit: fn(Vec3, Vec3, Vec3, f32) -> f32,
 }
-pub(crate) fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
+pub fn hand_frame(a: &Arm, w: Vec3, side: f32) -> Mat4 {
     let fz = a.fingers.normalize();
     let by = (a.back - fz * a.back.dot(fz)).normalize();
     let bx = by.cross(fz);
@@ -120,7 +122,7 @@ pub(crate) fn inside_collar(p: Vec3) -> bool {
 }
 /// Past this the iris would be jammed into the corner and the eye would stare.
 const MAX_GAZE: f32 = 21.0;
-pub(crate) fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
+pub fn bump(p: Vec3, c: Vec3, s: Vec3) -> f32 {
     let q = (p - c) / s;
     let r = q.length_squared();
     if r > 6.0 { 0.0 } else { (-r).exp() }
@@ -294,27 +296,7 @@ impl Asset {
     }
     /// Rigid transform of the skull in the world, for things worn on it.
     pub fn head_mat(&self, p: &Pose) -> Mat4 {
-        let sp = &self.spec;
-        let d = std::f32::consts::PI / 180.0;
-        let piv = v(0., -22., -4.);
-        let spine = Mat4::from_translation(piv)
-            * Mat4::from_rotation_z(-p.lean[1] * d)
-            * Mat4::from_rotation_x(p.lean[0] * d)
-            * Mat4::from_translation(-piv);
-        let rn = Quat::from_rotation_z(-p.neck[1] * d) * Quat::from_rotation_x(p.neck[0] * d);
-        let rh =
-            Quat::from_rotation_y(p.yaw * d) * Quat::from_rotation_x(p.pitch * d) * Quat::from_rotation_z(-p.roll * d);
-        let t = Mat4::from_translation;
-        let at = v(0., -5.5, -3.0);
-        sp.root
-            * spine
-            * t(sp.neck_base
-                + v(0., 0.25, 0.55) * p.breath * bump(sp.neck_base, v(0., sp.shoulder.y - 8.0, 10.0), v(14., 11., 10.)))
-            * Mat4::from_quat(rn)
-            * t(v(0., 17.0, 4.8))
-            * t(at)
-            * Mat4::from_quat(rn.inverse() * rh)
-            * t(-at)
+        self.spec.root * self.spec.skull(p)
     }
 
     /// A hand in the room: fingers along +z, back of the hand +y, thumb to +x.
@@ -339,28 +321,14 @@ impl Asset {
     pub fn settle(&self, p: &Pose, s: usize, on: Option<usize>, floor: f32, arch: f32) -> Pose {
         let side = |k: usize| if k == 0 { 1.0f32 } else { -1.0 };
         let mut r = *p;
-        let pts: Vec<(Vec3, Vec3)> = on
+        // the other hand as twenty rounded sticks: near enough to rest on, and quick to ask
+        let on: Vec<_> = on
             .map(|o| {
                 let m = hand_frame(&p.arm[o], p.arm[o].wrist, side(o));
-                let (a, b) = self.hand.skin(&hand::bones(&self.spec.hand, &p.arm[o].pose));
-                a.iter().zip(&b).step_by(7).map(|(q, n)| (m.transform_point3(*q), m.transform_vector3(*n))).collect()
+                crate::rig::hand_sticks(&self.spec.hand, &p.arm[o].pose).iter().map(|k| k.moved(&m)).collect()
             })
             .unwrap_or_default();
-        let solid = |q: Vec3| -> f32 {
-            let mut d = q.y - floor;
-            if !pts.is_empty() {
-                let (mut b, mut sd) = (1e9f32, 1e9f32);
-                for (v, n) in &pts {
-                    let e = (q - *v).length_squared();
-                    if e < b {
-                        b = e;
-                        sd = (q - *v).dot(*n).signum() * e.sqrt();
-                    }
-                }
-                d = d.min(sd);
-            }
-            d
-        };
+        let solid = |q: Vec3| -> f32 { on.iter().map(|k| k.to(q)).fold(q.y - floor, f32::min) };
         r.arm[s].pose = hand::close_on(
             &self.spec.hand,
             &p.arm[s].pose,
