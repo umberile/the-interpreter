@@ -43,7 +43,40 @@ jobs:
             target
           key: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+      - name: Software graphics driver
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq mesa-vulkan-drivers
       - name: Tests
         run: |
           rustc --version
           cargo test --workspace --release
+      - name: Build the game
+        run: cargo build --release -p the-interpreter
+      - name: Play whole nights with the finished program
+        run: target/release/the-interpreter --check
+      - name: Draw every screen with the finished program
+        run: |
+          target/release/the-interpreter --pictures shots
+          ls -l shots
+      - name: Open the real window for a few seconds
+        if: runner.os == 'Windows'
+        run: |
+          target/release/the-interpreter --software --try 6
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ runner.os }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Pack the zip
+        if: runner.os == 'Windows'
+        run: tools/pack.sh target/release/the-interpreter.exe
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: The-Interpreter-Windows
+          path: dist/The Interpreter
+          retention-days: 30

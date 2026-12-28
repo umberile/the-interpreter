@@ -1,0 +1,560 @@
+//! The window, the title page and the end of the night.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use interp_gfx::*;
+use interp_sim::players::{Player, play_many};
+use interp_sim::*;
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key as WinKey, ModifiersState, NamedKey};
+use winit::window::{Fullscreen, Window, WindowId};
+
+use crate::content;
+use crate::play::*;
+use crate::save::{self, Settings};
+use crate::ui::*;
+
+enum Screen {
+    Title,
+    Intro,
+    Play(Box<Play>),
+    Ending(Box<Play>),
+}
+
+pub struct Game {
+    script: Arc<Script>,
+    content: u64,
+    screen: Screen,
+    pub settings: Settings,
+    warm: HashMap<u64, f32>,
+    scroll: f32,
+    quit: bool,
+}
+
+impl Game {
+    pub fn new(settings: Settings) -> Game {
+        Game {
+            script: content::load(),
+            content: content::fingerprint(),
+            screen: Screen::Title,
+            settings,
+            warm: HashMap::new(),
+            scroll: 0.0,
+            quit: false,
+        }
+    }
+
+    /// Run one frame. Returns the picture and whether another is wanted soon.
+    pub fn frame(&mut self, fonts: &[Font], w: f32, h: f32, dt: f32, input: Input) -> (Canvas, bool) {
+        let fit = (w / 1600.0).min(h / 900.0);
+        let mut ui = Ui {
+            c: Canvas::new(w, h),
+            fonts,
+            input,
+            u: fit * self.settings.text as f32 / 100.0,
+            dt,
+            warm: &mut self.warm,
+            moving: false,
+            blocked: false,
+        };
+        if ui.key(Key::Bigger) || ui.key(Key::Smaller) {
+            self.settings.text = (self.settings.text + if ui.key(Key::Bigger) { 10 } else { -10 }).clamp(70, 170);
+            self.settings.store();
+        }
+        let mut next = None;
+        match &mut self.screen {
+            Screen::Title => {
+                let u = ui.u;
+                let s = ui.style(SERIF, 74.0, ink::BONE);
+                ui.text_center("The Interpreter", s, 0.0, h * 0.24, w);
+                let s = ui.style(ITALIC, 21.0, ink::DIM);
+                ui.text_center("One room. Two languages. Only you speak both.", s, 0.0, h * 0.24 + 112.0 * u, w);
+                let saved = save::load_night(self.content);
+                let mut y = h * 0.55;
+                let b = |y: f32| Rect::new((w - 320.0 * u) * 0.5, y, 320.0 * u, 54.0 * u);
+                if let Some(c) = saved {
+                    if ui.button(id(&[100]), b(y), "Go on with the night", "Enter", true) || ui.key(Key::Enter) {
+                        if let Ok(n) = Night::replay(self.script.clone(), &c) {
+                            next = Some(Screen::Play(Box::new(Play::new(n))));
+                        } else {
+                            save::forget_night();
+                        }
+                    }
+                    y += 68.0 * u;
+                    if ui.button(id(&[101]), b(y), "Begin again", "", false) {
+                        next = Some(Screen::Intro);
+                    }
+                } else if ui.button(id(&[101]), b(y), "Begin", "Enter", true) || ui.key(Key::Enter) {
+                    next = Some(Screen::Intro);
+                }
+                y += 68.0 * u;
+                if ui.button(id(&[102]), b(y), "Quit", "", false) {
+                    self.quit = true;
+                }
+                let s = ui.style(SERIF, 15.0, ink::FAINT);
+                ui.text_center("F11 full screen     Ctrl + and Ctrl \u{2212} text size", s, 0.0, h - 44.0 * u, w);
+            }
+            Screen::Intro => {
+                let u = ui.u;
+                let col = 720.0 * u;
+                let x = (w - col) * 0.5;
+                let s = ui.style(SERIF, 34.0, ink::BONE);
+                let mut y = h * 0.13;
+                y += ui.text(&self.script.title, s, x, y, col) + 22.0 * u;
+                for p in &self.script.intro {
+                    let s = ui.style(SERIF, 21.0, ink::BONE.alpha(0.92));
+                    let l = ui.lay(&[Span::new(p, s)], col, 1.45);
+                    ui.c.text(&l, x, y);
+                    y += l.h + 15.0 * u;
+                }
+                y += 18.0 * u;
+                let b = Rect::new(x, y, 260.0 * u, 52.0 * u);
+                if ui.button(id(&[103]), b, "Sit down", "Enter", true) || ui.key(Key::Enter) || ui.key(Key::Space) {
+                    save::forget_night();
+                    next = Some(Screen::Play(Box::new(Play::new(Night::new(self.script.clone())))));
+                }
+                if ui.key(Key::Escape) {
+                    next = Some(Screen::Title);
+                }
+            }
+            Screen::Play(p) => match p.frame(&mut ui) {
+                Leave::Stay => {}
+                Leave::Spoke => {
+                    if p.night.over() {
+                        save::forget_night();
+                    } else {
+                        save::store_night(self.content, &p.night.choices);
+                    }
+                    ui.moving = true;
+                }
+                Leave::Title => next = Some(Screen::Title),
+                Leave::Quit => self.quit = true,
+                Leave::Ended => {
+                    let night = p.night.clone();
+                    let mut p = Play::new(night);
+                    p.settle();
+                    self.scroll = 0.0;
+                    next = Some(Screen::Ending(Box::new(p)));
+                }
+            },
+            Screen::Ending(p) => {
+                if p.sheet != Sheet::None {
+                    // The notebook can still be read when it is over.
+                    if p.frame(&mut ui) != Leave::Stay {
+                        next = Some(Screen::Title);
+                    }
+                } else {
+                    let u = ui.u;
+                    let col = 760.0 * u;
+                    let x = (w - col) * 0.5;
+                    let n = &p.night;
+                    self.scroll = (self.scroll - ui.input.wheel * 90.0 * u).max(0.0);
+                    let mut y = h * 0.12 - self.scroll;
+                    let title = n.ending.and_then(|e| n.script().endings.get(e)).map(|e| e.title.as_str()).unwrap_or("");
+                    let s = ui.style(SERIF, 38.0, ink::BONE);
+                    y += ui.text(title, s, x, y, col) + 20.0 * u;
+                    for t in n.ending_text() {
+                        let s = ui.style(SERIF, 21.0, ink::BONE.alpha(0.92));
+                        let l = ui.lay(&[Span::new(t, s)], col, 1.45);
+                        ui.c.text(&l, x, y);
+                        y += l.h + 15.0 * u;
+                    }
+                    y += 20.0 * u;
+                    let bw = 236.0 * u;
+                    let b = |i: f32| Rect::new(x + i * (bw + 16.0 * u), y, bw, 50.0 * u);
+                    if ui.button(id(&[110]), b(0.0), "The same night again", "", true) {
+                        next = Some(Screen::Intro);
+                    }
+                    if ui.button(id(&[111]), b(1.0), "Read the notebook", "N", false) || ui.key(Key::Char('n')) {
+                        p.open(Sheet::Notebook);
+                    }
+                    if ui.button(id(&[112]), b(2.0), "Leave", "Esc", false) || ui.key(Key::Escape) {
+                        next = Some(Screen::Title);
+                    }
+                    let spare = (y + self.scroll + 90.0 * u - h).max(0.0);
+                    self.scroll = self.scroll.min(spare);
+                }
+            }
+        }
+        let moving = ui.moving || next.is_some();
+        let c = ui.c;
+        if let Some(s) = next {
+            self.screen = s;
+            self.warm.clear();
+        }
+        (c, moving)
+    }
+}
+
+// ---- the window ----------------------------------------------------------------
+
+struct Screenful {
+    window: Arc<Window>,
+    gpu: Gpu,
+    surface: wgpu_surface::Held,
+    painter: Painter,
+}
+
+mod wgpu_surface {
+    //! Keeps the window's drawing surface set up as its size changes.
+    use interp_gfx::Gpu;
+    use interp_gfx::wgpu::*;
+
+    pub struct Held {
+        pub surface: Surface<'static>,
+        pub config: SurfaceConfiguration,
+        pub view_format: TextureFormat,
+    }
+
+    impl Held {
+        pub fn new(gpu: &Gpu, surface: Surface<'static>, w: u32, h: u32) -> Option<Held> {
+            let mut config = surface.get_default_config(&gpu.adapter, w.max(1), h.max(1))?;
+            let caps = surface.get_capabilities(&gpu.adapter);
+            let srgb = caps.formats.iter().find(|f| f.remove_srgb_suffix() != **f).copied();
+            config.format = srgb.unwrap_or(config.format);
+            let view_format = config.format.add_srgb_suffix();
+            if view_format != config.format {
+                config.view_formats.push(view_format);
+            }
+            config.present_mode = PresentMode::AutoVsync;
+            surface.configure(&gpu.device, &config);
+            Some(Held { surface, config, view_format })
+        }
+        pub fn resize(&mut self, gpu: &Gpu, w: u32, h: u32) {
+            if w > 0 && h > 0 {
+                self.config.width = w;
+                self.config.height = h;
+                self.surface.configure(&gpu.device, &self.config);
+            }
+        }
+    }
+}
+
+struct App {
+    game: Game,
+    fonts: Vec<Font>,
+    screen: Option<Screenful>,
+    input: Input,
+    mods: ModifiersState,
+    last: Instant,
+    /// Frames still to draw before going quiet.
+    awake: u32,
+    /// Close by itself after this long: for the build machines.
+    until: Option<Instant>,
+    drawn: u32,
+}
+
+impl App {
+    fn wake(&mut self) {
+        self.awake = 3;
+        if let Some(s) = &self.screen {
+            s.window.request_redraw();
+        }
+    }
+
+    fn apply_full(&self) {
+        if let Some(s) = &self.screen {
+            s.window.set_fullscreen(self.game.settings.full.then_some(Fullscreen::Borderless(None)));
+        }
+    }
+
+    fn draw(&mut self, el: &ActiveEventLoop) {
+        let Some(s) = &mut self.screen else { return };
+        let size = s.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        if size.width != s.surface.config.width || size.height != s.surface.config.height {
+            s.surface.resize(&s.gpu, size.width, size.height);
+        }
+        let dt = self.last.elapsed().as_secs_f32().min(0.1);
+        self.last = Instant::now();
+        let input = std::mem::take(&mut self.input);
+        self.input.mouse = input.mouse;
+        self.input.down = input.down;
+        let (c, moving) = self.game.frame(&self.fonts, size.width as f32, size.height as f32, dt, input);
+        use interp_gfx::wgpu::{CurrentSurfaceTexture as T, TextureViewDescriptor};
+        match s.surface.surface.get_current_texture() {
+            T::Success(t) | T::Suboptimal(t) => {
+                let view = t.texture.create_view(&TextureViewDescriptor {
+                    format: Some(s.surface.view_format),
+                    ..Default::default()
+                });
+                s.painter.paint(&s.gpu, &self.fonts, &c, &view, Some(ink::NIGHT));
+                s.window.pre_present_notify();
+                s.gpu.queue.present(t);
+                self.drawn += 1;
+            }
+            T::Outdated | T::Lost => {
+                let (w, h) = (size.width, size.height);
+                s.surface.resize(&s.gpu, w, h);
+                self.awake = self.awake.max(2);
+            }
+            _ => {}
+        }
+        if self.game.quit {
+            el.exit();
+        }
+        self.awake = if moving { 2 } else { self.awake.saturating_sub(1) };
+        if let Some(t) = self.until {
+            self.awake = 2;
+            if Instant::now() > t {
+                println!("{} frames drawn in a real window with {}", self.drawn, s.gpu.name());
+                el.exit();
+            }
+        }
+        if self.awake > 0 {
+            s.window.request_redraw();
+        }
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.screen.is_some() {
+            return;
+        }
+        let size = el
+            .primary_monitor()
+            .or_else(|| el.available_monitors().next())
+            .map(|m| m.size())
+            .filter(|s| s.width > 0)
+            .map(|s| ((s.width as f32 * 0.8) as u32, (s.height as f32 * 0.8) as u32))
+            .unwrap_or((1440, 810));
+        let attrs = Window::default_attributes()
+            .with_title("The Interpreter")
+            .with_inner_size(winit::dpi::PhysicalSize::new(size.0, size.1))
+            .with_min_inner_size(winit::dpi::PhysicalSize::new(960, 600));
+        let window = Arc::new(el.create_window(attrs).expect("could not open a window"));
+        let w = window.clone();
+        let software = std::env::args().any(|a| a == "--software");
+        let made = Gpu::new(move |i| i.create_surface(w.clone()).ok(), software);
+        let (gpu, surface) = made.unwrap_or_else(|e| panic!("{e}"));
+        let size = window.inner_size();
+        let surface = wgpu_surface::Held::new(&gpu, surface.expect("no surface to draw on"), size.width, size.height)
+            .expect("this graphics device cannot draw to the window");
+        let painter = Painter::new(&gpu, surface.view_format);
+        self.screen = Some(Screenful { window, gpu, surface, painter });
+        self.apply_full();
+        self.wake();
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        match e {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::RedrawRequested => {
+                self.draw(el);
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => self.input.mouse = (position.x as f32, position.y as f32),
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+                self.input.down = state == ElementState::Pressed;
+                self.input.clicked |= self.input.down;
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.input.wheel += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let alt_enter = self.mods.alt_key() && event.logical_key == WinKey::Named(NamedKey::Enter);
+                let key = match &event.logical_key {
+                    WinKey::Named(NamedKey::F11) => Some(Key::Full),
+                    _ if alt_enter => Some(Key::Full),
+                    WinKey::Named(n) => match n {
+                        NamedKey::Enter => Some(Key::Enter),
+                        NamedKey::Space => Some(Key::Space),
+                        NamedKey::Escape => Some(Key::Escape),
+                        NamedKey::ArrowLeft => Some(Key::Left),
+                        NamedKey::ArrowRight => Some(Key::Right),
+                        NamedKey::ArrowUp => Some(Key::Up),
+                        NamedKey::ArrowDown => Some(Key::Down),
+                        NamedKey::PageUp => Some(Key::PageUp),
+                        NamedKey::PageDown => Some(Key::PageDown),
+                        NamedKey::Tab => Some(Key::Tab),
+                        _ => None,
+                    },
+                    WinKey::Character(c) if self.mods.control_key() => match c.as_str() {
+                        "+" | "=" => Some(Key::Bigger),
+                        "-" => Some(Key::Smaller),
+                        _ => None,
+                    },
+                    WinKey::Character(c) => c.chars().next().map(|c| Key::Char(c.to_ascii_lowercase())),
+                    _ => None,
+                };
+                // Holding a key down must not talk for you.
+                let repeats = matches!(key, Some(Key::Up | Key::Down | Key::Left | Key::Right | Key::PageUp | Key::PageDown));
+                if event.repeat && !repeats {
+                    return;
+                }
+                if key == Some(Key::Full) {
+                    self.game.settings.full = !self.game.settings.full;
+                    self.game.settings.store();
+                    self.apply_full();
+                } else if let Some(k) = key {
+                    self.input.keys.push(k);
+                }
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Focused(_) => {}
+            _ => return,
+        }
+        self.wake();
+    }
+}
+
+/// Play. With `trial`, close again after that many seconds.
+pub fn run(trial: Option<u64>) {
+    let el = EventLoop::new().expect("could not start the window system");
+    el.set_control_flow(ControlFlow::Wait);
+    let mut app = App {
+        game: Game::new(Settings::load()),
+        fonts: fonts(),
+        screen: None,
+        input: Input::default(),
+        mods: ModifiersState::default(),
+        last: Instant::now(),
+        awake: 0,
+        until: trial.map(|s| Instant::now() + std::time::Duration::from_secs(s)),
+        drawn: 0,
+    };
+    el.run_app(&mut app).expect("the window system stopped");
+    if trial.is_some() && app.drawn == 0 {
+        eprintln!("the window opened but nothing was drawn");
+        std::process::exit(1);
+    }
+}
+
+// ---- without a window -------------------------------------------------------------
+
+/// Draw a set of screens to files, for looking at.
+pub fn pictures(dir: &str) {
+    let dir = Path::new(dir);
+    std::fs::create_dir_all(dir).expect("could not make the folder for pictures");
+    let (gpu, _) = Gpu::new(|_| None, false).unwrap_or_else(|e| panic!("{e}"));
+    println!("drawing with {}", gpu.name());
+    let fonts = fonts();
+    let mut painter = Painter::new(&gpu, FORMAT);
+    let mut shoot = |name: &str, game: &mut Game, w: u32, h: u32| {
+        let mut c = None;
+        for _ in 0..30 {
+            c = Some(game.frame(&fonts, w as f32, h as f32, 0.05, Input { mouse: (-9.0, -9.0), ..Default::default() }).0);
+        }
+        let t = gpu.target(w, h);
+        painter.paint(&gpu, &fonts, &c.unwrap(), &t.create_view(&Default::default()), Some(ink::NIGHT));
+        let path = dir.join(format!("{name}.png"));
+        write_png(&path, w, h, &gpu.read(&t)).expect("could not write a picture");
+        println!("{}", path.display());
+    };
+    let mut game = Game::new(Settings::default());
+    shoot("title", &mut game, 1600, 900);
+    game.screen = Screen::Intro;
+    shoot("intro", &mut game, 1600, 900);
+    // A reckless night, stopping at interesting places.
+    let script = content::load();
+    let mut done = [false; 6];
+    'seeds: for seed in 0..200u64 {
+        let mut d = players::Dice::new(seed);
+        let mut n = Night::new(script.clone());
+        while n.current.is_some() {
+            let k = n.current.as_ref().unwrap();
+            let spot = if !n.accusations.is_empty() && n.accusations.last().unwrap().moment == k.moment {
+                0
+            } else if !k.replies.is_empty() {
+                1
+            } else if k.pieces.len() >= 3 && n.turn > 4 {
+                2
+            } else if n.turn > 9 {
+                3
+            } else if !k.quiet.is_empty() {
+                4
+            } else {
+                5
+            };
+            if !done[spot] {
+                done[spot] = true;
+                let name = ["accused", "asked", "three", "later", "quiet", "first"][spot];
+                let mut p = Play::new(n.clone());
+                p.settle();
+                if spot == 2 {
+                    let picks: Vec<Pick> = k.pieces.iter().map(|p| *p.picks().last().unwrap()).collect();
+                    p.set_picks(&picks);
+                }
+                game.screen = Screen::Play(Box::new(p));
+                shoot(name, &mut game, 1600, 900);
+                if spot == 3 {
+                    if let Screen::Play(p) = &mut game.screen {
+                        p.open(Sheet::Notebook);
+                    }
+                    shoot("notebook", &mut game, 1600, 900);
+                    game.settings.text = 130;
+                    if let Screen::Play(p) = &mut game.screen {
+                        p.sheet = Sheet::None;
+                    }
+                    shoot("small_window_big_text", &mut game, 1280, 720);
+                    game.settings.text = 100;
+                }
+            }
+            if done.iter().all(|d| *d) {
+                break 'seeds;
+            }
+            let who = if seed % 2 == 0 { Player::Reckless } else { Player::Occasional };
+            let c = players::choose(who, &n, &mut d);
+            n.choose(&c).unwrap();
+        }
+    }
+    let n = players::play(&script, Player::Honest, 0);
+    let mut p = Play::new(n);
+    p.settle();
+    game.screen = Screen::Ending(Box::new(p));
+    shoot("ending", &mut game, 1600, 900);
+}
+
+/// Whole nights with no window. Used on the build machines, where the finished
+/// program itself is run.
+pub fn check() -> i32 {
+    let script = content::load();
+    let mut bad = 0;
+    for p in players::PLAYERS {
+        let t = play_many(&script, p, 200);
+        println!("{p:?}: {} nights, {} accusations, {} faults", t.nights, t.accusations, t.faults.len());
+        bad += t.faults.len();
+    }
+    (bad > 0) as i32
+}
+
+/// Leave a note if the game falls over, and say where it is.
+pub fn catch_crashes() {
+    std::panic::set_hook(Box::new(|info| {
+        let text = format!("The Interpreter {} stopped.\n\n{info}\n", env!("CARGO_PKG_VERSION"));
+        eprintln!("{text}");
+        let path = save::folder().join("crash.txt");
+        let _ = std::fs::create_dir_all(save::folder());
+        let kept = std::fs::write(&path, &text).is_ok();
+        let windowed = std::env::args().len() == 1;
+        if windowed {
+            let place = if kept { format!("\nThis note was saved as\n{}", path.display()) } else { String::new() };
+            message(&format!("{text}{place}"));
+        }
+    }));
+}
+
+#[cfg(windows)]
+fn message(text: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(owner: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    let wide = |s: &str| std::ffi::OsStr::new(s).encode_wide().chain([0]).collect::<Vec<u16>>();
+    // Both strings end in a zero and live until the box is closed.
+    unsafe { MessageBoxW(0, wide(text).as_ptr(), wide("The Interpreter").as_ptr(), 0x10) };
+}
+#[cfg(not(windows))]
+fn message(_: &str) {}

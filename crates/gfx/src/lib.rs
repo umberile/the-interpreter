@@ -10,3 +10,4 @@ pub use canvas::*;
 pub use font::Font;
 pub use gpu::*;
 pub use text::*;
+pub use wgpu;
