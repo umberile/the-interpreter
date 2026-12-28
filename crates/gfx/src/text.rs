@@ -1,0 +1,289 @@
+//! Lays out paragraphs of mixed styles: breaking, kerning, alignment, and
+//! knowing afterwards which words are where.
+
+use crate::font::Font;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Color(pub [f32; 4]);
+
+impl Color {
+    /// From 0xRRGGBB as seen on screen.
+    pub const fn hex(v: u32) -> Color {
+        Color([
+            ((v >> 16) & 255) as f32 / 255.0,
+            ((v >> 8) & 255) as f32 / 255.0,
+            (v & 255) as f32 / 255.0,
+            1.0,
+        ])
+    }
+    pub const fn alpha(self, a: f32) -> Color {
+        Color([self.0[0], self.0[1], self.0[2], self.0[3] * a])
+    }
+    pub fn mix(self, o: Color, t: f32) -> Color {
+        let m = |i: usize| self.0[i] + (o.0[i] - self.0[i]) * t;
+        Color([m(0), m(1), m(2), m(3)])
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct FontId(pub u8);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Style {
+    pub font: FontId,
+    pub size: f32,
+    pub color: Color,
+}
+
+impl Style {
+    pub const fn new(font: FontId, size: f32, color: Color) -> Style {
+        Style { font, size, color }
+    }
+    pub const fn color(mut self, c: Color) -> Style {
+        self.color = c;
+        self
+    }
+}
+
+pub struct Span<'a> {
+    pub text: &'a str,
+    pub style: Style,
+    /// Draw a line under it.
+    pub under: bool,
+    /// Something the caller can find again. 0 is nothing.
+    pub tag: u32,
+}
+
+impl<'a> Span<'a> {
+    pub fn new(text: &'a str, style: Style) -> Span<'a> {
+        Span { text, style, under: false, tag: 0 }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Placed {
+    pub font: FontId,
+    pub glyph: u16,
+    pub size: f32,
+    pub color: Color,
+    pub x: f32,
+    /// Baseline.
+    pub y: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    pub tag: u32,
+    pub under: Option<Color>,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub base: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Layout {
+    pub glyphs: Vec<Placed>,
+    pub marks: Vec<Mark>,
+    pub w: f32,
+    pub h: f32,
+    pub lines: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Item {
+    font: FontId,
+    glyph: u16,
+    size: f32,
+    color: Color,
+    x: f32,
+    w: f32,
+    space: bool,
+    breaks: bool,
+    hard: bool,
+    span: usize,
+}
+
+/// Lay out spans one after another in a column `width` wide.
+/// `leading` is the line height as a multiple of the text size.
+pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: Align) -> Layout {
+    let mut items: Vec<Item> = Vec::new();
+    let mut x = 0.0;
+    let mut last: Option<(FontId, u16, f32)> = None;
+    for (si, s) in spans.iter().enumerate() {
+        let f = &fonts[s.style.font.0 as usize];
+        for c in s.text.chars() {
+            let g = f.glyph(if c == '\n' { ' ' } else { c });
+            if let Some((pf, pg, ps)) = last {
+                if pf == s.style.font && ps == s.style.size {
+                    x += f.kern(pg, g) * s.style.size;
+                }
+            }
+            let w = if c == '\n' { 0.0 } else { f.advance(g) * s.style.size };
+            items.push(Item {
+                font: s.style.font,
+                glyph: g,
+                size: s.style.size,
+                color: s.style.color,
+                x,
+                w,
+                space: c == ' ' || c == '\n',
+                breaks: c == ' ' || c == '-',
+                hard: c == '\n',
+                span: si,
+            });
+            x += w;
+            last = Some((s.style.font, g, s.style.size));
+        }
+    }
+
+    // Break greedily at the last place that fits.
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    let mut good: Option<usize> = None;
+    let mut i = 0;
+    while i < items.len() {
+        let it = items[i];
+        if it.hard {
+            lines.push((start, i));
+            start = i + 1;
+            good = None;
+            i += 1;
+            continue;
+        }
+        if !it.space && it.x + it.w - items[start].x > width && i > start {
+            let end = good.unwrap_or(i);
+            lines.push((start, end));
+            start = end;
+            while start < items.len() && items[start].space && !items[start].hard && start <= i {
+                start += 1;
+            }
+            good = None;
+            i = start;
+            continue;
+        }
+        if it.breaks {
+            good = Some(i + 1);
+        }
+        i += 1;
+    }
+    if start < items.len() || lines.is_empty() {
+        lines.push((start, items.len()));
+    }
+
+    let mut out = Layout { lines: lines.len(), ..Default::default() };
+    let mut y = 0.0;
+    let fallback = spans.first().map(|s| (s.style.font, s.style.size)).unwrap_or((FontId(0), 16.0));
+    for (a, mut b) in lines {
+        while b > a && items[b - 1].space {
+            b -= 1;
+        }
+        let row = &items[a..b];
+        let (mut ascent, mut descent, mut size) = (0.0f32, 0.0f32, 0.0f32);
+        for (font, s) in row.iter().map(|i| (i.font, i.size)).chain(row.is_empty().then_some(fallback)) {
+            let f = &fonts[font.0 as usize];
+            ascent = ascent.max(f.ascent * s);
+            descent = descent.max(f.descent * s);
+            size = size.max(s);
+        }
+        let height = size * leading;
+        let base = y + (height - ascent - descent) * 0.5 + ascent;
+        let x0 = row.first().map(|i| i.x).unwrap_or(0.0);
+        let w = row.last().map(|i| i.x + i.w - x0).unwrap_or(0.0);
+        let shift = match align {
+            Align::Left => 0.0,
+            Align::Center => (width - w) * 0.5,
+            Align::Right => width - w,
+        };
+        let mut open: Option<(usize, f32)> = None;
+        let mut close = |open: &mut Option<(usize, f32)>, end: f32| {
+            if let Some((si, from)) = open.take() {
+                let s = &spans[si];
+                if s.tag != 0 || s.under {
+                    out.marks.push(Mark {
+                        tag: s.tag,
+                        under: s.under.then_some(s.style.color),
+                        x: from,
+                        y,
+                        w: end - from,
+                        h: height,
+                        base,
+                    });
+                }
+            }
+        };
+        for it in row {
+            let gx = it.x - x0 + shift;
+            if open.is_none_or(|(s, _)| s != it.span) {
+                close(&mut open, gx);
+                open = Some((it.span, gx));
+            }
+            if !it.space {
+                out.glyphs.push(Placed { font: it.font, glyph: it.glyph, size: it.size, color: it.color, x: gx, y: base });
+            }
+        }
+        close(&mut open, w + shift);
+        out.w = out.w.max(w);
+        y += height;
+    }
+    out.h = y;
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fonts() -> Vec<Font> {
+        vec![Font::new(include_bytes!("../../../assets/fonts/Spectral-Regular.ttf"))]
+    }
+    fn style() -> Style {
+        Style::new(FontId(0), 20.0, Color::hex(0xffffff))
+    }
+
+    #[test]
+    fn lines_fit_and_lose_nothing() {
+        let f = fonts();
+        let text = "I told you. The boat was tied when I left it, and it was tied when the bell went.";
+        for width in [60.0, 133.0, 250.0, 900.0] {
+            let l = layout(&f, &[Span::new(text, style())], width, 1.4, Align::Left);
+            assert_eq!(l.glyphs.len(), text.chars().filter(|c| *c != ' ').count());
+            assert!(l.w <= width + 0.5, "{} in {width}", l.w);
+            assert!((l.h - l.lines as f32 * 28.0).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_word_too_long_for_the_line_is_cut_not_lost() {
+        let f = fonts();
+        let l = layout(&f, &[Span::new("Unverzagtheitlichkeit", style())], 40.0, 1.0, Align::Left);
+        assert_eq!(l.glyphs.len(), 21);
+        assert!(l.lines > 1);
+    }
+
+    #[test]
+    fn tagged_words_can_be_found_again_across_a_break() {
+        let f = fonts();
+        let mut s = Span::new("two words", style());
+        s.tag = 7;
+        let l = layout(&f, &[Span::new("Before ", style()), s, Span::new(" after", style())], 110.0, 1.0, Align::Left);
+        let marks: Vec<_> = l.marks.iter().filter(|m| m.tag == 7).collect();
+        assert_eq!(marks.len(), 2, "one box on each line");
+        assert!(marks[0].y < marks[1].y);
+    }
+
+    #[test]
+    fn hard_breaks_and_empty_lines_count() {
+        let f = fonts();
+        let l = layout(&f, &[Span::new("a\n\nb", style())], 500.0, 1.0, Align::Left);
+        assert_eq!(l.lines, 3);
+    }
+}
