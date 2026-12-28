@@ -28,10 +28,8 @@ impl Gpu {
     ) -> Result<(Gpu, Option<Surface<'w>>), String> {
         let mut why = Vec::new();
         for backends in [Backends::DX12, Backends::VULKAN] {
-            let instance = Instance::new(InstanceDescriptor {
-                backends,
-                ..InstanceDescriptor::new_without_display_handle()
-            });
+            let instance =
+                Instance::new(InstanceDescriptor { backends, ..InstanceDescriptor::new_without_display_handle() });
             let surface = make_surface(&instance);
             for force in [software, true] {
                 let options = RequestAdapterOptions {

@@ -159,10 +159,7 @@ impl OutlineBuilder for Pen {
         for i in 1..=n {
             let t = i as f32 / n as f32;
             let u = 1.0 - t;
-            let p = (
-                u * u * a.0 + 2.0 * u * t * b.0 + t * t * c.0,
-                u * u * a.1 + 2.0 * u * t * b.1 + t * t * c.1,
-            );
+            let p = (u * u * a.0 + 2.0 * u * t * b.0 + t * t * c.0, u * u * a.1 + 2.0 * u * t * b.1 + t * t * c.1);
             self.area.line(from, p);
             from = p;
         }
@@ -170,18 +167,15 @@ impl OutlineBuilder for Pen {
     }
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
         let (a, b, c, d) = (self.at, self.map(x1, y1), self.map(x2, y2), self.map(x, y));
-        let bend = (a.0 - 2.0 * b.0 + c.0).hypot(a.1 - 2.0 * b.1 + c.1)
-            + (b.0 - 2.0 * c.0 + d.0).hypot(b.1 - 2.0 * c.1 + d.1);
+        let bend =
+            (a.0 - 2.0 * b.0 + c.0).hypot(a.1 - 2.0 * b.1 + c.1) + (b.0 - 2.0 * c.0 + d.0).hypot(b.1 - 2.0 * c.1 + d.1);
         let n = ((bend * 2.0).sqrt().ceil() as usize).clamp(1, 32);
         let mut from = a;
         for i in 1..=n {
             let t = i as f32 / n as f32;
             let u = 1.0 - t;
             let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-            let p = (
-                k0 * a.0 + k1 * b.0 + k2 * c.0 + k3 * d.0,
-                k0 * a.1 + k1 * b.1 + k2 * c.1 + k3 * d.1,
-            );
+            let p = (k0 * a.0 + k1 * b.0 + k2 * c.0 + k3 * d.0, k0 * a.1 + k1 * b.1 + k2 * c.1 + k3 * d.1);
             self.area.line(from, p);
             from = p;
         }

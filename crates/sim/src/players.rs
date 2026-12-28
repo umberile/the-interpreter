@@ -83,16 +83,13 @@ fn reckless_choice(c: &Current, d: &mut Dice) -> Choice {
 fn is_lie(c: &Choice, night: &Night) -> bool {
     match c {
         Choice::Render { picks, .. } => picks.iter().any(|p| matches!(p, Pick::Alt(_) | Pick::Omit)),
-        Choice::Answer(i) => {
-            night.current.as_ref().and_then(|c| c.replies.get(*i as usize)).is_some_and(|r| !r.honest)
-        }
+        Choice::Answer(i) => night.current.as_ref().and_then(|c| c.replies.get(*i as usize)).is_some_and(|r| !r.honest),
     }
 }
 
 /// How much trouble you are in, with both of them.
 fn trouble(n: &Night) -> i32 {
-    n.inspector.suspects(Who::Interpreter) * 3 + n.prisoner.suspects(Who::Interpreter)
-        + n.accusations.len() as i32 * 10
+    n.inspector.suspects(Who::Interpreter) * 3 + n.prisoner.suspects(Who::Interpreter) + n.accusations.len() as i32 * 10
 }
 
 /// Tries a handful of things in its head and says the boldest one that costs nothing.
@@ -143,7 +140,11 @@ pub fn choose(player: Player, n: &Night, d: &mut Dice) -> Choice {
         Player::Reckless => reckless_choice(c, d),
         Player::Careful => careful_choice(n, d),
         Player::Occasional => {
-            if d.chance(25) { random_choice(c, d) } else { n.faithful().unwrap() }
+            if d.chance(25) {
+                random_choice(c, d)
+            } else {
+                n.faithful().unwrap()
+            }
         }
     }
 }

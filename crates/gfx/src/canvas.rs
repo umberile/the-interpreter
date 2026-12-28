@@ -37,13 +37,39 @@ impl Rect {
 #[derive(Clone, Copy, Debug)]
 pub enum Shape {
     /// Filled, with rounded corners and an edge that fades over `soft` pixels.
-    Fill { rect: Rect, color: Color, round: f32, soft: f32 },
+    Fill {
+        rect: Rect,
+        color: Color,
+        round: f32,
+        soft: f32,
+    },
     /// Fades from the first colour at the top to the second at the bottom.
-    Fade { rect: Rect, top: Color, bottom: Color },
-    Outline { rect: Rect, color: Color, round: f32, width: f32 },
+    Fade {
+        rect: Rect,
+        top: Color,
+        bottom: Color,
+    },
+    Outline {
+        rect: Rect,
+        color: Color,
+        round: f32,
+        width: f32,
+    },
     /// From one point to another.
-    Stroke { from: (f32, f32), to: (f32, f32), width: f32, color: Color },
-    Glyph { font: FontId, glyph: u16, size: f32, x: f32, y: f32, color: Color },
+    Stroke {
+        from: (f32, f32),
+        to: (f32, f32),
+        width: f32,
+        color: Color,
+    },
+    Glyph {
+        font: FontId,
+        glyph: u16,
+        size: f32,
+        x: f32,
+        y: f32,
+        color: Color,
+    },
 }
 
 #[derive(Clone, Debug)]

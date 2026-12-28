@@ -150,7 +150,10 @@ pub enum What {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Meaning {
-    Claim { what: What, maybe: bool },
+    Claim {
+        what: What,
+        maybe: bool,
+    },
     /// Wants this slot answered.
     Ask(Slot),
     AskAgain(Quote),

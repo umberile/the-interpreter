@@ -109,8 +109,7 @@ impl Checker<'_> {
                     }
                 }
                 None => {
-                    let what =
-                        format!("the true story does not say whether {}", self.s.world.show_claim(c));
+                    let what = format!("the true story does not say whether {}", self.s.world.show_claim(c));
                     self.fault(t.at, what);
                 }
             }
@@ -230,10 +229,9 @@ impl Checker<'_> {
         let mut missing: Vec<(usize, String)> = vec![];
         for l in self.s.lines.iter().filter(|l| l.to != Who::Interpreter) {
             let hearer = l.to;
-            let texts = l
-                .pieces
-                .iter()
-                .flat_map(|p| [p.text.as_ref(), p.soft.as_ref(), p.sharp.as_ref()].into_iter().flatten().chain(&p.alts));
+            let texts = l.pieces.iter().flat_map(|p| {
+                [p.text.as_ref(), p.soft.as_ref(), p.sharp.as_ref()].into_iter().flatten().chain(&p.alts)
+            });
             for t in texts {
                 for m in &t.means {
                     if let Meaning::Ask(slot) = m {
@@ -266,15 +264,12 @@ impl Checker<'_> {
             let texts = l
                 .pieces
                 .iter()
-                .flat_map(|p| {
-                    [p.text.as_ref(), p.soft.as_ref(), p.sharp.as_ref()].into_iter().flatten().chain(&p.alts)
-                })
+                .flat_map(|p| [p.text.as_ref(), p.soft.as_ref(), p.sharp.as_ref()].into_iter().flatten().chain(&p.alts))
                 .chain(&l.quiet)
                 .chain(&l.replies);
             set.extend(texts.flat_map(|t| t.flags.iter().map(String::as_str)));
         }
-        let effects =
-            self.s.lines.iter().flat_map(|l| &l.then).chain(self.s.beats.iter().flat_map(|b| &b.then));
+        let effects = self.s.lines.iter().flat_map(|l| &l.then).chain(self.s.beats.iter().flat_map(|b| &b.then));
         set.extend(effects.filter_map(|e| match e {
             Effect::Remember(f) => Some(f.as_str()),
             _ => None,

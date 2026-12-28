@@ -25,19 +25,38 @@ pub enum Side {
     /// The interpreter speaking for themselves.
     Voice(Cite),
     /// A paper, a picture or a memory.
-    Item { item: usize, excerpt: usize },
+    Item {
+        item: usize,
+        excerpt: usize,
+    },
     /// A name, recognised in speech.
-    Name { moment: u32, name: Atom, by: Who },
+    Name {
+        moment: u32,
+        name: Atom,
+        by: Who,
+    },
     /// The translation, which had no such name in it.
-    NoName { moment: u32, name: Atom },
+    NoName {
+        moment: u32,
+        name: Atom,
+    },
     /// How long somebody spoke.
-    Took { moment: u32, by: Who, beats: u32 },
-    Looked { moment: u32, show: Show },
+    Took {
+        moment: u32,
+        by: Who,
+        beats: u32,
+    },
+    Looked {
+        moment: u32,
+        show: Show,
+    },
     Asked(Cite),
     /// Nothing they ever said was about this.
     Never(Slot),
     /// Nothing was passed on.
-    Nothing { moment: u32 },
+    Nothing {
+        moment: u32,
+    },
 }
 
 impl Side {
@@ -295,10 +314,7 @@ impl Mind {
 
     pub fn knows(&self, w: &World, pat: &Pattern) -> bool {
         self.beliefs.iter().any(|b| {
-            b.sure >= 40
-                && !b.claim.not
-                && w.match_claim(pat, &b.claim, &mut [None; VARS])
-                && !self.contested(w, b)
+            b.sure >= 40 && !b.claim.not && w.match_claim(pat, &b.claim, &mut [None; VARS]) && !self.contested(w, b)
         })
     }
 
@@ -669,10 +685,9 @@ impl Mind {
 
     fn mine(&self, kind: ClashKind, e: &Echo, name: Option<Atom>, weight: i32, dropped: bool) -> Clash {
         let (left, right) = match name {
-            Some(n) if dropped => (
-                Side::Name { moment: e.said, name: n, by: self.who },
-                Side::NoName { moment: e.moment, name: n },
-            ),
+            Some(n) if dropped => {
+                (Side::Name { moment: e.said, name: n, by: self.who }, Side::NoName { moment: e.moment, name: n })
+            }
             Some(n) => (
                 Side::Name { moment: e.moment, name: n, by: Who::Interpreter },
                 Side::NoName { moment: e.said, name: n },
@@ -719,7 +734,11 @@ impl Mind {
                 LiveMeaning::Claim { claim, maybe } => {
                     self.just.claims.push(claim.clone());
                     let s = Statement { claim: claim.clone(), maybe: *maybe, cite };
-                    if through { self.told.push(s) } else { self.voice.push(s) }
+                    if through {
+                        self.told.push(s)
+                    } else {
+                        self.voice.push(s)
+                    }
                     let mut sure = if through { 48 } else { 60 - 3 * self.suspects(Who::Interpreter).min(12) };
                     if through && self.suspects(Who::Interpreter) >= 7 {
                         sure -= 10;
@@ -917,9 +936,10 @@ impl Mind {
         for (bind, used) in found {
             if let Some(claim) = w.fill(&rule.then, &bind) {
                 // A conclusion drawn from two things that clash proves nothing.
-                let torn = used.iter().enumerate().any(|(k, i)| {
-                    used[..k].iter().any(|j| w.clash(&self.beliefs[*i].claim, &self.beliefs[*j].claim))
-                });
+                let torn = used
+                    .iter()
+                    .enumerate()
+                    .any(|(k, i)| used[..k].iter().any(|j| w.clash(&self.beliefs[*i].claim, &self.beliefs[*j].claim)));
                 if torn {
                     continue;
                 }

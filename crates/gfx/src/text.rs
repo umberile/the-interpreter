@@ -9,12 +9,7 @@ pub struct Color(pub [f32; 4]);
 impl Color {
     /// From 0xRRGGBB as seen on screen.
     pub const fn hex(v: u32) -> Color {
-        Color([
-            ((v >> 16) & 255) as f32 / 255.0,
-            ((v >> 8) & 255) as f32 / 255.0,
-            (v & 255) as f32 / 255.0,
-            1.0,
-        ])
+        Color([((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0, 1.0])
     }
     pub const fn alpha(self, a: f32) -> Color {
         Color([self.0[0], self.0[1], self.0[2], self.0[3] * a])
@@ -227,7 +222,14 @@ pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: A
                 open = Some((it.span, gx));
             }
             if !it.space {
-                out.glyphs.push(Placed { font: it.font, glyph: it.glyph, size: it.size, color: it.color, x: gx, y: base });
+                out.glyphs.push(Placed {
+                    font: it.font,
+                    glyph: it.glyph,
+                    size: it.size,
+                    color: it.color,
+                    x: gx,
+                    y: base,
+                });
             }
         }
         close(&mut open, w + shift);

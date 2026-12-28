@@ -89,18 +89,10 @@ impl Night {
                 .to_string(),
             ),
             Side::Asked(c) => (format!("{they} asked"), text(c)),
-            Side::Never(slot) => {
-                (format!("{they} never said a word about"), self.script().world.gloss(slot))
-            }
+            Side::Never(slot) => (format!("{they} never said a word about"), self.script().world.gloss(slot)),
             Side::Nothing { .. } => ("What you passed on".to_string(), "nothing".to_string()),
         };
-        Card {
-            how,
-            words,
-            clock: at.map(|m| m.clock),
-            moment: s.moment(),
-            taped: at.is_some_and(|m| m.taped),
-        }
+        Card { how, words, clock: at.map(|m| m.clock), moment: s.moment(), taped: at.is_some_and(|m| m.taped) }
     }
 
     /// Both sides of a clash.
@@ -144,9 +136,7 @@ impl Night {
                 self.mind(who).seen.contains(item)
                     && self.script().items.get(*item).is_some_and(|i| *excerpt < i.excerpts.len())
             }
-            Side::Name { moment, name, .. } => {
-                self.words_at(*moment).iter().any(|l| l.names.contains(name))
-            }
+            Side::Name { moment, name, .. } => self.words_at(*moment).iter().any(|l| l.names.contains(name)),
             Side::NoName { moment, name } => !self.words_at(*moment).iter().any(|l| l.names.contains(name)),
             Side::Took { moment, beats, .. } => {
                 let quiet = match &self.moments[*moment as usize].what {

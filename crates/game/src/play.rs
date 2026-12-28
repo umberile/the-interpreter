@@ -171,9 +171,7 @@ impl Play {
 
     fn length(&self, m: &Moment) -> f32 {
         match &m.what {
-            Event::Said { pieces, .. } => {
-                0.35 + pieces.iter().map(|p| p.beats as f32 * 0.075 + 0.18).sum::<f32>()
-            }
+            Event::Said { pieces, .. } => 0.35 + pieces.iter().map(|p| p.beats as f32 * 0.075 + 0.18).sum::<f32>(),
             Event::Told { pieces, .. } => 0.5 + pieces.iter().map(|p| p.beats as f32).sum::<f32>() * 0.03,
             Event::Voice { words, .. } => 0.5 + words.beats as f32 * 0.03,
             Event::Did { .. } => 1.1,
@@ -295,13 +293,15 @@ impl Play {
         let (x, y) = (170.0 * u, r.h * 0.5);
         let dot = 13.0 * u;
         ui.c.glow(Rect::new(x - dot * 0.5, y - dot * 0.5, dot, dot), ink::RED.alpha(0.55 * k), dot * 0.5, dot * 0.9);
-        ui.c.round(
-            Rect::new(x - dot * 0.5, y - dot * 0.5, dot, dot),
-            Color::hex(0x4a231c).mix(ink::RED, k),
-            dot * 0.5,
-        );
+        ui.c.round(Rect::new(x - dot * 0.5, y - dot * 0.5, dot, dot), Color::hex(0x4a231c).mix(ink::RED, k), dot * 0.5);
         let s = ui.style(SERIF, 17.0, ink::FAINT.mix(ink::BONE, k));
-        ui.text(if on { "The recorder is running" } else { "The recorder is off" }, s, x + 16.0 * u, 15.0 * u, 400.0 * u);
+        ui.text(
+            if on { "The recorder is running" } else { "The recorder is off" },
+            s,
+            x + 16.0 * u,
+            15.0 * u,
+            400.0 * u,
+        );
 
         let (bw, bh) = (150.0 * u, 36.0 * u);
         let y = (r.h - bh) * 0.5;
@@ -489,7 +489,11 @@ impl Play {
         let y0 = top.unwrap_or(0.0);
         if draw {
             let r = Rect::new(0.0, y0, w, ui.c.h - y0);
-            ui.c.fade(Rect::new(0.0, y0 - 30.0 * u, w, 30.0 * u), ink::NIGHT.alpha(0.0), Color::hex(0x0b0a08).alpha(0.7));
+            ui.c.fade(
+                Rect::new(0.0, y0 - 30.0 * u, w, 30.0 * u),
+                ink::NIGHT.alpha(0.0),
+                Color::hex(0x0b0a08).alpha(0.7),
+            );
             ui.c.fill(r, ink::PANEL);
             ui.c.fill(Rect::new(0.0, y0, w, (2.0 * u).max(1.0)), language(cur.by).alpha(0.7));
         }
@@ -564,7 +568,8 @@ impl Play {
                 };
                 let c = if chosen { lit } else { ink::BONE.alpha(0.8) };
                 let s = ui.style(if tag.is_empty() { ITALIC } else { SERIF }, 18.0, c);
-                let mut spans = if tag.is_empty() { vec![Span::new(words, s)] } else { with_names(&self.night, words, s) };
+                let mut spans =
+                    if tag.is_empty() { vec![Span::new(words, s)] } else { with_names(&self.night, words, s) };
                 let t = ui.style(SERIF, 13.5, if chosen { lit.alpha(0.75) } else { ink::FAINT });
                 let tagged = format!("   {tag}");
                 if !tag.is_empty() {
@@ -602,7 +607,8 @@ impl Play {
             }
             let mut x = left + l.w + 16.0 * u;
             for k in 0..=cur.quiet.len() {
-                let (q, words) = if k == 0 { (None, "Nothing") } else { (Some(k as u8 - 1), cur.quiet[k - 1].words.as_str()) };
+                let (q, words) =
+                    if k == 0 { (None, "Nothing") } else { (Some(k as u8 - 1), cur.quiet[k - 1].words.as_str()) };
                 let chosen = self.quiet == q;
                 let s = ui.style(SERIF, 17.0, if chosen { language(cur.by) } else { ink::BONE.alpha(0.75) });
                 let l = ui.lay(&with_names(&self.night, words, s), wide, 1.36);
@@ -665,7 +671,11 @@ impl Play {
                 let s = ui.style(SERIF, 13.5, if odd { Color::hex(0xf0937f) } else { ink::DIM });
                 ui.text(label, s, x, yy - 3.0 * u, 60.0 * u);
                 let room = side - 100.0 * u;
-                ui.c.round(Rect::new(x + 36.0 * u, yy + 5.0 * u, (room * n as f32 / most).max(2.0), 5.0 * u), c.alpha(0.85), 2.5 * u);
+                ui.c.round(
+                    Rect::new(x + 36.0 * u, yy + 5.0 * u, (room * n as f32 / most).max(2.0), 5.0 * u),
+                    c.alpha(0.85),
+                    2.5 * u,
+                );
                 ui.text_right(&format!("{} s", seconds(n)), s, x + side, yy - 3.0 * u);
             }
             let b = Rect::new(x, y + 60.0 * u, side, 46.0 * u);
@@ -809,14 +819,22 @@ impl Play {
         match self.sheet {
             Sheet::Notebook => {
                 close |= ui.key(Key::Char('n')) || ui.key(Key::Tab);
-                let r = Rect::new((w - (1320.0 * u).min(w - 60.0 * u)) * 0.5, 40.0 * u, (1320.0 * u).min(w - 60.0 * u), h - 80.0 * u);
+                let r = Rect::new(
+                    (w - (1320.0 * u).min(w - 60.0 * u)) * 0.5,
+                    40.0 * u,
+                    (1320.0 * u).min(w - 60.0 * u),
+                    h - 80.0 * u,
+                );
                 close |= self.notebook(ui, r);
                 close |= ui.input.clicked && !r.has(ui.input.mouse.0, ui.input.mouse.1);
             }
             Sheet::Folder => {
                 close |= ui.key(Key::Char('f'));
-                let r = Rect::new((w - 760.0 * u) * 0.5, 40.0 * u, 760.0 * u, h - 80.0 * u);
+                let rw = (760.0 * u).min(w - 200.0 * u);
+                let r = Rect::new((w - rw - 166.0 * u) * 0.5, 40.0 * u, rw, h - 80.0 * u);
                 self.papers(ui, r);
+                let b = Rect::new(r.right() + 16.0 * u, r.y, 150.0 * u, 40.0 * u);
+                close |= ui.button(id(&[63]), b, "Close", "F", false);
                 close |= ui.input.clicked && !r.has(ui.input.mouse.0, ui.input.mouse.1);
             }
             Sheet::Menu => {
@@ -930,7 +948,9 @@ impl Play {
                 continue;
             }
             let said = &self.night.moments[of as usize];
-            let Event::Said { by, to: said_to, pieces, .. } = &said.what else { continue };
+            let Event::Said { by, to: said_to, pieces, .. } = &said.what else {
+                continue;
+            };
             // Lay out piece by piece so that each lie sits beside the truth.
             let mut rows: Vec<(Layout, Layout, bool)> = Vec::new();
             match &moment.what {
@@ -949,7 +969,11 @@ impl Play {
                         let so = ui.style(SERIF, 17.5, on_paper(*by));
                         let left = match o {
                             Some(o) => ui.lay(&with_names(&self.night, &o.words, so), col, 1.32),
-                            None => ui.lay(&[Span::new("(nothing)", ui.style(ITALIC, 16.0, ink::TYPE.alpha(0.5)))], col, 1.32),
+                            None => ui.lay(
+                                &[Span::new("(nothing)", ui.style(ITALIC, 16.0, ink::TYPE.alpha(0.5)))],
+                                col,
+                                1.32,
+                            ),
                         };
                         let right = match t {
                             Some(t) => {
@@ -957,7 +981,11 @@ impl Play {
                                 let s = ui.style(if same { SERIF } else { MEDIUM }, 17.5, c);
                                 ui.lay(&with_names(&self.night, &t.words, s), col, 1.32)
                             }
-                            None => ui.lay(&[Span::new("left out", ui.style(ITALIC, 16.0, Color::hex(0xa0301c)))], col, 1.32),
+                            None => ui.lay(
+                                &[Span::new("left out", ui.style(ITALIC, 16.0, Color::hex(0xa0301c)))],
+                                col,
+                                1.32,
+                            ),
                         };
                         rows.push((left, right, !same));
                     }
@@ -1000,7 +1028,11 @@ impl Play {
                 ui.c.text(a, xa, yy);
                 if *changed {
                     let hh = a.h.max(b.h);
-                    ui.c.round(Rect::new(xb - 9.0 * u, yy + 4.0 * u, 2.5 * u, hh - 8.0 * u), Color::hex(0xa0301c).alpha(0.7), u);
+                    ui.c.round(
+                        Rect::new(xb - 9.0 * u, yy + 4.0 * u, 2.5 * u, hh - 8.0 * u),
+                        Color::hex(0xa0301c).alpha(0.7),
+                        u,
+                    );
                 }
                 ui.c.text(b, xb, yy);
                 yy += a.h.max(b.h) + 3.0 * u;

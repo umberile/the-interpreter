@@ -15,7 +15,11 @@ use std::sync::Arc;
 fn load(path: &str) -> (Script, Vec<Problem>) {
     let p = std::path::Path::new(path);
     let mut names: Vec<std::path::PathBuf> = if p.is_dir() {
-        std::fs::read_dir(p).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "txt")).collect()
+        std::fs::read_dir(p)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "txt"))
+            .collect()
     } else {
         path.split(',').map(Into::into).collect()
     };
@@ -85,7 +89,13 @@ fn stats(script: &Arc<Script>, nights: u64) {
     let mut all = Tally::default();
     let mut bad = false;
     for p in PLAYERS {
-        let n = if p == Player::Honest { 1 } else if p == Player::Careful { nights / 8 } else { nights };
+        let n = if p == Player::Honest {
+            1
+        } else if p == Player::Careful {
+            nights / 8
+        } else {
+            nights
+        };
         let t = play_many(script, p, n);
         println!(
             "{:<11} {:>5} nights  {:>3}-{:<3} lines (mean {:.1}), {:.0} words, {:.2} accusations a night, {:.0}% of nights",
@@ -109,7 +119,12 @@ fn stats(script: &Arc<Script>, nights: u64) {
     }
     let unheard: Vec<&str> =
         script.lines.iter().zip(&all.said).filter(|(_, n)| **n == 0).map(|(l, _)| l.id.as_str()).collect();
-    println!("{} of {} lines were heard. Never: {}", script.lines.len() - unheard.len(), script.lines.len(), unheard.join(" "));
+    println!(
+        "{} of {} lines were heard. Never: {}",
+        script.lines.len() - unheard.len(),
+        script.lines.len(),
+        unheard.join(" ")
+    );
     let still: Vec<&str> =
         script.beats.iter().zip(&all.beats).filter(|(_, n)| **n == 0).map(|(b, _)| b.id.as_str()).collect();
     println!("Beats never seen: {}", still.join(" "));
@@ -128,7 +143,11 @@ fn say(n: &Night, from: usize) -> usize {
                 println!("\n{t} {}{to}  [{}]", by.name().to_uppercase(), n.script().lines[*line].id);
                 for p in pieces {
                     let shows: Vec<&str> = p.shows.iter().map(|s| label(SHOWS, s)).collect();
-                    println!("      {}{}", p.words, if shows.is_empty() { String::new() } else { format!("  *{}*", shows.join(" ")) });
+                    println!(
+                        "      {}{}",
+                        p.words,
+                        if shows.is_empty() { String::new() } else { format!("  *{}*", shows.join(" ")) }
+                    );
                 }
             }
             Event::Told { to, pieces, quiet, .. } => {
@@ -226,7 +245,9 @@ fn play_here(script: &Arc<Script>) {
                 .pieces
                 .iter()
                 .enumerate()
-                .map(|(i, p)| p.picks().get(nums.get(i).copied().unwrap_or(1).max(1) - 1).copied().unwrap_or(Pick::Omit))
+                .map(|(i, p)| {
+                    p.picks().get(nums.get(i).copied().unwrap_or(1).max(1) - 1).copied().unwrap_or(Pick::Omit)
+                })
                 .collect();
             Choice::Render { picks, quiet: None }
         };

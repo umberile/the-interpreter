@@ -77,6 +77,8 @@ pub struct Ui<'a> {
     pub moving: bool,
     /// Widgets under an open sheet do not react.
     pub blocked: bool,
+    /// Everything that could be clicked this frame, for the tests.
+    pub spots: Vec<(u64, Rect)>,
 }
 
 impl Ui<'_> {
@@ -107,7 +109,13 @@ impl Ui<'_> {
     pub fn over(&self, r: Rect) -> bool {
         !self.blocked && r.has(self.input.mouse.0, self.input.mouse.1)
     }
-    pub fn clicked(&self, r: Rect) -> bool {
+    pub fn clicked(&mut self, r: Rect) -> bool {
+        self.clicked_as(0, r)
+    }
+    fn clicked_as(&mut self, id: u64, r: Rect) -> bool {
+        if !self.blocked {
+            self.spots.push((id, r));
+        }
         self.input.clicked && self.over(r)
     }
 
@@ -131,7 +139,12 @@ impl Ui<'_> {
         let base = if strong { Color::hex(0x5a4420) } else { ink::RAISED };
         let lit = if strong { Color::hex(0x7d5d28) } else { Color::hex(0x39342a) };
         self.c.round(r, base.mix(lit, w), 5.0 * self.u);
-        self.c.outline(r, if strong { ink::HASKAN.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) }, 5.0 * self.u, self.u.max(1.0));
+        self.c.outline(
+            r,
+            if strong { ink::HASKAN.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) },
+            5.0 * self.u,
+            self.u.max(1.0),
+        );
         let s = self.style(MEDIUM, 18.0, ink::BONE);
         let h = self.style(SERIF, 14.0, ink::DIM);
         let gap = "   ";
@@ -142,7 +155,7 @@ impl Ui<'_> {
         }
         let l = layout(self.fonts, &spans, r.w, 1.36, Align::Center);
         self.c.text(&l, r.x, r.y + (r.h - l.h) * 0.5);
-        self.clicked(r)
+        self.clicked_as(id, r)
     }
 }
 

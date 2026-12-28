@@ -80,15 +80,39 @@ pub struct Current {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Event {
     /// Somebody spoke in their own language. The pieces are the original.
-    Said { by: Who, to: Who, line: usize, pieces: Vec<Live> },
+    Said {
+        by: Who,
+        to: Who,
+        line: usize,
+        pieces: Vec<Live>,
+    },
     /// The interpreter put it into the other language.
-    Told { of: u32, to: Who, picks: Vec<Pick>, pieces: Vec<Live>, quiet: Option<Live> },
+    Told {
+        of: u32,
+        to: Who,
+        picks: Vec<Pick>,
+        pieces: Vec<Live>,
+        quiet: Option<Live>,
+    },
     /// The interpreter answered for themselves.
-    Voice { of: u32, to: Who, words: Live },
-    Shown { by: Who, item: usize },
-    Did { beat: usize, who: Who, text: String },
+    Voice {
+        of: u32,
+        to: Who,
+        words: Live,
+    },
+    Shown {
+        by: Who,
+        item: usize,
+    },
+    Did {
+        beat: usize,
+        who: Who,
+        text: String,
+    },
     Tape(bool),
-    Silence { who: Who },
+    Silence {
+        who: Who,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -269,8 +293,7 @@ impl Night {
         let cur = self.current.clone().ok_or_else(|| Illegal("the night is over".into()))?;
         match choice {
             Choice::Answer(i) => {
-                let words =
-                    cur.replies.get(*i as usize).cloned().ok_or_else(|| Illegal("no such answer".into()))?;
+                let words = cur.replies.get(*i as usize).cloned().ok_or_else(|| Illegal("no such answer".into()))?;
                 self.answer(&cur, words);
             }
             Choice::Render { picks, quiet } => {
@@ -492,17 +515,14 @@ impl Night {
             Cond::Said(p) => m.own.iter().any(|s| w.match_claim(p, &s.claim, &mut [None; VARS])),
             Cond::Clash(f) => m.find_clash(w, f, false).is_some(),
             Cond::Asked(p, cmp, n) => {
-                let times: i32 = m
-                    .asked
-                    .iter()
-                    .filter(|q| w.match_slot(p, &q.slot, &mut [None; VARS]))
-                    .map(|q| q.times)
-                    .sum();
+                let times: i32 =
+                    m.asked.iter().filter(|q| w.match_slot(p, &q.slot, &mut [None; VARS])).map(|q| q.times).sum();
                 cmp.holds(times, *n)
             }
-            Cond::Unanswered(p) => m.asked.iter().any(|q| {
-                !q.answered && p.as_ref().is_none_or(|p| w.match_slot(p, &q.slot, &mut [None; VARS]))
-            }),
+            Cond::Unanswered(p) => m
+                .asked
+                .iter()
+                .any(|q| !q.answered && p.as_ref().is_none_or(|p| w.match_slot(p, &q.slot, &mut [None; VARS]))),
             Cond::HeardName(a) => m.names.iter().any(|(n, _)| n == a),
             Cond::LineSaid(_, i) => self.said.get(*i).is_some_and(|n| *n > 0),
             Cond::Feels(f, cmp, n) => cmp.holds(m.feels(*f), *n),
@@ -545,10 +565,8 @@ impl Night {
             tier = 10;
         }
         if !l.answers.is_empty() || l.answers_any {
-            let hit = m
-                .pending
-                .iter()
-                .position(|(s, _)| l.answers.iter().any(|p| w.match_slot(p, s, &mut [None; VARS])));
+            let hit =
+                m.pending.iter().position(|(s, _)| l.answers.iter().any(|p| w.match_slot(p, s, &mut [None; VARS])));
             match hit {
                 Some(q) => {
                     about.slot_from_pending = Some(q);
@@ -704,7 +722,8 @@ impl Night {
                 self.accusations.push(Accusation { moment, line: i, by: l.by, clash });
             }
         }
-        self.current = Some(Current { line: i, by: l.by, to: l.to, moment, clash: about.clash, pieces, quiet, replies });
+        self.current =
+            Some(Current { line: i, by: l.by, to: l.to, moment, clash: about.clash, pieces, quiet, replies });
     }
 
     // ---- quoting -----------------------------------------------------------
@@ -734,9 +753,9 @@ impl Night {
                         .means
                         .iter()
                         .filter_map(|m| match m {
-                            LiveMeaning::Claim { claim, .. }
-                            | LiveMeaning::Said(claim)
-                            | LiveMeaning::Deny(claim) => Some(claim.clone()),
+                            LiveMeaning::Claim { claim, .. } | LiveMeaning::Said(claim) | LiveMeaning::Deny(claim) => {
+                                Some(claim.clone())
+                            }
                             _ => None,
                         })
                         .collect(),
@@ -744,9 +763,8 @@ impl Night {
                 };
                 all.iter().find(|x| Some(&x.slot) == c.slot.as_ref()).or(all.first()).cloned()
             };
-            let find = |mut v: Box<dyn Iterator<Item = &Side> + '_>| {
-                v.find_map(|s| self.side_words(s).map(|t| (t, claim(s))))
-            };
+            let find =
+                |mut v: Box<dyn Iterator<Item = &Side> + '_>| v.find_map(|s| self.side_words(s).map(|t| (t, claim(s))));
             q.a = find(Box::new(c.left.iter()));
             q.b = find(Box::new(c.right.iter()));
             let both = || c.left.iter().chain(&c.right);

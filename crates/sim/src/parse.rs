@@ -265,13 +265,8 @@ const TOP: &[&str] = &[
 /// Parse a whole set of content files. Returns everything that could be read,
 /// and every problem found.
 pub fn parse(files: &[(&str, &str)]) -> (Script, Vec<Problem>) {
-    let mut p = Parser {
-        script: Script::default(),
-        problems: Vec::new(),
-        block: Block::None,
-        last: Slotted::None,
-        at: 0,
-    };
+    let mut p =
+        Parser { script: Script::default(), problems: Vec::new(), block: Block::None, last: Slotted::None, at: 0 };
     p.script.start_clock = 22 * 60;
     for (name, src) in files {
         let count = src.lines().count();
@@ -362,8 +357,8 @@ impl Parser {
                     _ => Kind::Plain,
                 };
                 // Only people and places have names that carry. "Monday" does not.
-                let proper = matches!(kind, Kind::Person | Kind::Place)
-                    && display.starts_with(|c: char| c.is_uppercase());
+                let proper =
+                    matches!(kind, Kind::Person | Kind::Place) && display.starts_with(|c: char| c.is_uppercase());
                 let mut names = Vec::new();
                 if proper {
                     names.push(display.clone());
@@ -449,8 +444,7 @@ impl Parser {
             }
             "paper" | "picture" | "memory" => {
                 let (id, rest) = split_first(rest);
-                let (title, rest) =
-                    if rest.starts_with('"') { quoted(rest)? } else { (id, rest) };
+                let (title, rest) = if rest.starts_with('"') { quoted(rest)? } else { (id, rest) };
                 let from = if rest.is_empty() { String::new() } else { quoted(rest)?.0.to_string() };
                 let how = match key {
                     "paper" => How::Paper,
@@ -686,9 +680,7 @@ impl Parser {
                     let n = c.word()?;
                     Some(w.atom(n).ok_or_else(|| format!("nothing is called \"{n}\""))?)
                 }),
-                "asked" => {
-                    Cond::JustAsked(if c.end() { None } else { Some(w.pattern_at(&mut c, &mut vars, false)?) })
-                }
+                "asked" => Cond::JustAsked(if c.end() { None } else { Some(w.pattern_at(&mut c, &mut vars, false)?) }),
                 "voice" => Cond::JustVoice,
                 o => return Err(format!("\"just {o}\" means nothing")),
             },
@@ -834,7 +826,13 @@ impl Parser {
     fn line(&mut self, l: &mut Line, key: &str, rest: &str, line: &str) -> Res<()> {
         let at = self.at;
         if let Some(words) = line.strip_prefix("- ") {
-            l.pieces.push(Piece { text: Some(Text::plain(words.trim(), at)), soft: None, sharp: None, alts: vec![], at });
+            l.pieces.push(Piece {
+                text: Some(Text::plain(words.trim(), at)),
+                soft: None,
+                sharp: None,
+                alts: vec![],
+                at,
+            });
             self.last = Slotted::Text;
             return Ok(());
         }
