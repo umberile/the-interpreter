@@ -1,0 +1,19 @@
+[package]
+name = "carved"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+wgpu = "31"
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+png = "0.18"
+ttf-parser = "0.25"
+
+[profile.release]
+opt-level = 3
+debug = 0
