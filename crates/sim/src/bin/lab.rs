@@ -15,23 +15,31 @@ use interp_sim::*;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
+fn give_up(why: String) -> ! {
+    eprintln!("{why}");
+    std::process::exit(2);
+}
+
 fn load(path: &str) -> (Script, Vec<Problem>) {
     let p = std::path::Path::new(path);
     let mut names: Vec<std::path::PathBuf> = if p.is_dir() {
         std::fs::read_dir(p)
-            .unwrap()
-            .map(|e| e.unwrap().path())
+            .unwrap_or_else(|e| give_up(format!("{path}: {e}")))
+            .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|e| e == "txt"))
             .collect()
     } else {
         path.split(',').map(Into::into).collect()
     };
     names.sort();
+    if names.is_empty() {
+        give_up(format!("{path}: there are no .txt files here"));
+    }
     let texts: Vec<(String, String)> = names
         .iter()
         .map(|p| {
-            let t = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            (p.file_name().unwrap().to_string_lossy().into_owned(), t)
+            let t = std::fs::read_to_string(p).unwrap_or_else(|e| give_up(format!("{}: {e}", p.display())));
+            (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), t)
         })
         .collect();
     let refs: Vec<(&str, &str)> = texts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
