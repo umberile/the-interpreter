@@ -7,9 +7,9 @@ use crate::hand;
 use crate::room::{self, Hold, Room, Sculpts};
 use crate::sdf::*;
 use crate::{LAMP, View};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
 /// Both people and the sculpted things, ready to be bent.
@@ -30,6 +30,8 @@ pub struct Made {
     pub things: Option<Mesh>,
     pub moving: Option<Mesh>,
     pub drawn: [Drawn; 2],
+    /// The only places in the room that look different from the last print, if they are few.
+    pub places: Option<Vec<(Vec3, Vec3)>>,
     /// Milliseconds it took.
     pub ms: f32,
 }
@@ -42,6 +44,8 @@ pub struct Poser {
     closed: [[Closed; 2]; 2],
     held: Option<([Pose; 2], [[Hold; 2]; 2])>,
     room: Option<Room>,
+    /// What moved by itself in the last print.
+    moving: [Geo; room::MOVING],
     spare: Vec<Vec<Live>>,
 }
 /// How a hand closed on what it holds, and for which wish: searching for it is slow and seldom needed.
@@ -142,7 +146,9 @@ impl Poser {
         made.drawn = [0, 1].map(|w| m.bodies[w].drawn(&m.cast[w], &people[w], LAMP));
         made.drawn[1].ch.style[1] = view.room.chin as u32 as f32;
         // --- what the hands hold
+        let mut calm = true;
         if self.held != Some((people, view.holds)) {
+            calm = false;
             self.held = Some((people, view.holds));
             let mut g = Geo::default();
             for w in 0..2 {
@@ -161,15 +167,26 @@ impl Poser {
         // --- the room: what stands, and what moves by itself
         let r = &view.room;
         let lying = |r: &Room| (r.lines, r.things);
+        let light = |r: &Room| (r.lamp, r.chin);
+        calm &= self.room.as_ref().map(light) == Some(light(r));
         if self.room.as_ref().map(lying) != Some(lying(r)) {
+            calm = false;
             made.things = Some(room::things(r, &m.sculpts));
         }
         if self.room.as_ref() != Some(r) {
-            let mut g = Geo::default();
-            room::moving(&mut g, r, crate::BULB);
-            let mut k = Mesh::default();
-            k.take(&g, false);
-            made.moving = Some(k);
+            let new = room::moving(r, crate::BULB);
+            let other: Vec<_> = new.iter().zip(&self.moving).filter(|(a, b)| !a.same(b)).collect();
+            if calm {
+                made.places = Some(other.iter().flat_map(|(a, b)| [a.bounds(), b.bounds()]).flatten().collect());
+            }
+            if !other.is_empty() {
+                let mut k = Mesh::default();
+                new.iter().for_each(|g| k.take(g, false));
+                made.moving = Some(k);
+            }
+            self.moving = new;
+        } else if calm {
+            made.places = Some(vec![]);
         }
         self.room = Some(r.clone());
         made.view = Some(view);
@@ -182,45 +199,100 @@ pub fn threads() -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 6)
 }
 
-enum Order {
-    Print(Box<View>, Made),
+type Make = Box<dyn FnMut(Box<View>, Made) -> Made + Send>;
+/// What came back from the helper.
+pub enum Got {
+    /// Nothing yet.
+    Nothing,
+    Made(Made),
+    /// It could not bend this view, and why. It is ready for the next.
+    Failed(String),
+    /// Its thread is gone, and with it the view. From now on the work is done by whoever asks.
+    Gone(String),
 }
+type Answer = Result<Made, String>;
 pub struct Helper {
-    to: Sender<Order>,
-    from: Receiver<Made>,
+    /// None when the thread is gone.
+    to: Option<Sender<(Box<View>, Made)>>,
+    from: Receiver<Answer>,
     /// A view is being worked on.
     pub busy: bool,
     spare: Made,
+    /// Another one like it, for the time when the thread is gone.
+    make: Box<dyn Fn() -> Make + Send>,
+    here: Option<Make>,
+    ready: Option<Answer>,
+}
+/// Bend a view. If that goes wrong nothing of it may be used, and the next one starts from nothing.
+fn attempt(make: &mut Make, fresh: &dyn Fn() -> Make, view: Box<View>, old: Made) -> Answer {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(view, old))).map_err(|e| {
+        *make = fresh();
+        let text = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string()));
+        text.unwrap_or("for an unknown reason".into())
+    })
 }
 impl Helper {
     pub fn new(m: Arc<Model>) -> Helper {
-        let (to, orders) = channel::<Order>();
+        Helper::with(move || {
+            let (m, mut poser) = (m.clone(), Poser::default());
+            Box::new(move |view, old| poser.make(&m, view, old))
+        })
+    }
+    fn with(make: impl Fn() -> Make + Send + Clone + 'static) -> Helper {
+        let (to, orders) = channel::<(Box<View>, Made)>();
         let (back, from) = channel();
-        std::thread::Builder::new()
-            .name("press helper".into())
-            .spawn(move || {
-                let mut poser = Poser::default();
-                while let Ok(Order::Print(view, old)) = orders.recv() {
-                    if back.send(poser.make(&m, view, old)).is_err() {
-                        break;
-                    }
+        let fresh = make.clone();
+        let thread = std::thread::Builder::new().name("press helper".into()).spawn(move || {
+            let mut bend = fresh();
+            while let Ok((view, old)) = orders.recv() {
+                if back.send(attempt(&mut bend, &fresh, view, old)).is_err() {
+                    break;
                 }
-            })
-            .expect("could not start a thread");
-        Helper { to, from, busy: false, spare: Made::default() }
+            }
+        });
+        Helper {
+            to: thread.is_ok().then_some(to), // without a thread it goes slower, but it goes
+            from,
+            busy: false,
+            spare: Made::default(),
+            make: Box::new(make),
+            here: None,
+            ready: None,
+        }
     }
     pub fn ask(&mut self, view: Box<View>) {
-        self.to.send(Order::Print(view, std::mem::take(&mut self.spare))).expect("the press helper is gone");
         self.busy = true;
+        let mut order = (view, std::mem::take(&mut self.spare));
+        if let Some(to) = &self.to {
+            match to.send(order) {
+                Ok(()) => return,
+                Err(back) => order = back.0,
+            }
+            self.to = None;
+        }
+        let bend = self.here.get_or_insert_with(|| (self.make)());
+        self.ready = Some(attempt(bend, &self.make, order.0, order.1));
     }
     /// What the helper has ready. `wait` until it has something.
-    pub fn take(&mut self, wait: bool) -> Option<Made> {
+    pub fn take(&mut self, wait: bool) -> Got {
         if !self.busy {
-            return None;
+            return Got::Nothing;
         }
-        let got = if wait { self.from.recv().ok() } else { self.from.try_recv().ok() };
-        self.busy = got.is_none();
-        got
+        let got = match self.ready.take() {
+            Some(m) => Ok(m),
+            None if wait => self.from.recv().map_err(|_| TryRecvError::Disconnected),
+            None => self.from.try_recv(),
+        };
+        self.busy = matches!(got, Err(TryRecvError::Empty));
+        match got {
+            Ok(Ok(m)) => Got::Made(m),
+            Ok(Err(why)) => Got::Failed(why),
+            Err(TryRecvError::Empty) => Got::Nothing,
+            Err(TryRecvError::Disconnected) => {
+                self.to = None;
+                Got::Gone("the press helper is gone".into())
+            }
+        }
     }
     /// Give the emptied boxes back.
     pub fn reuse(&mut self, m: Made) {
@@ -267,7 +339,7 @@ impl Model {
         Model { cast: Arc::new([a, b]), bodies: [x, y], sculpts }
     }
 }
-/// The people being sculpted on threads of their own while the game shows its title.
+/// The people being sculpted on threads of their own. `Stage::start` does this and the rest of the setting up.
 pub struct Sculpting {
     meter: Arc<Meter>,
     job: std::thread::JoinHandle<Model>,
@@ -282,6 +354,9 @@ impl Sculpting {
             .expect("could not start a thread");
         Sculpting { meter, job }
     }
+    pub(crate) fn meter(&self) -> Arc<Meter> {
+        self.meter.clone()
+    }
     /// 0 to 1.
     pub fn progress(&self) -> f32 {
         if self.ready() { 1.0 } else { self.meter.get().min(0.99) }
@@ -292,5 +367,48 @@ impl Sculpting {
     /// The finished people; waits if they are not finished.
     pub fn finish(self) -> Arc<Model> {
         Arc::new(self.job.join().expect("the sculptor stopped"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view() -> Box<View> {
+        let people = [crate::cast::prisoner_hero(), crate::cast::inspector_hero()];
+        Box::new(View { people, holds: [[Hold::Nothing; 2]; 2], room: Room::default() })
+    }
+    fn wait(h: &mut Helper) -> Got {
+        h.take(true)
+    }
+
+    #[test]
+    fn a_view_that_cannot_be_bent_is_skipped() {
+        let mut h = Helper::with(|| {
+            Box::new(|v: Box<View>, _| {
+                assert!(v.room.minutes > 0.0, "no such time");
+                Made { view: Some(v), ..Default::default() }
+            })
+        });
+        let mut bad = view();
+        bad.room.minutes = -1.0;
+        h.ask(bad);
+        assert!(matches!(wait(&mut h), Got::Failed(why) if why.contains("no such time")));
+        assert!(!h.busy);
+        h.ask(view());
+        assert!(matches!(wait(&mut h), Got::Made(_)), "and the next one is not");
+    }
+
+    #[test]
+    fn without_its_thread_the_work_is_done_here() {
+        let mut h = Helper::with(|| Box::new(|v: Box<View>, _| Made { view: Some(v), ..Default::default() }));
+        // as if the thread had died with a view in its hands
+        (h.to, h.from) = (None, channel().1);
+        h.busy = true;
+        assert!(matches!(h.take(false), Got::Gone(_)));
+        assert!(!h.busy);
+        h.ask(view());
+        assert!(matches!(h.take(false), Got::Made(_)));
+        assert!(matches!(h.take(true), Got::Nothing));
     }
 }

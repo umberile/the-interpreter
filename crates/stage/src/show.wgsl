@@ -10,6 +10,8 @@ struct Show { at: vec2f, step: vec2f, veil: f32, linear: f32, exact: f32, pad: f
   let size = vec2f(textureDimensions(pic)); let p = W.at + q.xy * W.step;
   var o: vec3f;
   if (W.exact > .5) { o = textureLoad(pic, vec2i(p), 0).xyz; } else { o = between(p, size); }
+  // past the edge of a print that was made for a smaller window there is only ink
+  if (any(p < vec2f(0.)) || any(p > size)) { o = vec3f(.068, .056, .050); }
   o = clamp(mix(o, vec3f(.068, .056, .050), W.veil), vec3f(0.), vec3f(1.));
   // The print is kept in the numbers a screen takes. A window that wants light instead gets it converted.
   if (W.linear > .5) { o = select(pow((o + .055) / 1.055, vec3f(2.4)), o / 12.92, o <= vec3f(.04045)); }

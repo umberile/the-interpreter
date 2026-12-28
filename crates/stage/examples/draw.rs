@@ -3,7 +3,7 @@
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
 //! WHAT is one of: room, props, heads-left, heads-right, hands-left, hands-right,
 //! holds-left, holds-right, turn, nod, lean, speech, sizes, bench.
-//! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how.
+//! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
 use interp_stage::*;
 use std::time::Instant;
@@ -55,24 +55,20 @@ fn main() {
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
     let (what, out) = (arg(1, "room"), arg(2, "out/stage.png"));
     let (gpu, _) = Gpu::new(|_| None, false).expect("no graphics driver");
-    let t = Instant::now();
-    let sculpting = Sculpting::start();
-    let mut seen = vec![];
-    while !sculpting.ready() {
-        seen.push(format!("{:.0}", sculpting.progress() * 100.0));
-        std::thread::sleep(std::time::Duration::from_millis(400));
-    }
-    let mut st = Stage::with(&gpu, sculpting.finish());
-    println!("{}: sculpted in {:?}, seen on the way: {}", gpu.name(), t.elapsed(), seen.join(" "));
-    let q = match env("STAGE_QUALITY", "medium").as_str() {
-        "low" => Quality::Low,
-        "high" => Quality::High,
-        _ => Quality::Medium,
-    };
+    let q = Quality::named(&env("STAGE_QUALITY", "medium")).expect("low, medium or high");
     let size = env("STAGE_SIZE", "1920x1080");
     let (w, h) = size.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap();
-    st.quality(&gpu, Detail::Fixed(q));
-    st.resize(&gpu, w, h);
+    let t = Instant::now();
+    let format = interp_gfx::wgpu::TextureFormat::Rgba8Unorm;
+    let loading = Stage::start(&gpu, &[format], (w, h), LOWER, Detail::Fixed(q));
+    let mut seen = vec![];
+    while !loading.ready() {
+        seen.push(format!("{:.0}", loading.progress() * 100.0));
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    let mut st = loading.finish();
+    println!("{}: ready in {:.1?}, seen on the way: {}", gpu.name(), t.elapsed(), seen.join(" "));
+    st.look = env("STAGE_LOOK", "0").parse().unwrap();
     let hero = cast::hero(&st.cast);
     let (wu, side) = (w as usize, what.ends_with("right") as usize);
     let sheet = match what.split('-').next().unwrap() {
@@ -298,6 +294,8 @@ fn main() {
 
 /// What a print costs here, and in numbers that hold for any machine.
 fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
+    let slow: Vec<_> = st.compiled().iter().map(|(n, ms)| format!("{n} {ms:.0}")).collect();
+    println!("compiled, in milliseconds: {}", slow.join(", "));
     let mut poser = work::Poser::default();
     let m = st.model().clone();
     let mut old = poser.make(&m, Box::new(hero.clone()), Default::default());
@@ -352,6 +350,20 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
         best = best.min(t.elapsed().as_secs_f32() * 1000.0);
     }
     println!("laying the print under the window: {best:.1} ms");
+    // what an idle room costs: the reels turn and the kettle steams
+    st.quality(gpu, Detail::Fixed(Quality::Medium));
+    let mut v = hero.clone();
+    v.room.steam = 0.8;
+    st.print(gpu, &v);
+    let mut best = f32::MAX;
+    for _ in 0..4 {
+        v.room.tick(0.08);
+        let t = Instant::now();
+        st.print(gpu, &v);
+        gpu.device.poll(interp_gfx::wgpu::PollType::wait_indefinitely()).ok();
+        best = best.min(t.elapsed().as_secs_f32() * 1000.0);
+    }
+    println!("only reels and steam: {best:.0} ms for {:.1} % of the picture", st.account().drawn.part * 100.0);
     // the game's own loop, with everybody moving: what the window's thread spends, without the driver
     st.quality(gpu, Detail::Fixed(Quality::Medium));
     st.print(gpu, hero);

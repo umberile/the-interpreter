@@ -1,6 +1,7 @@
 //! The printing press. Everything it needs is made once and kept; a print is a handful of small jobs that can be spread
 //! over several frames of the window: the lamp's shadows, the carving, and last the contours and the paper.
 use crate::geo::*;
+use crate::lay::Lay;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use interp_gfx::{Gpu, wgpu};
@@ -41,33 +42,12 @@ pub struct Globals {
     pub parts: [[f32; 4]; 128],
 }
 
-/// How much work a print is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
-pub enum Quality {
-    /// One sample for each pixel of a slightly smaller print.
-    Low,
-    /// One sample for each pixel.
-    Medium,
-    /// Four samples for each pixel, one on very large windows.
-    High,
-}
-impl Quality {
-    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
-    fn shadow(self) -> u32 {
-        [1024, 1536, 2048][self as usize]
-    }
-    /// Rows of the window the print is made for at most; taller windows get an enlarged print.
-    fn rows(self) -> f32 {
-        [800.0, 1440.0, 2160.0][self as usize]
-    }
-}
-
 const CH: TextureFormat = TextureFormat::Rgba8Unorm;
 const SEED: TextureFormat = TextureFormat::Rg16Uint;
 const DEP: TextureFormat = TextureFormat::Depth32Float;
 const SHD: TextureFormat = TextureFormat::Depth16Unorm;
-/// Samples a print may have in all: enough for four a pixel at 1440 rows, and it bounds the memory.
-const MOST: f32 = 12.5e6;
+/// The ink, in the numbers a screen takes.
+const INK: [f64; 3] = [0.068, 0.056, 0.050];
 
 /// Triangles kept on the graphics card.
 struct Batch {
@@ -83,23 +63,64 @@ struct Plates {
     c1: TextureView,
     depth: TextureView,
     seed: [TextureView; 2],
-    out: [Texture; 2],
+    out: [Finished; 2],
+    /// Which of the two is printed on next.
+    turn: usize,
     carve: BindGroup,
     find: BindGroup,
     flood: [BindGroup; 2],
     print: BindGroup,
-    show: [BindGroup; 2],
     shadows: Vec<TextureView>,
-    /// Print size, samples a side, samples per design pixel.
-    size: (u32, u32),
-    ss: u32,
+    lay: Lay,
+    /// Samples in all, samples a side for each pixel of the print, samples per design pixel.
+    samples: (u32, u32),
+    side: f32,
     k: f32,
     steps: Vec<u32>,
+    /// They hold a whole print, so that a part of it can be printed over.
+    whole: bool,
+}
+/// A print that can be laid under the window. It outlives the plates it was made on.
+#[derive(Clone)]
+struct Finished {
+    paper: Texture,
+    show: BindGroup,
+    lay: Lay,
+}
+/// The print being made: how far it is, and the only parts of it that change, in samples, unless all
+/// of it is new.
+struct Job {
+    at: usize,
+    whole: bool,
+    patches: Vec<Patch>,
+}
+/// A piece of the picture, from the first sample to the one after the last.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Patch {
+    pub from: [i32; 2],
+    pub to: [i32; 2],
+}
+impl Patch {
+    fn wider(self, by: f32) -> Patch {
+        let b = by.ceil() as i32;
+        Patch { from: self.from.map(|x| x - b), to: self.to.map(|x| x + b) }
+    }
+    /// The same piece in a texture that is `by` times as large, as a corner and a size.
+    fn on(self, by: f32, size: (u32, u32)) -> [u32; 4] {
+        let f = |x: i32, n: u32| ((x as f32 * by).floor().max(0.0) as u32).min(n);
+        let c = |x: i32, n: u32| ((x as f32 * by).ceil().max(0.0) as u32).min(n);
+        let (x, y) = (f(self.from[0], size.0), f(self.from[1], size.1));
+        [x, y, c(self.to[0], size.0) - x, c(self.to[1], size.1) - y]
+    }
+    fn touches(&self, o: &Patch) -> bool {
+        (0..2).all(|k| self.from[k] < o.to[k] && o.from[k] < self.to[k])
+    }
 }
 
 pub struct Press {
     shadow: RenderPipeline,
-    carve: [Option<RenderPipeline>; KINDS],
+    carve: [RenderPipeline; KINDS],
+    wipe: RenderPipeline,
     find: RenderPipeline,
     flood: RenderPipeline,
     print: RenderPipeline,
@@ -110,21 +131,25 @@ pub struct Press {
     steps: Buffer,
     window: Buffer,
     light_group: BindGroup,
-    face: TextureView,
+    face: Option<TextureView>,
     noise: TextureView,
     cmp: Sampler,
     lin: Sampler,
     rep: Sampler,
     batches: Vec<Batch>,
     plates: Option<Plates>,
-    front: usize,
-    job: Option<usize>,
+    front: Option<Finished>,
+    job: Option<Job>,
+    /// The camera of the print being made, to see which parts a patch touches.
+    vp: Mat4,
     shadows_stale: bool,
     lvp: [Mat4; 5],
     lamp: Vec3,
     pub drawn: Drawing,
     /// Milliseconds spent handing work to the driver, all in all. A software driver draws in there.
     pub submitting: f32,
+    /// How long each program took to compile, in milliseconds.
+    pub compiled: Vec<(&'static str, f32)>,
 }
 /// What the last print cost, in numbers that do not depend on the machine.
 #[derive(Clone, Copy, Default, Debug)]
@@ -132,6 +157,8 @@ pub struct Drawing {
     pub triangles: usize,
     pub shadow_triangles: usize,
     pub sent: usize,
+    /// How much of the picture was printed, from 0 to 1.
+    pub part: f32,
 }
 
 const FACES: [(Vec3, Vec3); 5] =
@@ -164,7 +191,9 @@ fn noise() -> Vec<u8> {
 }
 
 impl Press {
-    pub fn new(gpu: &Gpu, face: &[&[u8]], face_dim: u32, lamp: Vec3) -> Press {
+    /// Compile everything. It can take a while with some drivers, and may happen on any thread. The programs that lay a
+    /// print under a window of these formats are made at once, for others when they are first needed.
+    pub fn new(gpu: &Gpu, lamp: Vec3, formats: &[TextureFormat]) -> Press {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let module = |label, a: &str| {
             dev.create_shader_module(ShaderModuleDescriptor {
@@ -233,30 +262,25 @@ impl Press {
         let live = VertexBufferLayout { array_stride: 20, step_mode: VertexStepMode::Vertex, attributes: &l_at };
         let both = [Some(still), Some(live.clone())];
         let mk = |m: &ShaderModule,
-                  layout: &BindGroupLayout,
+                  layout: Option<&BindGroupLayout>,
                   vs: &str,
                   fs: Option<&str>,
                   bufs: &[Option<VertexBufferLayout>],
                   targets: &[Option<ColorTargetState>],
-                  depth: Option<DepthStencilState>,
-                  kind: f64| {
+                  depth: Option<DepthStencilState>| {
+            let groups = [layout];
             let pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &[Some(layout)],
+                bind_group_layouts: if layout.is_some() { &groups } else { &[] },
                 immediate_size: 0,
             });
-            let constants = [("KIND", kind)];
-            let options = PipelineCompilationOptions {
-                constants: if kind < 0.0 { &[] } else { &constants },
-                ..Default::default()
-            };
             dev.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(fs.unwrap_or(vs)),
                 layout: Some(&pl),
                 vertex: VertexState {
                     module: m,
                     entry_point: Some(vs),
-                    compilation_options: options.clone(),
+                    compilation_options: Default::default(),
                     buffers: bufs,
                 },
                 primitive: Default::default(),
@@ -265,7 +289,7 @@ impl Press {
                 fragment: fs.map(|e| FragmentState {
                     module: m,
                     entry_point: Some(e),
-                    compilation_options: options,
+                    compilation_options: Default::default(),
                     targets,
                 }),
                 multiview_mask: None,
@@ -288,38 +312,69 @@ impl Press {
             dst_factor: BlendFactor::OneMinusSrcAlpha,
             operation: BlendOperation::Add,
         };
-        let laid = Some(ColorTargetState {
-            format: CH,
-            blend: Some(BlendState { color: over, alpha: over }),
-            write_mask: ColorWrites::COLOR,
+        let laid = [
+            Some(ColorTargetState {
+                format: CH,
+                blend: Some(BlendState { color: over, alpha: over }),
+                write_mask: ColorWrites::COLOR,
+            }),
+            Some(ColorTargetState { format: CH, blend: None, write_mask: ColorWrites::empty() }),
+        ];
+        let two = [solid(CH), solid(CH)];
+        let cut = |entry: &'static str| mk(&sm, Some(&layouts[1]), "vs", Some(entry), &both, &two, depth(DEP, true, 0));
+        let mark =
+            |entry: &'static str| mk(&sm, Some(&layouts[1]), "vs", Some(entry), &both, &laid, depth(DEP, false, 0));
+        let flat = |l: Option<usize>, vs: &str, entry: &'static str, to: &[Option<ColorTargetState>], d| {
+            mk(&pm, l.map(|k| &layouts[k]), vs, Some(entry), &[], to, d)
+        };
+        // Compiling is the slow part, so it is shared between a few threads.
+        type Make<'a> = Box<dyn Fn() -> RenderPipeline + Send + Sync + 'a>;
+        let mut list: Vec<(&'static str, Make)> = vec![(
+            "shadow",
+            Box::new(|| {
+                mk(&sm, Some(&layouts[0]), "vs_shadow", None, &[None, Some(live.clone())], &[], depth(SHD, true, 2))
+            }),
+        )];
+        for entry in ["fs_face", "fs_cloth", "fs_hand", "fs_hair", "fs_thing", "fs_table"] {
+            list.push((entry, Box::new(move || cut(entry))));
+        }
+        for entry in ["fs_glass", "fs_mark"] {
+            list.push((entry, Box::new(move || mark(entry))));
+        }
+        let wiped = DepthStencilState { depth_compare: Some(CompareFunction::Always), ..depth(DEP, true, 0).unwrap() };
+        list.push(("fs_wipe", Box::new(|| flat(None, "vs_wipe", "fs_wipe", &two, Some(wiped.clone())))));
+        list.push(("fs_seed", Box::new(|| flat(Some(2), "vs_full", "fs_seed", &[solid(SEED)], None))));
+        list.push(("fs_flood", Box::new(|| flat(Some(3), "vs_full", "fs_flood", &[solid(SEED)], None))));
+        list.push(("fs_print", Box::new(|| flat(Some(4), "vs_full", "fs_print", &[solid(CH)], None))));
+        for f in formats {
+            list.push(("show", Box::new(|| laying(dev, &layouts[5], &show_module, *f))));
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let made = std::sync::Mutex::new(vec![]);
+        std::thread::scope(|s| {
+            for _ in 0..crate::work::threads().min(4) {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((name, f)) = list.get(k) else { break };
+                        let t = std::time::Instant::now();
+                        let p = f();
+                        made.lock().unwrap().push((k, *name, p, t.elapsed().as_secs_f32() * 1000.0));
+                    }
+                });
+            }
         });
-        let shadow = mk(&sm, &layouts[0], "vs_shadow", None, &[None, Some(live)], &[], depth(SHD, true, 2), 0.0);
-        let carve = [1.0, 13.0, 14.0, 15.0, 0.0, 3.0]
-            .map(|k| {
-                Some(mk(&sm, &layouts[1], "vs", Some("fs"), &both, &[solid(CH), solid(CH)], depth(DEP, true, 0), k))
-            })
-            .into_iter()
-            .chain(["fs_glass", "fs_mark"].map(|entry| {
-                Some(mk(
-                    &sm,
-                    &layouts[1],
-                    "vs",
-                    Some(entry),
-                    &both,
-                    &[
-                        laid.clone(),
-                        Some(ColorTargetState { format: CH, blend: None, write_mask: ColorWrites::empty() }),
-                    ],
-                    depth(DEP, false, 0),
-                    0.0,
-                ))
-            }))
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap_or_else(|_| unreachable!());
-        let find = mk(&pm, &layouts[2], "vs_full", Some("fs_seed"), &[], &[solid(SEED)], None, -1.0);
-        let flood = mk(&pm, &layouts[3], "vs_full", Some("fs_flood"), &[], &[solid(SEED)], None, -1.0);
-        let print = mk(&pm, &layouts[4], "vs_full", Some("fs_print"), &[], &[solid(CH)], None, -1.0);
+        let mut made = made.into_inner().unwrap();
+        made.sort_by_key(|m| m.0);
+        let compiled = made.iter().map(|m| (m.1, m.3)).collect();
+        // in the order they were listed
+        let mut made = made.into_iter().map(|m| m.2);
+        let mut get = || made.next().unwrap();
+        let shadow = get();
+        let carve = [(); KINDS].map(|_| get());
+        let (wipe, find, flood, print) = (get(), get(), get(), get());
+        let show = formats.iter().copied().zip(made).collect();
+        drop(list);
 
         let buffer = |size, usage| {
             dev.create_buffer(&BufferDescriptor {
@@ -340,38 +395,7 @@ impl Press {
         for (k, m) in lvp.iter().enumerate() {
             q.write_buffer(&lights, k as u64 * 256, bytemuck::bytes_of(&m.to_cols_array()));
         }
-        let picture = |w: u32, layers: u32, format, rows: &[&[u8]], bpp: u32| {
-            let t = dev.create_texture(&TextureDescriptor {
-                label: None,
-                size: Extent3d { width: w, height: w, depth_or_array_layers: layers },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-            for (l, d) in rows.iter().enumerate() {
-                q.write_texture(
-                    TexelCopyTextureInfo {
-                        texture: &t,
-                        mip_level: 0,
-                        origin: Origin3d { x: 0, y: 0, z: l as u32 },
-                        aspect: TextureAspect::All,
-                    },
-                    d,
-                    TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: Some(w) },
-                    Extent3d { width: w, height: w, depth_or_array_layers: 1 },
-                );
-            }
-            t.create_view(&TextureViewDescriptor {
-                dimension: Some(if layers > 1 { arr } else { d2 }),
-                ..Default::default()
-            })
-        };
-        let face = picture(face_dim, face.len() as u32, CH, face, 4);
-        let noise = picture(256, 1, TextureFormat::R8Unorm, &[&noise()], 1);
+        let noise = picture(gpu, 256, TextureFormat::R8Unorm, &[&noise()], 1);
         let sampler = |compare, mode| {
             dev.create_sampler(&SamplerDescriptor {
                 compare,
@@ -400,31 +424,38 @@ impl Press {
         Press {
             shadow,
             carve,
+            wipe,
             find,
             flood,
             print,
-            show: vec![],
+            show,
             show_module,
             layouts,
             globals,
             steps,
             window,
             light_group,
-            face,
+            face: None,
             noise,
             cmp,
             lin,
             rep,
             batches: vec![],
             plates: None,
-            front: 0,
+            front: None,
             job: None,
+            vp: Mat4::IDENTITY,
             shadows_stale: true,
             lvp,
             lamp,
             drawn: Drawing::default(),
             submitting: 0.0,
+            compiled,
         }
+    }
+    /// The ink charts of the faces, two layers for each person. They must be there before the first print.
+    pub fn charts(&mut self, gpu: &Gpu, face: &[&[u8]], dim: u32) {
+        self.face = Some(picture(gpu, dim, CH, face, 4));
     }
 
     // ------------------------------------------------------------ triangles
@@ -477,17 +508,11 @@ impl Press {
     }
 
     // ------------------------------------------------------------ paper
-    /// Samples a side for a print of this size.
-    fn side(q: Quality, w: f32, h: f32) -> u32 {
-        if q == Quality::High && w * h * 4.0 <= MOST { 2 } else { 1 }
-    }
-    /// How much smaller than the window's own pixels the print is.
-    pub fn scale(q: Quality, h: u32) -> f32 {
-        (q.rows() / h as f32).min(1.0)
-    }
-    /// Set up for prints of `w` by `h` pixels. `design` is print pixels per pixel of the 1080-row design.
-    pub fn paper(&mut self, gpu: &Gpu, w: u32, h: u32, design: f32, q: Quality) {
-        let ss = Self::side(q, w as f32, h as f32);
+    /// Get plates for prints of this layout. What was printed last stays under the window until a print on the new
+    /// plates is finished.
+    pub fn paper(&mut self, gpu: &Gpu, lay: &Lay) {
+        let ((w, h), side) = (lay.print(), lay.side());
+        let design = lay.design();
         let dev = &gpu.device;
         let tex = |w: u32, h: u32, l: u32, f, u| {
             dev.create_texture(&TextureDescriptor {
@@ -503,15 +528,15 @@ impl Press {
             })
         };
         let none = TextureUsages::empty();
-        let (sw, sh) = (w * ss, h * ss);
+        let (sw, sh) = lay.samples();
         let flat = |t: Texture| t.create_view(&Default::default());
         let c0 = flat(tex(sw, sh, 1, CH, none));
         let c1 = flat(tex(sw, sh, 1, CH, none));
         let depth = flat(tex(sw, sh, 1, DEP, none));
         let (hw, hh) = (sw.div_ceil(2), sh.div_ceil(2));
         let seed = [flat(tex(hw, hh, 1, SEED, none)), flat(tex(hw, hh, 1, SEED, none))];
-        let out = [(); 2].map(|_| tex(w, h, 1, CH, TextureUsages::COPY_SRC));
-        let sd = q.shadow();
+        let out = [(); 2].map(|_| tex(w, h, 1, CH, none));
+        let sd = lay.quality.shadow();
         let sh_t = tex(sd, sd, 5, SHD, none);
         let sh_all = sh_t.create_view(&TextureViewDescriptor {
             dimension: Some(TextureViewDimension::D2Array),
@@ -539,14 +564,14 @@ impl Press {
                 (0, g.clone()),
                 (1, view(&sh_all)),
                 (2, BindingResource::Sampler(&self.cmp)),
-                (3, view(&self.face)),
+                (3, view(self.face.as_ref().expect("the charts of the faces come first"))),
                 (4, BindingResource::Sampler(&self.lin)),
                 (5, view(&self.noise)),
                 (6, BindingResource::Sampler(&self.rep)),
             ],
         );
         let find = bg(2, &[(0, g.clone()), (2, view(&c1)), (3, view(&depth))]);
-        let k = design * ss as f32;
+        let k = design * side;
         // The flood has to reach as far as the widest line: seven design pixels, on the grid of half the size.
         let reach = (7.0 * k * width_scale(design) * 0.5).ceil() as u32 + 1;
         let mut steps: Vec<u32> = (0..8u32).filter(|s| 1u32 << s <= reach.div_ceil(2)).collect();
@@ -580,12 +605,17 @@ impl Press {
                 (7, BindingResource::Sampler(&self.rep)),
             ],
         );
-        let faces = [0, 1].map(|i: usize| out[i].create_view(&Default::default()));
-        let show = [0, 1].map(|i: usize| {
-            bg(
+        let out = out.map(|paper| {
+            let on = paper.create_view(&Default::default());
+            let show = bg(
                 5,
-                &[(0, self.window.as_entire_binding()), (1, view(&faces[i])), (2, BindingResource::Sampler(&self.lin))],
-            )
+                &[
+                    (0, self.window.as_entire_binding()),
+                    (1, BindingResource::TextureView(&on)),
+                    (2, BindingResource::Sampler(&self.lin)),
+                ],
+            );
+            Finished { paper, show, lay: *lay }
         });
         self.plates = Some(Plates {
             c0,
@@ -593,31 +623,45 @@ impl Press {
             depth,
             seed,
             out,
+            turn: 0,
             carve,
             find,
             flood,
             print,
-            show,
             shadows,
-            size: (w, h),
-            ss,
+            lay: *lay,
+            samples: (sw, sh),
+            side,
             k,
             steps,
+            whole: false,
         });
         self.job = None;
         self.shadows_stale = true;
     }
+    /// Is there a whole print on these plates, so that a part of it can be printed over?
+    pub fn whole(&self) -> bool {
+        self.plates.as_ref().is_some_and(|p| p.whole)
+    }
+    /// Forget what was printed: the window shows nothing but ink until the next print is finished.
+    pub fn clear(&mut self) {
+        self.front = None;
+        if let Some(p) = &mut self.plates {
+            p.whole = false;
+        }
+    }
+    /// The layout of the plates, if there are any.
+    pub fn lay(&self) -> Option<Lay> {
+        self.plates.as_ref().map(|p| p.lay)
+    }
     /// Bytes of textures and of triangles on the card.
     pub fn memory(&self) -> (usize, usize) {
         let t = self.plates.as_ref().map_or(0, |p| {
-            let (w, h, s) = (p.size.0 as usize, p.size.1 as usize, p.ss as usize);
-            let shadow = p.shadows.len() * 2 * map_area(p);
-            w * h * s * s * 12 + w * h * s * s * 2 + w * h * 8 + shadow
+            let (samples, print) = (p.samples.0 as usize * p.samples.1 as usize, p.lay.print());
+            // two plates and the depth, two grids of a quarter of the size, two prints, five maps of shadows
+            samples * 12 + samples * 2 + print.0 as usize * print.1 as usize * 8 + p.shadows.len() * 2 * map_area(p)
         });
         (t, self.batches.iter().map(|b| b.room.0 as usize * 52 + b.room.1 as usize * 4).sum())
-    }
-    pub fn samples(&self) -> usize {
-        self.plates.as_ref().map_or(0, |p| p.size.0 as usize * p.size.1 as usize * (p.ss * p.ss) as usize)
     }
 
     // ------------------------------------------------------------ printing
@@ -628,29 +672,46 @@ impl Press {
     pub fn stale(&mut self) {
         self.shadows_stale = true;
     }
-    /// Start a print. The triangles must be in place, and nothing may change until `step` says it is done.
-    pub fn begin(&mut self, gpu: &Gpu, g: &mut Globals) {
+    /// Start a print. The triangles must be in place, and nothing may change until `step` says it is done. With
+    /// `boxes` only these boxes of the room are different from the last print, and nothing in them throws a shadow.
+    pub fn begin(&mut self, gpu: &Gpu, g: &mut Globals, boxes: Option<&[(Vec3, Vec3)]>) {
         let Some(p) = &self.plates else { return };
-        g.res = [(p.size.0 * p.ss) as f32, (p.size.1 * p.ss) as f32, p.ss as f32, p.k];
-        g.flags[2] = width_scale(p.k / p.ss as f32);
+        let (w, h) = (p.samples.0 as f32, p.samples.1 as f32);
+        g.res = [w, h, p.side, p.k];
+        g.flags[2] = width_scale(p.k / p.side);
         g.lvp = self.lvp.map(|m| m.to_cols_array_2d());
         for a in &mut g.parts {
             // from the picture's own -1..1 to samples
-            a[0] = (a[0] * 0.5 + 0.5) * g.res[0];
-            a[1] = (0.5 - a[1] * 0.5) * g.res[1];
+            a[0] = (a[0] * 0.5 + 0.5) * w;
+            a[1] = (0.5 - a[1] * 0.5) * h;
         }
+        self.vp = Mat4::from_cols_array_2d(&g.vp);
+        let whole = boxes.is_none() || !p.whole || self.shadows_stale;
+        let patches = if whole { vec![] } else { patches(&self.vp, p.samples, boxes.unwrap_or_default()) };
         gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
-        self.job = Some(if self.shadows_stale { 0 } else { 1 });
+        self.job = Some(Job { at: if self.shadows_stale { 0 } else { 1 }, whole, patches });
+    }
+    /// Which bite is next: 0 shadows, 1 carving, 2 contours and paper; and how much of the picture it covers.
+    pub fn next(&self) -> Option<(usize, f32)> {
+        let (j, p) = (self.job.as_ref()?, self.plates.as_ref()?);
+        let all = p.samples.0 as f32 * p.samples.1 as f32;
+        let part = |r: &Patch| {
+            let [_, _, w, h] = r.on(1.0, p.samples);
+            w as f32 * h as f32 / all
+        };
+        Some((j.at, if j.whole { 1.0 } else { j.patches.iter().map(part).sum::<f32>().min(1.0) }))
     }
     /// The next bite of the print. True when it is finished and in front.
     pub fn step(&mut self, gpu: &Gpu) -> bool {
-        let (Some(at), Some(p)) = (self.job, &self.plates) else { return false };
+        let (Some(job), Some(p)) = (&self.job, &self.plates) else { return false };
+        let (at, whole, patches) = (job.at, job.whole, &job.patches);
         let mut e = gpu.device.create_command_encoder(&Default::default());
-        let clear = |v: Color| Operations { load: LoadOp::Clear(v), store: StoreOp::Store };
-        let depth = |view| {
+        let clear =
+            |v: Color| Operations { load: if whole { LoadOp::Clear(v) } else { LoadOp::Load }, store: StoreOp::Store };
+        let depth = |view, load| {
             Some(RenderPassDepthStencilAttachment {
                 view,
-                depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                depth_ops: Some(Operations { load, store: StoreOp::Store }),
                 stencil_ops: None,
             })
         };
@@ -659,7 +720,7 @@ impl Press {
                 let mut n = 0;
                 for (k, v) in p.shadows.iter().enumerate() {
                     let mut r = e.begin_render_pass(&RenderPassDescriptor {
-                        depth_stencil_attachment: depth(v),
+                        depth_stencil_attachment: depth(v, LoadOp::Clear(1.0)),
                         ..Default::default()
                     });
                     r.set_pipeline(&self.shadow);
@@ -690,104 +751,108 @@ impl Press {
                 };
                 let mut r = e.begin_render_pass(&RenderPassDescriptor {
                     color_attachments: &[ca(&p.c0), ca(&p.c1)],
-                    depth_stencil_attachment: depth(&p.depth),
+                    depth_stencil_attachment: depth(&p.depth, if whole { LoadOp::Clear(1.0) } else { LoadOp::Load }),
                     ..Default::default()
                 });
-                r.set_bind_group(0, &p.carve, &[]);
                 let mut n = 0;
-                for (k, pipe) in self.carve.iter().enumerate() {
-                    let Some(pipe) = pipe else { continue };
-                    r.set_pipeline(pipe);
-                    for b in &self.batches {
-                        let mut set = false;
-                        for q in b.parts.iter().filter(|q| q.kind as usize == k && !q.i.is_empty()) {
-                            if !set {
-                                r.set_vertex_buffer(0, b.still.slice(..));
-                                r.set_vertex_buffer(1, b.live.slice(..));
-                                r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
-                                set = true;
+                let all = [Patch { from: [0; 2], to: [p.samples.0 as i32, p.samples.1 as i32] }];
+                for patch in if whole { &all[..] } else { patches } {
+                    if !whole {
+                        let [x, y, w, h] = patch.on(1.0, p.samples);
+                        r.set_scissor_rect(x, y, w, h);
+                        r.set_pipeline(&self.wipe);
+                        r.draw(0..3, 0..1);
+                    }
+                    r.set_bind_group(0, &p.carve, &[]);
+                    for (k, pipe) in self.carve.iter().enumerate() {
+                        r.set_pipeline(pipe);
+                        for b in &self.batches {
+                            let mut set = false;
+                            for q in b.parts.iter().filter(|q| q.kind as usize == k && !q.i.is_empty()) {
+                                if !whole && !seen(&self.vp, p.samples, q).touches(patch) {
+                                    continue;
+                                }
+                                if !set {
+                                    r.set_vertex_buffer(0, b.still.slice(..));
+                                    r.set_vertex_buffer(1, b.live.slice(..));
+                                    r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
+                                    set = true;
+                                }
+                                r.draw_indexed(q.i.clone(), 0, 0..1);
+                                n += q.i.len() / 3;
                             }
-                            r.draw_indexed(q.i.clone(), 0, 0..1);
-                            n += q.i.len() / 3;
                         }
                     }
                 }
                 self.drawn.triangles = n;
             }
             _ => {
-                let mut full = |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], to: &TextureView| {
-                    let mut r = e.begin_render_pass(&RenderPassDescriptor {
-                        color_attachments: &[Some(RenderPassColorAttachment {
-                            view: to,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: clear(Color::BLACK),
-                        })],
-                        ..Default::default()
-                    });
-                    r.set_pipeline(pipe);
-                    r.set_bind_group(0, b, off);
-                    r.draw(0..3, 0..1);
-                };
-                full(&self.find, &p.find, &[], &p.seed[0]);
+                // A patch changes the paper as far from it as the widest line reaches, and to know the edges there
+                // they have to be looked for a little further out.
+                let wide = width_scale(p.k / p.side) * p.k;
+                let paper: Vec<Patch> = patches.iter().map(|r| r.wider(9.0 * wide + 6.0)).collect();
+                let flood = 2.0 * p.steps.iter().map(|s| 1u32 << s).sum::<u32>() as f32;
+                let edges: Vec<Patch> = paper.iter().map(|r| r.wider(8.0 * wide + 6.0 + 2.0 * flood)).collect();
+                let mut full =
+                    |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], to: &TextureView, on: &[[u32; 4]]| {
+                        let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                            color_attachments: &[Some(RenderPassColorAttachment {
+                                view: to,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: clear(Color::BLACK),
+                            })],
+                            ..Default::default()
+                        });
+                        r.set_pipeline(pipe);
+                        r.set_bind_group(0, b, off);
+                        if whole {
+                            r.draw(0..3, 0..1);
+                        }
+                        for [x, y, w, h] in on {
+                            r.set_scissor_rect(*x, *y, *w, *h);
+                            r.draw(0..3, 0..1);
+                        }
+                    };
+                let grid = (p.samples.0.div_ceil(2), p.samples.1.div_ceil(2));
+                let on: Vec<_> = edges.iter().map(|r| r.on(0.5, grid)).collect();
+                full(&self.find, &p.find, &[], &p.seed[0], &on);
                 for (i, s) in p.steps.iter().enumerate() {
-                    full(&self.flood, &p.flood[i & 1], &[s * 256], &p.seed[1 - (i & 1)]);
+                    full(&self.flood, &p.flood[i & 1], &[s * 256], &p.seed[1 - (i & 1)], &on);
                 }
-                let back = 1 - self.front;
-                full(&self.print, &p.print, &[], &p.out[back].create_view(&Default::default()));
-                self.front = back;
+                // All of a print goes on the other sheet; a patch goes over the one that is showing, in one go.
+                let turn = if whole { p.turn } else { 1 - p.turn };
+                let to = p.out[turn].paper.create_view(&Default::default());
+                let on: Vec<_> = paper.iter().map(|r| r.on(1.0 / p.side, p.lay.print())).collect();
+                full(&self.print, &p.print, &[], &to, &on);
+                self.drawn.part = self.next().map_or(1.0, |n| n.1);
             }
         }
         self.submit(gpu, e);
-        self.job = if at >= 2 { None } else { Some(at + 1) };
-        self.job.is_none()
-    }
-    /// The finished print.
-    pub fn print(&self) -> Option<&Texture> {
-        self.plates.as_ref().map(|p| &p.out[self.front])
+        if at < 2 {
+            self.job.as_mut().unwrap().at += 1;
+            return false;
+        }
+        self.job = None;
+        if whole {
+            let p = self.plates.as_mut().unwrap();
+            self.front = Some(p.out[p.turn].clone());
+            (p.turn, p.whole) = (1 - p.turn, true);
+        }
+        true
     }
 
-    /// Lay the print under the window. `at` is the place in the print that comes to the window's corner, `scale` print
-    /// pixels per window pixel, `veil` how far it is inked over.
-    pub fn show(&mut self, gpu: &Gpu, to: &TextureView, format: TextureFormat, at: [f32; 2], scale: f32, veil: f32) {
+    /// Lay the finished print under a window laid out like `lay`, or ink if there is none. `veil` is how far it is
+    /// inked over.
+    pub fn show(&mut self, gpu: &Gpu, to: &TextureView, format: TextureFormat, lay: &Lay, glance: [f32; 2], veil: f32) {
         if !self.show.iter().any(|s| s.0 == format) {
-            let dev = &gpu.device;
-            let pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[Some(&self.layouts[5])],
-                immediate_size: 0,
-            });
-            let part = |e| (Some(e), PipelineCompilationOptions::default());
-            let (v, f) = (part("vs"), part("fs"));
-            let pipe = dev.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some("show"),
-                layout: Some(&pl),
-                vertex: VertexState {
-                    module: &self.show_module,
-                    entry_point: v.0,
-                    compilation_options: v.1,
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(FragmentState {
-                    module: &self.show_module,
-                    entry_point: f.0,
-                    compilation_options: f.1,
-                    targets: &[Some(format.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-            self.show.push((format, pipe));
+            let t = std::time::Instant::now();
+            self.show.push((format, laying(&gpu.device, &self.layouts[5], &self.show_module, format)));
+            self.compiled.push(("show", t.elapsed().as_secs_f32() * 1000.0));
         }
-        let Some(p) = &self.plates else { return };
         let linear = format.remove_srgb_suffix() != format
             || matches!(format, TextureFormat::Rgba16Float | TextureFormat::Rgba32Float);
-        let exact = scale == 1.0 && at.iter().all(|a| a.fract() == 0.0);
-        let w = [at[0], at[1], scale, scale, veil, linear as u32 as f32, exact as u32 as f32, 0.0];
-        gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&w));
+        let ink = INK.map(|x| if linear { ((x + 0.055) / 1.055).powf(2.4) } else { x });
         let mut e = gpu.device.create_command_encoder(&Default::default());
         {
             let mut r = e.begin_render_pass(&RenderPassDescriptor {
@@ -795,16 +860,135 @@ impl Press {
                     view: to,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                    ops: Operations {
+                        load: LoadOp::Clear(Color { r: ink[0], g: ink[1], b: ink[2], a: 1.0 }),
+                        store: StoreOp::Store,
+                    },
                 })],
                 ..Default::default()
             });
-            r.set_pipeline(&self.show.iter().find(|s| s.0 == format).unwrap().1);
-            r.set_bind_group(0, &p.show[self.front], &[]);
-            r.draw(0..3, 0..1);
+            if let Some(f) = &self.front {
+                let (at, step) = lay.in_print(&f.lay, glance);
+                let exact = step == [1.0; 2] && at.iter().all(|a| a.fract() == 0.0);
+                let w = [at[0], at[1], step[0], step[1], veil, linear as u32 as f32, exact as u32 as f32, 0.0];
+                gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&w));
+                r.set_pipeline(&self.show.iter().find(|s| s.0 == format).unwrap().1);
+                r.set_bind_group(0, &f.show, &[]);
+                r.draw(0..3, 0..1);
+            }
         }
         self.submit(gpu, e);
     }
+}
+
+/// The program that lays a print under a window of this format.
+fn laying(dev: &Device, layout: &BindGroupLayout, module: &ShaderModule, format: TextureFormat) -> RenderPipeline {
+    let pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    dev.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("show"),
+        layout: Some(&pl),
+        vertex: VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(FragmentState {
+            module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+/// A square texture with a layer for each of `rows`, read by the programs and never changed.
+fn picture(gpu: &Gpu, w: u32, format: TextureFormat, rows: &[&[u8]], bpp: u32) -> TextureView {
+    let layers = rows.len() as u32;
+    let t = gpu.device.create_texture(&TextureDescriptor {
+        label: None,
+        size: Extent3d { width: w, height: w, depth_or_array_layers: layers },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (l, d) in rows.iter().enumerate() {
+        gpu.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &t,
+                mip_level: 0,
+                origin: Origin3d { x: 0, y: 0, z: l as u32 },
+                aspect: TextureAspect::All,
+            },
+            d,
+            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: Some(w) },
+            Extent3d { width: w, height: w, depth_or_array_layers: 1 },
+        );
+    }
+    t.create_view(&TextureViewDescriptor {
+        dimension: Some(if layers > 1 { TextureViewDimension::D2Array } else { TextureViewDimension::D2 }),
+        ..Default::default()
+    })
+}
+
+/// The rectangle of samples round some points of the room.
+fn round(vp: &Mat4, size: (u32, u32), points: impl Iterator<Item = Vec3>) -> Patch {
+    let mut r = Patch { from: [i32::MAX; 2], to: [i32::MIN; 2] };
+    for p in points {
+        let q = *vp * p.extend(1.0);
+        let at = [(q.x / q.w * 0.5 + 0.5) * size.0 as f32, (0.5 - q.y / q.w * 0.5) * size.1 as f32];
+        for (k, x) in at.into_iter().enumerate() {
+            let x = x.clamp(-1e6, 1e6);
+            r.from[k] = r.from[k].min(x.floor() as i32);
+            r.to[k] = r.to[k].max(x.ceil() as i32);
+        }
+    }
+    r
+}
+fn corners(lo: Vec3, hi: Vec3) -> impl Iterator<Item = Vec3> {
+    (0..8).map(move |k| {
+        Vec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        )
+    })
+}
+/// Where a part can be in the picture. Everywhere if it is large or not known.
+fn seen(vp: &Mat4, size: (u32, u32), q: &Part) -> Patch {
+    if q.r > 80.0 {
+        return Patch { from: [i32::MIN; 2], to: [i32::MAX; 2] };
+    }
+    round(vp, size, corners(q.at - q.r, q.at + q.r)).wider(2.0)
+}
+/// The pieces of the picture that these boxes can be in, none touching another.
+fn patches(vp: &Mat4, size: (u32, u32), boxes: &[(Vec3, Vec3)]) -> Vec<Patch> {
+    let mut all: Vec<Patch> = vec![];
+    for (lo, hi) in boxes {
+        let mut r = round(vp, size, corners(*lo, *hi)).wider(3.0);
+        for k in 0..2 {
+            let n = [size.0, size.1][k] as i32;
+            (r.from[k], r.to[k]) = (r.from[k].clamp(0, n - 1), r.to[k].clamp(1, n));
+        }
+        if r.from[0] >= r.to[0] || r.from[1] >= r.to[1] {
+            continue; // out of the picture
+        }
+        while let Some(k) = all.iter().position(|o| o.touches(&r)) {
+            let o = all.swap_remove(k);
+            for a in 0..2 {
+                (r.from[a], r.to[a]) = (r.from[a].min(o.from[a]), r.to[a].max(o.to[a]));
+            }
+        }
+        all.push(r);
+    }
+    all
 }
 
 impl Press {
@@ -815,6 +999,7 @@ impl Press {
         self.submitting += t.elapsed().as_secs_f32() * 1000.0;
     }
 }
+/// Samples of one map of shadows.
 fn map_area(p: &Plates) -> usize {
     let t = p.shadows[0].texture();
     t.width() as usize * t.height() as usize

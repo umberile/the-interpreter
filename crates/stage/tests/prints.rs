@@ -137,6 +137,116 @@ fn nothing_new_costs_nothing() {
     assert!(!st.work(gpu));
 }
 
+/// While nobody moves only the reels, the steam and the hands of the clock are printed over. Nothing may show it.
+#[test]
+fn a_patch_is_not_seen() {
+    let (gpu, st) = &mut *press();
+    let mut v = hero();
+    v.room.steam = 0.8;
+    st.print(gpu, &v);
+    let steps: [(&str, fn(&mut Room), f32); 6] = [
+        ("the steam", |r| r.drift += 0.7, 0.10),
+        ("less steam", |r| r.steam = 0.3, 0.10),
+        ("the reels", |r| r.reels += 0.9, 0.10),
+        ("the light", |r| r.recording = false, 0.04),
+        ("the tower", |r| r.tower = true, 0.04),
+        ("a minute", |r| (r.minutes, r.reels) = (r.minutes + 4.0, r.reels + 0.4), 0.14),
+    ];
+    for (what, f, most) in steps {
+        let before = st.picture(gpu);
+        f(&mut v.room);
+        let patched = print(gpu, st, &v);
+        let part = st.account().drawn.part;
+        assert!(part > 0.0 && part < most, "{what}: {part} of the picture was printed");
+        assert!(differ(&before, &patched) > 5, "{what} shows");
+        st.time(gpu, 1); // prints everything
+        assert_eq!(st.account().drawn.part, 1.0);
+        assert_eq!(differ(&patched, &st.picture(gpu)), 0, "{what} looks different when all is printed");
+    }
+    v.room.flicker += 1.0; // still at full light: nothing to be seen, nothing to be done
+    st.ask(&v);
+    while st.busy() {
+        assert!(!st.work(gpu));
+    }
+}
+
+/// The last print stays under the window until there is a new one, and everything in it stays where it belongs.
+#[test]
+fn a_window_that_changes_is_never_empty() {
+    let (gpu, st) = &mut *press();
+    let v = hero();
+    st.print(gpu, &v);
+    let light = |st: &mut Stage, w: u32| {
+        // the middle of the red light
+        let px = st.picture(gpu);
+        let (mut n, mut x, mut y) = (0.0, 0.0, 0.0);
+        for (i, p) in px.chunks_exact(4).enumerate() {
+            if !red([p[0] as i32, p[1] as i32, p[2] as i32]) {
+                continue;
+            }
+            (n, x, y) = (n + 1.0, x + (i as u32 % w) as f32, y + (i as u32 / w) as f32);
+        }
+        assert!(n > 20.0, "the window is empty");
+        [x / n, y / n]
+    };
+    type Change = fn(&Gpu, &mut Stage);
+    let changes: [(u32, Change); 5] = [
+        (800, |g, s| s.resize(g, 800, 500)),
+        (500, |g, s| s.resize(g, 500, 400)),
+        (500, |g, s| s.lower(g, 0.35)),
+        (500, |g, s| {
+            s.quality(g, Detail::Fixed(Quality::Medium));
+        }),
+        (900, |g, s| s.resize(g, 900, 380)),
+    ];
+    for (w, f) in changes {
+        f(gpu, st);
+        let old = light(st, w);
+        assert!(!st.work(gpu), "it waits until the window is left alone");
+        assert!(st.busy());
+        let t = Instant::now();
+        while !st.work(gpu) {
+            light(st, w);
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(t.elapsed() < Duration::from_secs(30), "it never ends");
+        }
+        let new = light(st, w);
+        assert!((old[0] - new[0]).abs().max((old[1] - new[1]).abs()) < 1.0, "{old:?} moved to {new:?}");
+        assert!(!st.busy());
+    }
+    st.resize(gpu, 0, 0); // put away
+    assert_eq!(st.size(), (900, 380));
+    st.lower(gpu, LOWER);
+    st.quality(gpu, Detail::Fixed(Quality::Low));
+}
+
+/// Some drivers take long over a program. The log of every test run says how long, for whichever driver ran it.
+#[test]
+fn the_press_says_how_long_it_took_to_compile() {
+    use std::io::Write;
+    let (gpu, st) = &mut *press();
+    let list: Vec<String> = st.compiled().iter().map(|(n, ms)| format!("{n} {ms:.0}")).collect();
+    assert!(list.len() >= 13);
+    // not through println, which the test runner keeps to itself
+    writeln!(std::io::stderr(), "{} compiled, in milliseconds: {}", gpu.name(), list.join(", ")).unwrap();
+}
+
+/// Finding out how fast the machine is prints somebody. That must not be the first thing the player sees.
+#[test]
+fn measuring_leaves_nothing_behind() {
+    let (gpu, _) = &mut *press();
+    let mut st = fresh(gpu, 320, 200);
+    let q = st.quality(gpu, Detail::Auto);
+    assert!(!st.busy());
+    assert_eq!(share(&st.picture(gpu), dark), 1.0);
+    let v = hero();
+    let a = print(gpu, &mut st, &v);
+    assert!(share(&a, dark) < 0.9);
+    let mut other = fresh(gpu, 320, 200);
+    other.quality(gpu, Detail::Fixed(q));
+    assert_eq!(differ(&a, &print(gpu, &mut other, &v)), 0);
+}
+
 /// The way the game does it: ask, and take one bite for every frame of the window.
 #[test]
 fn bites_make_the_same_print() {
@@ -245,6 +355,71 @@ fn a_veil_inks_the_print_over() {
     let t = gpu.target(W, H);
     st.show(gpu, &t.create_view(&Default::default()), t.format(), [0.0; 2], 1.0);
     assert_eq!(share(&gpu.read(&t), dark), 1.0);
+}
+
+/// An elbow finds its own place. It may not jump there while a chest breathes or a hand moves by a hair.
+#[test]
+fn elbows_do_not_jump() {
+    let cast = [cast::prisoner(), cast::inspector()];
+    type Move = fn(&mut Pose, f32);
+    let moves: [(&str, Move); 7] = [
+        ("breath", |p, t| p.breath = t * 2.0 - 1.0),
+        ("lean", |p, t| p.lean[0] += 16.0 * t - 8.0),
+        ("shoulder", |p, t| p.shoulder = [4.0 * t - 1.0; 2]),
+        ("wrist up", |p, t| p.arm.iter_mut().for_each(|a| a.wrist.y += 16.0 * t)),
+        ("wrist in", |p, t| p.arm.iter_mut().for_each(|a| a.wrist.x *= 1.3 - 0.6 * t)),
+        ("wrist forward", |p, t| p.arm.iter_mut().for_each(|a| a.wrist.z += 12.0 * t - 6.0)),
+        ("fingers", |p, t| {
+            p.arm.iter_mut().for_each(|a| a.fingers = glam::Quat::from_rotation_y(0.9 * t - 0.45) * a.fingers)
+        }),
+    ];
+    for (w, spec) in cast.iter().enumerate() {
+        let hero = if w == 0 { cast::prisoner_hero() } else { cast::inspector_hero() };
+        for (what, f) in &moves {
+            const N: usize = 400;
+            let mut last: Option<[[glam::Vec3; 3]; 2]> = None;
+            for k in 0..=N {
+                let mut p = hero;
+                f(&mut p, k as f32 / N as f32);
+                let now = [0, 1].map(|s| spec.arm(&p, s));
+                if let Some(l) = last {
+                    for s in 0..2 {
+                        let d = (now[s][1] - l[s][1]).length();
+                        assert!(d < 0.3, "person {w}, {what}: elbow {s} jumps {d} cm at {k}");
+                    }
+                }
+                last = Some(now);
+            }
+        }
+    }
+}
+
+#[test]
+fn any_window_can_be_printed() {
+    let lay = |size, quality| Lay { size, margin: MARGIN, lower: LOWER, quality, longest: 16384 };
+    for size in
+        [(16, 16), (960, 600), (1920, 1080), (2560, 1440), (3840, 2160), (5120, 1440), (7680, 2160), (15000, 700)]
+    {
+        let mut last = 0.0;
+        for q in Quality::ALL {
+            let l = lay(size, q);
+            let ((w, h), (pw, ph)) = (l.samples(), l.print());
+            assert!(w.max(h) <= 8191, "{size:?}: places of edges are kept in thirteen bits, {w} do not fit");
+            assert!(l.millions() < 12.6 && w >= pw && h >= ph);
+            assert!(l.millions() >= last, "{size:?}: more quality is more samples");
+            last = l.millions();
+        }
+        let small = Lay { longest: 4096, ..lay(size, Quality::High) };
+        assert!(small.samples().0.max(small.samples().1) <= 4096);
+        // the same window lies in its own print where its margin says
+        let l = lay(size, Quality::Medium);
+        let (at, step) = l.in_print(&l, [0.0; 2]);
+        assert!((at[0] / step[0] - l.margins().0 as f32).abs() < 1e-2, "{at:?} {step:?}");
+    }
+    assert!(lay((2560, 1440), Quality::High).side() > 1.3, "there is something between one sample and four");
+    assert_eq!(lay((1920, 1080), Quality::High).side(), 2.0);
+    Quality::ALL.iter().for_each(|q| assert_eq!(Quality::named(q.name()), Some(*q)));
+    assert_eq!(Quality::named("finest"), None);
 }
 
 #[test]

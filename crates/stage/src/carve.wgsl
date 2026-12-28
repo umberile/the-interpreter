@@ -5,8 +5,6 @@
 @group(0) @binding(4) var lin: sampler;
 @group(0) @binding(5) var noise_t: texture_2d<f32>;
 @group(0) @binding(6) var rep: sampler;
-// One program per material: the kind is known when it is compiled and the rest falls away.
-override KIND: i32 = 0;
 
 fn vn(p: vec2f) -> f32 { // smooth noise out of a small texture instead of arithmetic
   let i = floor(p); let f = p - i; let u = f * f * (3. - 2. * f);
@@ -104,125 +102,155 @@ fn eye(rest: vec3f, ch: CharU, side: f32) -> Ey {
   return o;
 }
 
-fn plain(v: VO, n: vec3f, kind: i32, ci: u32, id: u32) -> FO {
-  var c: vec3f;
-  if (G.flags.x > 1.5) { // the light plates as flat shapes
-    c = vec3f(.07); if (v.a.x > .24) { c = vec3f(.83, .51, .12); } if (v.a.x > .6) { c = vec3f(.92, .87, .74); }
-  } else { // clay view for judging the sculpt
-    let k = max(dot(n, normalize(vec3f(.55, .6, .6))), 0.) * .75 + .22 * (n.y * .5 + .5) + .05; c = pow(vec3f(k), vec3f(.8));
-  }
-  if (kind == 1) { let e1 = eye(v.rest, G.chars[ci], 1.); let e2 = eye(v.rest, G.chars[ci], -1.); c = mix(c, vec3f(.95), max(e1.cut, e2.cut)); c = mix(c, vec3f(.05), max(e1.ink, e2.ink)); }
-  return FO(vec4f(c, 1.), vec4f(f32(id) / 255., 0., n.xy * .5 + .5));
-}
 struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
 
-@fragment fn fs(v: VO) -> FO {
-  let mi = v.ids & 255u; let ci = (v.ids >> 8u) & 255u; let id = v.ids >> 16u;
-  let M = G.mats[mi]; var kind = KIND; if (KIND == 0) { kind = i32(M.ext.x); }
-  let vd = normalize(G.cam.xyz - v.w);
-  var n = normalize(v.n); let bk = dot(n, vd) < -.25; if (bk) { n = -n; }
-  let L = G.lamp.xyz - v.w; let dist = length(L); let l = L / dist; let ndl = dot(n, l); let fres = 1. - max(dot(n, vd), 0.);
+// What every material wants to know about a point. Each has a program of its own, so that none is long to compile.
+struct Here { mi: u32, ci: u32, id: u32, M: MatU, n: vec3f, l: vec3f, dist: f32, ndl: f32, fres: f32, seed: f32 }
+fn here(v: VO) -> Here {
+  var h: Here; h.mi = v.ids & 255u; h.ci = (v.ids >> 8u) & 255u; h.id = v.ids >> 16u; h.M = G.mats[h.mi]; h.seed = f32(h.id) * 3.7;
+  let vd = normalize(G.cam.xyz - v.w); h.n = normalize(v.n); if (dot(h.n, vd) < -.25) { h.n = -h.n; }
+  let L = G.lamp.xyz - v.w; h.dist = length(L); h.l = L / h.dist; h.ndl = dot(h.n, h.l); h.fres = 1. - max(dot(h.n, vd), 0.);
+  return h;
+}
+// How much lamp reaches the point: the tone, and the lamp's own part of it. `sh` is 0 in somebody's shadow.
+struct Lamp { tone: f32, key: f32 }
+fn lamp(v: VO, h: Here, sh: f32) -> Lamp {
+  let fall = min(pow(G.lamp2.y / h.dist, G.lamp2.z), 1.6);
+  var cone = ss(G.lamp.w - .02, G.lamp.w + .02, h.l.y); if (h.id < 42u) { cone = mix(.62, 1., cone); }
+  let ao = v.a.x; let key = max(h.ndl, 0.) * sh * cone * fall * G.lamp2.x * mix(ao, 1., .35);
+  return Lamp((key + G.fill.w * pow(max(dot(h.n, G.fill.xyz) * .5 + .5, 0.), 2.) * ao * h.M.ext.y) * v.a.y, key);
+}
+fn above(v: VO, h: Here) -> vec3f { return v.w + h.n * .35 + h.l * .25; }
+struct Two { key: f32, amber: f32 }
+// The black block and the amber block, cut along `st` as far as the tone says.
+fn cuts(st: vec2f, tone: f32, h: Here, wild: f32) -> Two {
+  let M = h.M; let w = ss(M.key.x, M.key.y, tone); let wa = ss(M.amb.x, M.amb.y, tone);
+  return Two(gouge(st, w, M.key.z, M.key.w, h.seed, wild), gouge(st + vec2f(M.key.z * .5, 1.3), wa, M.key.z * M.amb.z, M.key.w * 1.3, h.seed + 5., wild * .5));
+}
+fn carved(cut: f32, amber: f32, red: f32, tone: f32, h: Here) -> FO {
+  return FO(vec4f(cut, amber, red, tone), vec4f(f32(h.id) / 255., h.M.ext.w, h.n.xy * .5 + .5));
+}
+// Views for judging the sculpt: clay, or the shapes of light as flat colours.
+fn plain(v: VO, h: Here) -> FO {
+  var c: vec3f;
+  if (G.flags.x > 1.5) { c = vec3f(.07); if (v.a.x > .24) { c = vec3f(.83, .51, .12); } if (v.a.x > .6) { c = vec3f(.92, .87, .74); } }
+  else { let k = max(dot(h.n, normalize(vec3f(.55, .6, .6))), 0.) * .75 + .22 * (h.n.y * .5 + .5) + .05; c = pow(vec3f(k), vec3f(.8)); }
+  return FO(vec4f(c, 1.), vec4f(f32(h.id) / 255., 0., h.n.xy * .5 + .5));
+}
 
-  if (G.flags.x > .5) { return plain(v, n, kind, ci, id); }
-
-  // --- tone: how much lamp reaches this point
-  let fall = min(pow(G.lamp2.y / dist, G.lamp2.z), 1.6);
-  var tone = 0.; var key = 0.;
-  if (kind == 1) { tone = v.a.x * G.lamp2.w; } else if (kind != 4 && kind != 5 && kind != 10 && kind != 11) {
-    let at = v.w + n * .35 + l * .25; var sh = 1.; if (id < 120u) { sh = lamp_shadow(at); } // nobody's shadow reaches the stove: it would be lost
-    if (KIND == 3) { for (var k = 0; k < 6; k++) { let q = f32(k) * 1.0472; sh = min(sh, lamp_tap(at + vec3f(cos(q), 0., sin(q)) * 1.8)); } } // no pinholes of light between an arm and a chest
-    var cone = ss(G.lamp.w - .02, G.lamp.w + .02, l.y); if (id < 42u) { cone = mix(.62, 1., cone); }
-    let ao = v.a.x; key = max(ndl, 0.) * sh * cone * fall * G.lamp2.x * mix(ao, 1., .35);
-    tone = (key + G.fill.w * pow(max(dot(n, G.fill.xyz) * .5 + .5, 0.), 2.) * ao * M.ext.y) * v.a.y;
+@fragment fn fs_face(v: VO) -> FO {
+  let h = here(v); let M = h.M; let ch = G.chars[h.ci]; let R = v.rest; let tone = v.a.x * G.lamp2.w; let pitch = M.key.z;
+  if (G.flags.x > .5) {
+    var o = plain(v, h); let e1 = eye(R, ch, 1.); let e2 = eye(R, ch, -1.);
+    o.c = vec4f(mix(mix(o.c.xyz, vec3f(.95), max(e1.cut, e2.cut)), vec3f(.05), max(e1.ink, e2.ink)), 1.); return o;
   }
-
-  var st = v.st; var pitch = M.key.z; var len = M.key.w; var seed = f32(id) * 3.7;
-  if (kind == 3) { tone *= 1. - ss(9., 27., v.w.z + 7. * vn(vec2f(v.w.x * .11, 3.)) + .10 * abs(v.w.x)); }
-  var red = 0.; var cut = 0.; var acut = 0.; var line = M.ext.w;
-
-  if (kind == 1) {
-    // ---------------------------------------------------------------- a face
-    let ch = G.chars[ci]; let R = v.rest; let th = atan2(R.x, R.z + 1.);
-    let uv = vec2f(th / 4. + .5, (R.y + 14.) / 24.);
-    let k0 = (textureSampleLevel(face_t, lin, uv, i32(ci) * 2, 0.) - .5) * .8;
-    let k1 = (textureSampleLevel(face_t, lin, uv, i32(ci) * 2 + 1, 0.) - .5) * .8;
-    // Marks follow the form: arched over the brow, rising from the mouth to the ear on the cheek, round the neck.
-    let at = abs(th); let low = ss(1.5, -1.5, R.y) * ss(-13., -10., R.y);
-    let phi = R.y + mix(1.5 * at * at, -2.6 * max(at - .30, 0.), low);
-    st = vec2f(phi, th * 8.);
-    let w = ss(M.key.x, M.key.y, tone); cut = gouge(st, w, pitch, len, seed, .25);
-    let wa = ss(M.amb.x, M.amb.y, tone); acut = gouge(st + vec2f(pitch * .5, 1.3), wa, pitch * M.amb.z, len * 1.3, seed + 5., .25);
-    let rag = (vn(R.xy * 7.) - .5) * .05;
-    var hair = 0.;
-    if (ch.style.x > 0.) { hair = aast(k1.z + (vn(vec2f(th * 26., R.y * 1.5)) - .5) * .10); if (at > 1.99) { hair = 1.; } }
-    cut *= 1. - hair; acut *= 1. - hair;
-    // Drawn ink: always-there lines, then lines that the expression brings up.
-    var ink = aast(k0.x + rag);
-    ink = max(ink, aast(k0.y + rag - (1. - ch.ink.x) * .16));
-    ink = max(ink, aast(k0.z + rag - (1. - ch.ink.y) * .16));
-    ink = max(ink, aast(k0.w + rag - (1. - ch.ink.z) * .16));
-    ink = max(ink, aast(k1.y + rag - (1. - ch.ink.w) * .16));
-    if (R.y > 9.5) { ink = 0.; }
-    if (ch.style.y > .5) { // where an inky finger has been: a blot, and the smear it was wiped into
-      let b = R.xy - vec2f(1.5, -8.95); let l = dot(b, vec2f(.80, .60)); let q = dot(b, vec2f(-.60, .80));
-      let body = .62 - length(vec2f(l * select(1., .55, l > 0.), q * 1.35)) + (vn(R.xy * 3.1) - .5) * .30;
-      ink = max(ink, aast(min(body, (vn(vec2f(q * 7., l * .7)) - .30 + .45 * (.5 - l)) * .8)) * f32(R.z > 2.));
-    }
-    cut = min(cut, 1. - ink);
-    // Mouth interior: the strip of skin stretched between the lips when the jaw drops.
-    let ml = ch.mouth.x + ch.mouth.y * R.x * R.x; let my = R.y - ml;
-    if (abs(R.x) < ch.mouth.z + .1 && R.z > 4. && abs(my) < .13 && ch.mouth.w > .02) {
-      let up = (my + .13) / .26; cut = f32(up > .70 && abs(R.x) < ch.mouth.z * .68 && ch.mouth.w > .25); acut = 0.;
-    }
-    let e = eye(R, ch, select(-1., 1., R.x > 0.)); let lit = f32(tone > .20);
-    cut = min(cut, 1. - e.ink); if (e.cut > 0.) { cut = max(cut, e.cut); acut = max(acut * (1. - e.cut), e.cut * lit); }
-  } else if (kind == 13) {
-    // ---------------------------------------------------------------- cloth: black, with its lit edge cut clean
-    let w = ss(M.key.x, M.key.y, tone * select(.5, 1., v.a.w > .5)); cut = gouge(st, w, pitch, len, seed, M.ext.z); // the body is drawn by hand, the sleeves by the light
-    let e = ss(.02, .5, key) * .30; cut = max(cut, aast(fres - (.93 - e)) * f32(key > .05));
-    if (v.a.w > 1.) {
-      // In the black an arm is drawn by its folds: a cut along each crest, broad where it turns to the lamp, thin where
-      // it only turns up, none where it turns away. Each starts and stops at its own place round the arm.
-      let turned = ss(-.75, .55, ndl) * .85 + ss(.0, .9, n.y) * .4;
-      let run = vn(vec2f(v.rest.y * 1.15 + floor(v.st.x / 2.6 + .5) * 5.7, seed)) ;
-      let hw = (v.a.w - 1.) * turned * (ss(.30, .70, run) * .52) * (1. - ss(.25, .7, tone));
-      let pw = max(length(vec2f(dpdx(v.rest.z), dpdy(v.rest.z))), 1e-5);
-      let least = .75 * G.res.z * pw; cut = max(cut, clamp((max(hw, least) - abs(v.rest.z)) / pw + .5, 0., 1.) * f32(hw > .07));
-    }
-    if (v.a.w > .5) { let hem = max(aast(.22 - v.a.z), aast(.07 - abs(v.a.z - 1.5)) * f32(vn(v.st.yx * 1.1) > .35)); cut = max(cut, hem); } // the cuff: a turned edge and its stitching
-  } else {
-    let w = ss(M.key.x, M.key.y, tone); cut = gouge(st, w, pitch, len, seed, M.ext.z);
-    let wa = ss(M.amb.x, M.amb.y, tone); acut = gouge(st + vec2f(pitch * .5, 1.3), wa, pitch * M.amb.z, len * 1.3, seed + 5., M.ext.z * .5);
+  let th = atan2(R.x, R.z + 1.);
+  let uv = vec2f(th / 4. + .5, (R.y + 14.) / 24.);
+  let k0 = (textureSampleLevel(face_t, lin, uv, i32(h.ci) * 2, 0.) - .5) * .8;
+  let k1 = (textureSampleLevel(face_t, lin, uv, i32(h.ci) * 2 + 1, 0.) - .5) * .8;
+  // Marks follow the form: arched over the brow, rising from the mouth to the ear on the cheek, round the neck.
+  let at = abs(th); let low = ss(1.5, -1.5, R.y) * ss(-13., -10., R.y);
+  let phi = R.y + mix(1.5 * at * at, -2.6 * max(at - .30, 0.), low);
+  let st = vec2f(phi, th * 8.);
+  let w = ss(M.key.x, M.key.y, tone); var cut = gouge(st, w, pitch, M.key.w, h.seed, .25);
+  let wa = ss(M.amb.x, M.amb.y, tone); var acut = gouge(st + vec2f(pitch * .5, 1.3), wa, pitch * M.amb.z, M.key.w * 1.3, h.seed + 5., .25);
+  let rag = (vn(R.xy * 7.) - .5) * .05;
+  var hair = 0.;
+  if (ch.style.x > 0.) { hair = aast(k1.z + (vn(vec2f(th * 26., R.y * 1.5)) - .5) * .10); if (at > 1.99) { hair = 1.; } }
+  cut *= 1. - hair; acut *= 1. - hair;
+  // Drawn ink: always-there lines, then lines that the expression brings up.
+  var ink = aast(k0.x + rag);
+  ink = max(ink, aast(k0.y + rag - (1. - ch.ink.x) * .16));
+  ink = max(ink, aast(k0.z + rag - (1. - ch.ink.y) * .16));
+  ink = max(ink, aast(k0.w + rag - (1. - ch.ink.z) * .16));
+  ink = max(ink, aast(k1.y + rag - (1. - ch.ink.w) * .16));
+  if (R.y > 9.5) { ink = 0.; }
+  if (ch.style.y > .5) { // where an inky finger has been: a blot, and the smear it was wiped into
+    let b = R.xy - vec2f(1.5, -8.95); let l = dot(b, vec2f(.80, .60)); let q = dot(b, vec2f(-.60, .80));
+    let body = .62 - length(vec2f(l * select(1., .55, l > 0.), q * 1.35)) + (vn(R.xy * 3.1) - .5) * .30;
+    ink = max(ink, aast(min(body, (vn(vec2f(q * 7., l * .7)) - .30 + .45 * (.5 - l)) * .8)) * f32(R.z > 2.));
   }
-  if (kind == 14) {
-    let fw = ss(M.key.x, M.key.y, tone); if (max(v.rest.z - 10.2, v.rest.x - 5.2) + .8 * vn(v.rest.xz * 2.) > .4) { 
-      // Fingers are too small for hatching: one clean edge. Where the lamp does not reach, the whole side that faces us
-      // is cut, or only a dot would be left of each.
-      cut = aast(fw - mix(.07, .34, ss(.0, .12, key)) - .14 * (vn(v.rest.xz * vec2f(3.2, 1.1) + seed) - .5));
-    }
+  cut = min(cut, 1. - ink);
+  // Mouth interior: the strip of skin stretched between the lips when the jaw drops.
+  let ml = ch.mouth.x + ch.mouth.y * R.x * R.x; let my = R.y - ml;
+  if (abs(R.x) < ch.mouth.z + .1 && R.z > 4. && abs(my) < .13 && ch.mouth.w > .02) {
+    let up = (my + .13) / .26; cut = f32(up > .70 && abs(R.x) < ch.mouth.z * .68 && ch.mouth.w > .25); acut = 0.;
   }
-  if (kind == 14 && id >= 32u && id < 38u) {
+  let e = eye(R, ch, select(-1., 1., R.x > 0.)); let lit = f32(tone > .20);
+  cut = min(cut, 1. - e.ink); if (e.cut > 0.) { cut = max(cut, e.cut); acut = max(acut * (1. - e.cut), e.cut * lit); }
+  return carved(cut, acut, 0., tone, h);
+}
+
+// Cloth: black, with its lit edge cut clean.
+@fragment fn fs_cloth(v: VO) -> FO {
+  let h = here(v); let M = h.M; if (G.flags.x > .5) { return plain(v, h); }
+  let t = lamp(v, h, lamp_shadow(above(v, h))); let tone = t.tone; let key = t.key;
+  let w = ss(M.key.x, M.key.y, tone * select(.5, 1., v.a.w > .5)); // the body is drawn by hand, the sleeves by the light
+  var cut = gouge(v.st, w, M.key.z, M.key.w, h.seed, M.ext.z);
+  let e = ss(.02, .5, key) * .30; cut = max(cut, aast(h.fres - (.93 - e)) * f32(key > .05));
+  if (v.a.w > 1.) {
+    // In the black an arm is drawn by its folds: a cut along each crest, broad where it turns to the lamp, thin where
+    // it only turns up, none where it turns away. Each starts and stops at its own place round the arm.
+    let turned = ss(-.75, .55, h.ndl) * .85 + ss(.0, .9, h.n.y) * .4;
+    let run = vn(vec2f(v.rest.y * 1.15 + floor(v.st.x / 2.6 + .5) * 5.7, h.seed)) ;
+    let hw = (v.a.w - 1.) * turned * (ss(.30, .70, run) * .52) * (1. - ss(.25, .7, tone));
+    let pw = max(length(vec2f(dpdx(v.rest.z), dpdy(v.rest.z))), 1e-5);
+    let least = .75 * G.res.z * pw; cut = max(cut, clamp((max(hw, least) - abs(v.rest.z)) / pw + .5, 0., 1.) * f32(hw > .07));
+  }
+  if (v.a.w > .5) { let hem = max(aast(.22 - v.a.z), aast(.07 - abs(v.a.z - 1.5)) * f32(vn(v.st.yx * 1.1) > .35)); cut = max(cut, hem); } // the cuff: a turned edge and its stitching
+  else if (v.a.w > 0.) { let ln = aast(v.a.w * (.35 + 1.1 * vn(v.rest.xy * 1.7 + v.rest.z)) - abs(v.a.z)); cut = max(cut, ln * f32(cut < .5)); } // lapel and button line
+  return carved(cut, 0., 0., tone, h);
+}
+
+@fragment fn fs_hand(v: VO) -> FO {
+  let h = here(v); let M = h.M; if (G.flags.x > .5) { return plain(v, h); }
+  let t = lamp(v, h, lamp_shadow(above(v, h))); let tone = t.tone; let r = v.rest;
+  let c = cuts(v.st, tone, h, M.ext.z); var cut = c.key;
+  let fw = ss(M.key.x, M.key.y, tone);
+  if (max(r.z - 10.2, r.x - 5.2) + .8 * vn(r.xz * 2.) > .4) {
+    // Fingers are too small for hatching: one clean edge. Where the lamp does not reach, the whole side that faces us
+    // is cut, or only a dot would be left of each.
+    cut = aast(fw - mix(.07, .34, ss(.0, .12, t.key)) - .14 * (vn(r.xz * vec2f(3.2, 1.1) + h.seed) - .5));
+  }
+  if (h.id >= 32u && h.id < 38u) {
     // The writing hand of the inspector: ink on the sides of the first two fingers and the thumb, in the creases first.
-    let f = id - 32u; let r = v.rest; var far = -1.;
+    let f = h.id - 32u; var far = -1.;
     if (f == 1u || f == 2u) { far = r.z - 14.6; } else if (f == 5u) { far = r.x - 5.7; }
     let blot = vn(r.xz * vec2f(1.9, 1.3) + 5.) * .65 + vn(r.xz * 5.3) * .35;
     cut = min(cut, 1. - aast((blot - .67 + .04 * min(far, 2.)) * .8) * f32(far > 0.));
   }
-  if (kind != 1 && v.a.w > 0. && v.a.w < .5) {
-    let ln = aast(v.a.w * (.35 + 1.1 * vn(v.rest.xy * 1.7 + v.rest.z)) - abs(v.a.z));
-    if (kind != 13) { cut = min(cut, 1. - ln); } else { cut = max(cut, ln * f32(cut < .5)); }
-  }
+  return carved(cut, c.amber, 0., tone, h);
+}
+
+@fragment fn fs_hair(v: VO) -> FO {
+  let h = here(v); if (G.flags.x > .5) { return plain(v, h); }
+  let t = lamp(v, h, lamp_shadow(above(v, h))); let c = cuts(v.st, t.tone, h, h.M.ext.z); return carved(c.key, c.amber, 0., t.tone, h);
+}
+
+@fragment fn fs_table(v: VO) -> FO {
+  let h = here(v); if (G.flags.x > .5) { return plain(v, h); }
+  let at = above(v, h); var sh = lamp_shadow(at);
+  for (var k = 0; k < 6; k++) { let q = f32(k) * 1.0472; sh = min(sh, lamp_tap(at + vec3f(cos(q), 0., sin(q)) * 1.8)); } // no pinholes of light between an arm and a chest
+  let tone = lamp(v, h, sh).tone * (1. - ss(9., 27., v.w.z + 7. * vn(vec2f(v.w.x * .11, 3.)) + .10 * abs(v.w.x)));
+  let c = cuts(v.st, tone, h, h.M.ext.z); return carved(c.key, c.amber, 0., tone, h);
+}
+
+@fragment fn fs_thing(v: VO) -> FO {
+  let h = here(v); let M = h.M; let kind = i32(M.ext.x);
+  if (G.flags.x > .5) { return plain(v, h); }
+  if (kind == 4) { return carved(M.key.y, M.key.x, 0., 0., h); }
+  if (kind == 5) { return carved(0., 0., 1., 0., h); }
+  if (kind == 10) { return carved(f32(vn(v.st.yx * vec2f(.22, .9) + h.seed) > 0.5 - M.key.x), 0., 0., 0., h); } // a line cut straight into the dark
+  if (kind == 11) { let r = length(v.rest.xz); return carved(1., gouge(vec2f(atan2(v.rest.x, v.rest.z) * 7., r), ss(11.2, 6.2, r), .8, 9., 2., .5), 0., 0., h); } // the lamp's own light
+  var sh = 1.; if (h.id < 120u) { sh = lamp_shadow(above(v, h)); } // nobody's shadow reaches the stove: it would be lost
+  let tone = lamp(v, h, sh).tone; let c = cuts(v.st, tone, h, M.ext.z); var cut = c.key;
   if (kind == 8) { let k = fract(v.st.x / 1.25); let e = min(k, 1. - k) * 1.25; cut = min(cut, 1. - aast(.045 - e) * f32(abs(v.st.y) > 1.2 && tone > M.key.y)); } // ruled, where the page is light enough to show it
   if (kind == 9) { // reel flange: three windows show the tape wound inside
     let q = v.rest.xz; let r = length(q); let a3 = abs(fract(atan2(q.x, q.y) / 6.28318 * 3.) - .5) * 2.;
     let win = min(min(r - 1.75, 4.15 - r), (a3 - .30) * r * .9);
     cut *= 1. - aast(win); let e = min(abs(r - 1.2), abs(r - 4.75)); cut *= 1. - aast(.07 - e);
   }
-  if (kind == 10) { cut = f32(vn(v.st.yx * vec2f(.22, .9) + seed) > 0.5 - M.key.x) ; acut = 0.; } // a line cut straight into the dark
-  if (kind == 4) { cut = M.key.y; acut = M.key.x; }
-  if (kind == 11) { let r = length(v.rest.xz); cut = 1.; acut = gouge(vec2f(atan2(v.rest.x, v.rest.z) * 7., r), ss(11.2, 6.2, r), .8, 9., 2., .5); } // the lamp's own light
-  if (kind == 5) { cut = 0.; acut = 0.; red = 1.; }
-  return FO(vec4f(cut, acut, red, tone), vec4f(f32(id) / 255., line, n.xy * .5 + .5));
+  return carved(cut, c.amber, 0., tone, h);
 }
 
 // An authored mark: a thin strip lying on what it is cut into. Its edge is a true coverage, and it never gets thinner

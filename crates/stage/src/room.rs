@@ -475,20 +475,27 @@ fn kettle(g: &mut Geo, m: &Mat4) {
     g.pipe(&k, &arc, 8, IRON, STOVE + 5);
 }
 const SPOUT: Vec3 = Vec3::new(11.8, -5.9, 0.0);
-/// What moves without a hand: clock hands, reels, light, bulb, steam, the lamp on the tower.
-pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
+/// What moves without a hand: the hands of the clock, the reels, the recorder's light, the bulb, the lamp on the
+/// tower, the steam. Each for itself, so that the press can tell where something changed.
+pub const MOVING: usize = 6;
+pub fn moving(r: &Room, lamp: Vec3) -> [Geo; MOVING] {
     let id = Mat4::IDENTITY;
+    let mut all: [Geo; MOVING] = Default::default();
+    let [clock_g, reels_g, light_g, lamp_g, tower_g, steam_g] = &mut all;
+    let g = clock_g;
     let c = clock();
     let hand = |g: &mut Geo, a: f32, l: f32, w: f32, id: u32| {
         g.boxm(&(c * Mat4::from_rotation_y(-a + PI)), v(0., 2.4, l * 0.40), v(w, 0.2, l * 0.60), CUT, id);
     };
     hand(g, r.minutes / 60.0 * TAU, 9.4, 0.36, CLOCK + 3);
     hand(g, r.minutes / 720.0 * TAU, 6.2, 0.62, CLOCK + 4);
+    let g = reels_g;
     for k in 0..2 {
         let (m, i) = (reel(k, r.reels), RECORDER + 3 + k as u32 * 4);
         g.lathe(&m, &[(0.75, 1.65), (5.1, 1.65), (5.1, 1.45)], 72, REEL, i + 1);
         g.lathe(&m, &[(0.0, 2.6), (0.6, 2.6), (0.75, 1.65)], 16, DARK, i + 2);
     }
+    let g = light_g;
     let l = light();
     if r.recording {
         g.lathe(&l, &[(0.0, 1.7), (0.75, 1.5), (1.3, 1.0), (1.35, 0.2)], 24, RED, LIGHT_ID + 1);
@@ -503,6 +510,7 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
         g.lathe(&l, &[(0.0, 1.5), (0.75, 1.4), (1.2, 1.0)], 24, INKED, LIGHT_ID + 1);
     }
     // the bulb and the light it throws on the wall: long wedges, wide at the lamp, gone before they reach a head
+    let g = lamp_g;
     let sh = shade(lamp);
     let b = r.lamp.clamp(0.0, 1.0);
     let bulb: Vec<(f32, f32)> = (0..=12)
@@ -516,6 +524,7 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
         g.lathe(&sh, &[(9.0, 0.35), (2.9, 5.2), (0.0, 5.4)], 56, INSIDE, LAMP_ID + 2);
         rays(g, lamp, b);
     }
+    let g = tower_g;
     if r.tower {
         let t = WINDOW + v(TOWER.0, TOWER.1, 0.6);
         let m = Mat4::from_translation(t) * Mat4::from_rotation_x(PI / 2.0);
@@ -532,6 +541,7 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
             );
         }
     }
+    let g = steam_g;
     if r.steam > 0.02
         && let Some(k) = r.things[Thing::Kettle as usize]
     {
@@ -560,6 +570,7 @@ pub fn moving(g: &mut Geo, r: &Room, lamp: Vec3) {
             }
         }
     }
+    all
 }
 fn rays(g: &mut Geo, lamp: Vec3, b: f32) {
     let c = v(lamp.x * 1.7, lamp.y * 1.05, WZ + 0.6);

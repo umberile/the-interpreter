@@ -16,6 +16,13 @@ fn vn(p: vec2f) -> f32 {
 @vertex fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return vec4f(p * 2. - 1., 0., 1.);
 }
+// A piece of the plates made new: nothing cut, nothing near.
+struct New { @location(0) a: vec4f, @location(1) b: vec4f }
+@vertex fn vs_wipe(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return vec4f(p * 2. - 1., 1., 1.);
+}
+@fragment fn fs_wipe() -> New { return New(vec4f(0.), vec4f(0.)); }
+
 fn lind(p: vec2i) -> f32 { let z = textureLoad(dt, p, 0); return 4. * 420. / (420. - z * 416.); }
 fn palm(a: i32) -> bool { return a == 7 || a == 13 || a == 26 || a == 32; }
 // a finger growing out of its own palm is not an edge
@@ -102,7 +109,7 @@ fn near(p: vec2f, reach: f32) -> Edge {
 }
 
 @fragment fn fs_print(@builtin(position) q: vec4f) -> @location(0) vec4f {
-  let S = G.res.z; let n = i32(S); let K = G.res.w; let KL = K * G.flags.z;
+  let S = G.res.z; let n = i32(ceil(S)); let K = G.res.w; let KL = K * G.flags.z;
   let P = floor(q.xy) * S; // first sample of this pixel
   if (G.flags.x > .5) { return vec4f(plate(P + S * .5).xyz, 1.); }
   // Edges wander like cut lino. The wandering belongs to the thing that is cut and travels with it: an edge that
@@ -117,7 +124,7 @@ fn near(p: vec2f, reach: f32) -> Edge {
   let lp = G.vp * vec4f(G.lamp.xyz, 1.); let lamp = vec2f(lp.x / lp.w * .5 + .5, .5 - lp.y / lp.w * .5) * G.res.xy;
   var acc = vec3f(0.);
   for (var y = 0; y < n; y++) { for (var x = 0; x < n; x++) {
-    let pk = P + vec2f(f32(x), f32(y)) + .5 + rag;
+    let pk = P + (vec2f(f32(x), f32(y)) + .5) * S / f32(n) + rag;
     var key = ink(plate(pk).x); var amber = ink(plate(pk + vec2f(2.1, -1.4) * KL).y); let red = ink(plate(pk + vec2f(-1.2, 1.) * KL).z);
     let sd = near(pk, 7. * KL);
     if (sd.d < 7. * KL) {
@@ -142,5 +149,5 @@ fn near(p: vec2f, reach: f32) -> Edge {
     var col = mix(AMBER * (1. + .06 * grain + fib), PAPER * (1. + fib), amber);
     acc += mix(mix(INK * (1. + .9 * grain), col, key), RED, red); // the red block goes over both
   } }
-  return vec4f(acc / (S * S), 1.);
+  return vec4f(acc / f32(n * n), 1.);
 }

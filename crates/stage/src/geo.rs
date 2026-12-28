@@ -135,6 +135,16 @@ impl Geo {
         }
         self.i.extend(idx.iter().map(|i| i + b));
     }
+    /// The smallest box round it, if there is anything in it.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.v.iter().map(|q| Vec3::from(q.pos)).map(|p| (p, p)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+    /// Would it look the same?
+    pub fn same(&self, o: &Geo) -> bool {
+        self.i == o.i
+            && self.v.len() == o.v.len()
+            && self.v.iter().zip(&o.v).all(|(a, b)| a.pos == b.pos && a.ids == b.ids)
+    }
 }
 impl Mesh {
     /// Take in what a builder made, sorted by material.
