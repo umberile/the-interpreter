@@ -52,7 +52,7 @@ pub fn measure(a: &Actor, before: Option<&Pose>) -> Sizes {
         let f = a.pose.arm[k].fingers.normalize();
         o.bend[s] = (j[2] - j[1]).normalize().dot(f).clamp(-1.0, 1.0).acos().to_degrees();
         let mid = j[1].lerp(j[2], 0.6);
-        o.sleeve[s] = (3.0 - solid.table(mid)).max(0.0);
+        o.sleeve[s] = if j[2].y < 3.0 { 0.0 } else { (3.0 - solid.table(mid)).max(0.0) };
         o.sunk[s] = (3.0 - solid.trunk(j[1].lerp(j[2], 0.7))).max(0.0);
         if let Some(b) = before {
             let was = at(b, k);

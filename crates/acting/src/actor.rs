@@ -114,6 +114,8 @@ pub struct Actor {
     look: Look,
     head: [f32; 2],
     turn: Turn,
+    /// How far the head may go down.
+    bow: f32,
     blink: Option<i64>,
     next_blink: i64,
     breath: f32,
@@ -138,8 +140,8 @@ pub const STEP: Look = Look {
     roll: 8.0,
     frown: 0.8,
     wide: 0.9,
-    jaw: 0.5,
-    press: 0.9,
+    jaw: 0.75,
+    press: 1.2,
     upper_lip: 0.8,
     pout: 0.8,
     cheek: 0.7,
@@ -229,6 +231,7 @@ impl Actor {
             count: 0,
             look,
             head: [0.0; 2],
+            bow: 17.0,
             turn: Turn { to: wish.gaze, from: [0.0; 2], start: -100, prints: 1.0 },
             blink: None,
             next_blink: 20,
@@ -486,12 +489,17 @@ impl Actor {
         }
         // --- the mouth
         if let Some(m) = w.mouth {
-            let shut = m.open < 0.06;
-            want.jaw += m.open * 0.42;
-            want.wide += if shut { 0.0 } else { 0.22 - m.round * 0.95 };
-            want.pout += m.round * 0.45;
-            want.press = if shut { want.press + 0.25 } else { want.press * 0.2 };
-            want.upper_lip += m.open * 0.15;
+            // Four drawings of a mouth, as print makers would cut them: shut, a gap, open, wide. A voice opens
+            // it less than an eye needs from across the room.
+            let k = [0.08, 0.20, 0.48].iter().filter(|x| m.open >= **x).count();
+            let jaw = [0.0, 0.17, 0.38, 0.62][k];
+            let round = m.round * [0.0, 1.0, 1.0, 0.5][k];
+            want.jaw = want.jaw * 0.4 + jaw;
+            want.wide += [0.0, 0.10, 0.22, 0.32][k] - round * 1.05;
+            want.pout += round * 0.55;
+            want.press = if k == 0 { want.press + 0.30 } else { want.press * 0.15 };
+            want.upper_lip += [0.0, 0.10, 0.20, 0.30][k] * (1.0 - round);
+            want.cheek += [0.0, 0.0, 0.05, 0.12][k];
         }
         // --- where they look. Eyes at once, the head a print later.
         let mut gaze = w.gaze;
@@ -503,6 +511,10 @@ impl Actor {
                     gaze = g;
                 }
             }
+        }
+        // Who writes needs room between the belly and the paper.
+        if self.pencil {
+            want.lean[0] = want.lean[0].min(7.0);
         }
         // The body gets there first, then the head finds its way from it.
         let mut look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
@@ -543,7 +555,10 @@ impl Actor {
         let mut face = look;
         face.yaw += self.head[0];
         // A head that is bowed any further is only hair.
-        let bow = if who == Who::Inspector { 17.0 } else { 23.0 };
+        // And who speaks lets the mouth be seen.
+        let bow = if who == Who::Inspector { [17.0, 11.0] } else { [23.0, 13.0] }[w.mouth.is_some() as usize];
+        self.bow += (bow - self.bow).clamp(-2.5, 2.5);
+        let bow = self.bow;
         face.pitch = (face.pitch + self.head[1]).clamp(-22.0, bow);
         face.roll -= self.head[0] * 0.07;
         // --- blinks

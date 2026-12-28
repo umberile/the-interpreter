@@ -10,6 +10,8 @@ use interp_stage::rig::arm_joints;
 
 /// The furthest a wrist goes from one print to the next, in centimetres. More would be a hole in the drawing.
 pub const STRIDE: f32 = 12.0;
+/// And the furthest it turns, in radians.
+const TWIRL: f32 = 1.0;
 /// How far soft hands press into each other, and how far when one is laid on the other.
 pub const PRESS: f32 = 0.7;
 pub const GRASP: f32 = 2.2;
@@ -67,10 +69,16 @@ fn along(w: &Way, goal: &Hand, n: f32) -> Hand {
     let mut at = w.from.at.lerp(goal.at, e) + w.lift * arc + glide;
     // Into the lap: back over the edge of the table first, then down. And out again the other way round.
     let (a, b) = (w.from.at.y, goal.at.y);
+    let c = e.clamp(0.0, 1.0);
+    let (early, late) = (1.0 - (1.0 - c).powi(4), c.powi(4));
+    let level = |k: f32, y: f32| {
+        let q = w.from.at.lerp(goal.at, k) + glide;
+        vec3(q.x, y + 2.0 * arc, q.z)
+    };
     if b < -1.0 && a > -1.0 {
-        at.y = a + (b - a) * e.clamp(0.0, 1.0).powi(4) + 2.0 * arc;
+        at = level(1.0 - (1.0 - c).powi(2), a + (b - a) * late);
     } else if a < -1.0 && b > -1.0 {
-        at.y = a + (b - a) * (1.0 - (1.0 - e.clamp(0.0, 1.0)).powi(4)) + 2.0 * arc;
+        at = level(c.powi(2), a + (b - a) * early);
     }
     Hand { at, turn: w.from.turn.slerp(goal.turn, turn).normalize(), pose }
 }
@@ -127,7 +135,7 @@ pub fn step(
             continue;
         }
         let from = limbs[s].hand;
-        let d = (goals[s].at - from.at).length() + from.turn.angle_between(goals[s].turn) * 7.0;
+        let d = (goals[s].at - from.at).length() + from.turn.angle_between(goals[s].turn) * 9.0;
         let prints = orders[s].prints.unwrap_or(3.0 + (d / 8.0).min(4.0)).max(d / STRIDE * 1.4).max(1.0).round();
         let mut way =
             Way { from, speed: limbs[s].speed, start: print - 1, prints, pace: orders[s].pace, lift: Vec3::ZERO };
@@ -246,6 +254,11 @@ pub fn step(
         if d.length() > STRIDE && limbs[s].key != 0 {
             d = d.normalize() * STRIDE;
             next[s].at = limbs[s].hand.at + d;
+        }
+        // Nor does it turn over in one.
+        let over = limbs[s].hand.turn.angle_between(next[s].turn);
+        if over > TWIRL && limbs[s].key != 0 {
+            next[s].turn = limbs[s].hand.turn.slerp(next[s].turn, TWIRL / over).normalize();
         }
         let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow);
         let at_elbow = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir))[1];

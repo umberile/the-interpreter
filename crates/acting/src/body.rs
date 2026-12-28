@@ -107,6 +107,8 @@ pub fn between(a: &[Stick], b: &[Stick]) -> (f32, Vec3) {
 
 /// How far an elbow swings round its arm in one print, in radians.
 const SWING: f32 = 0.6;
+/// How far it goes altogether, in centimetres, if it can be helped.
+const REACH: f32 = 13.0;
 /// Degrees a wrist bends without looking broken.
 pub const BEND: f32 = 56.0;
 
@@ -143,10 +145,10 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
         }
         // Nobody lifts an elbow over their shoulder without a reason.
         c += (e.y - shoulder.y + 3.0).max(0.0) * 0.07;
-        for k in [0.0, 0.4, 0.75] {
+        for (k, much) in [(0.0, 0.08), (0.4, 0.14), (0.75, 0.16)] {
             let q = e.lerp(w, k);
             if !in_lap(q) {
-                c += (3.2 - q.y).max(0.0) * 0.08;
+                c += (3.2 - q.y).max(0.0) * much;
             }
         }
         c
@@ -168,11 +170,17 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
             best = (c, t);
         }
     }
-    let t = match from {
-        Some(f) => f + ((best.1 - f + 3.0 * PI).rem_euclid(TAU) - PI).clamp(-SWING, SWING),
-        None => best.1,
-    };
-    Quat::from_axis_angle(dn, t) * base
+    let (Some(f), Some(was)) = (from, was) else { return Quat::from_axis_angle(dn, best.1) * base };
+    let mut by = ((best.1 - f + 3.0 * PI).rem_euclid(TAU) - PI).clamp(-SWING, SWING);
+    // Not further than an eye follows, on top of where the hand takes it anyway.
+    for _ in 0..4 {
+        let dir = Quat::from_axis_angle(dn, f + by) * base;
+        if (shoulder + dn * ca + dir * hgt - was).length() < REACH {
+            break;
+        }
+        by *= 0.5;
+    }
+    Quat::from_axis_angle(dn, f + by) * base
 }
 
 /// The turn a hand needs for the wrist to bear it (see `BEND`), going on touching what it touches.

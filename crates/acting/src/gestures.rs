@@ -93,7 +93,7 @@ fn air(side: usize, x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p: HandPos
 /// Past the edge of the table, fingers down, on the way into the lap or out of it.
 fn edge(side: usize) -> Hold {
     let k = if side == FAR { 1.0 } else { -1.0 };
-    hold(On::Seat, By::Wrist, [13.0 * k, 4.0, 16.5], [-0.45 * k, -0.80, 0.30], [0.1 * k, 0.35, 0.93], RELAX)
+    hold(On::Seat, By::Wrist, [13.0 * k, 5.0, 13.5], [-0.45 * k, -0.85, 0.22], [0.1 * k, 0.35, 0.93], RELAX)
 }
 /// The hand on a loose sheet: `p` is where the fingertips are.
 fn sheet_tips(p: Vec3) -> Hold {
@@ -1445,7 +1445,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "push_away" => {
             // Something is in front of them that they will not have.
             let h =
-                |x: f32, z: f32| hold(On::Room, By::Palm, [x, 4.2, z], [0.10, 0.90, 0.40], [-0.95, 0.15, -0.25], PALM);
+                |x: f32, z: f32| hold(On::Room, By::Palm, [x, 8.4, z], [0.10, 0.90, 0.40], [-0.95, 0.15, -0.25], PALM);
             let (a, b) = s.pick(((-25.0, 17.0), (-14.0, 19.0)), ((-28.0, 17.0), (-17.0, 19.0)));
             Score::new(2.3)
                 .eyes(0.0, At::Hands, 0.5)
@@ -1626,7 +1626,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                         ..Z
                     },
                 )
-                .hand(NEAR, 0.25, 0.75, grip)
+                .hand(NEAR, 0.08, 0.85, grip)
                 .hand(NEAR, 1.5, 0.35, grip.moved([0.0, 2.0, 0.0]))
                 .hand(NEAR, 2.0, 0.35, grip)
                 .body(

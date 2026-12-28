@@ -108,7 +108,9 @@ pub fn mouth(s: Option<&Speech>, p: &Plan, t: f32, dt: f32, was: f32) -> Option<
         let w = &s.mouth[at(t)..at(t + dt).max(at(t) + 1).min(s.mouth.len())];
         let least = w.iter().min_by(|a, b| a.open.total_cmp(&b.open))?;
         let most = w.iter().max_by(|a, b| a.open.total_cmp(&b.open))?;
-        return Some(if least.open < 0.06 && was >= 0.06 { *least } else { *most });
+        let shut = least.open < 0.08 && was >= 0.08;
+        // Otherwise whichever is more of a change: a mouth that stays as it is does not speak.
+        return Some(if shut || (was - least.open).abs() > (was - most.open).abs() { *least } else { *most });
     }
     // Nobody hears it: open and shut with the syllables of the words.
     let i = p.words.iter().rposition(|w| *w <= t + dt * 0.5)?;
@@ -361,12 +363,12 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         // --- the head
         let open = !matches!(live.tone, Tone::Hard | Tone::Cold | Tone::Bitter) && !live.shows.contains(&Show::Anger);
         for (i, s) in hits.iter().enumerate() {
-            let w = s.weight * if his { 1.0 } else { 0.7 };
+            let w = s.weight * if his { 1.15 } else { 0.85 };
             flip = !flip;
             let side = if flip { 1.0 } else { -1.0 };
-            let mut l = Look { pitch: 4.5 * w, neck: [1.6 * w, 0.0], roll: side * d.within(0.5, 2.6) * w, ..Z };
+            let mut l = Look { pitch: 6.0 * w, neck: [2.0 * w, 0.0], roll: side * d.within(0.5, 2.6) * w, ..Z };
             if open {
-                let b = 0.42 * w;
+                let b = 0.55 * w;
                 l.brow_out = [b; 2];
                 l.brow_in = [b * 0.8; 2];
                 l.lid = [0.10 * w; 2];
