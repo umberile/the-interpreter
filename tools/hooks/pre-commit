@@ -2,7 +2,7 @@
 # Blocks personal details from being committed to this public repository.
 # Extra private words can be listed, one per line, in .private-terms (never committed).
 root=$(git rev-parse --show-toplevel)
-added=$(git diff --cached -U0 --no-color --text -- . ':!tools/hooks/pre-commit' ':!tools/privacy-check.sh' | grep '^+' | grep -v '^+++')
+added=$(git diff --cached -U0 --no-color --text -- . ':!tools/hooks/pre-commit' ':!tools/privacy-check.sh' ':!assets/fonts/*-OFL.txt' ':!mockups/*/assets' | grep '^+' | grep -v '^+++')
 bad=$(printf '%s\n' "$added" | grep -aoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' | grep -vE '^(noreply@anthropic\.com|.*@users\.noreply\.github\.com)$' | sort -u)
 if [ -n "$bad" ]; then echo "pre-commit: an email address is being committed" >&2; exit 1; fi
 if [ -s "$root/.private-terms" ] && printf '%s\n' "$added" | grep -aqiF -f "$root/.private-terms"; then

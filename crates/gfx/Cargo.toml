@@ -1,0 +1,13 @@
+[package]
+name = "interp_gfx"
+description = "Drawing: glyphs, text layout, shapes, and pictures written to files."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["wgsl", "vulkan", "dx12", "std"] }
+bytemuck = { version = "1", features = ["derive"] }
+ttf-parser = "0.25"
+png = "0.18"
+pollster = "1"
