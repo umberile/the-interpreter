@@ -2,6 +2,9 @@
 //!
 //! `view gestures OUT.png him|her WORD...`  eight keys of each gesture in a row
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
+//! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
+//! `view moods OUT.png`  the six states
+//! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! Set `LINO_MESH=1.8` for quicker sculpting, `CELL` for the width of a cell and `CUT=l,r,b,t` for another view.
 
 mod draw;
@@ -12,11 +15,13 @@ use interp_acting::actor::*;
 use interp_acting::gestures::gesture;
 use interp_acting::look::*;
 use interp_acting::measure;
+use interp_acting::rehearse::*;
 use interp_acting::room;
 use interp_acting::score::*;
 use interp_acting::things::Thing;
-use interp_sim::Who;
+use interp_sim::*;
 use interp_stage::chr::Pose;
+use std::sync::Arc;
 
 fn wish(who: Who) -> Wish {
     let other = if who == Who::Prisoner { vec3(20.0, 28.0, 0.0) } else { vec3(-20.0, 28.0, 0.0) };
@@ -127,54 +132,95 @@ fn numbers(who: Who, words: &[String], sits: std::ops::Range<usize>) {
     }
 }
 
-pub const WORDS: &[&str] = &[
-    "note",
-    "reread",
-    "folder",
-    "slide",
-    "fold",
-    "pencil_down",
-    "tap",
-    "count",
-    "glance",
-    "stare",
-    "watch_mouth",
-    "look_across",
-    "look_down",
-    "look_window",
-    "look_tape",
-    "look_paper",
-    "lean_in",
-    "lean_back",
-    "sit_up",
-    "shift",
-    "freeze",
-    "shrug",
-    "nod",
-    "shake_head",
-    "wince",
-    "whisper",
-    "hide_hands",
-    "open_hands",
-    "point",
-    "rub_knee",
-    "touch_chin",
-    "rub_eyes",
-    "cover_face",
-    "glasses",
-    "warm_hands",
-    "push_away",
-    "drink",
-    "eat",
-    "kettle",
-    "pour",
-    "tape",
-    "smile",
-    "laugh",
-    "weep",
-    "anger",
-    "sigh",
-];
+/// The practice scene with everything there is to do, or the content files of a folder.
+fn script(seed: u64) -> Arc<Script> {
+    let files: Vec<(String, String)> = match std::env::var("CONTENT") {
+        Ok(dir) => {
+            let mut v: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+            v.sort();
+            v.iter().map(|p| (p.display().to_string(), std::fs::read_to_string(p).unwrap())).collect()
+        }
+        _ => vec![("practice".into(), everything(include_str!("../../../sim/tests/fixtures/practice.txt"), seed))],
+    };
+    let list: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let (s, problems) = interp_sim::parse(&list);
+    assert!(problems.is_empty(), "{} problems", problems.len());
+    Arc::new(s)
+}
+
+/// Whole nights in numbers: the worst of everything, and when it was.
+fn nights(count: u64) {
+    let clock = std::time::Instant::now();
+    let mut worst: Vec<(&str, [(f32, u64, f32, i64, Vec<String>); 2])> = vec![];
+    let names = ["table", "body", "hands", "tip", "wrist", "short", "bend", "sleeve", "sunk", "head", "elbow"];
+    for n in names {
+        worst.push((n, std::array::from_fn(|_| (-1.0, 0, 0.0, 0, vec![]))));
+    }
+    let mut over: Vec<[u32; 2]> = vec![[0; 2]; names.len()];
+    let limit = [1.0, 1.4, 2.6, 20.0, 12.5, 0.5, 78.0, 2.0, 2.0, 22.0, 20.0];
+    let mut cases = std::collections::BTreeMap::new();
+    let (mut prints, mut still) = (0, 0);
+    let first: u64 = std::env::var("SEED").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    for seed in first..first + count {
+        let player = players::PLAYERS[seed as usize % 5];
+        let mut r = Rehearsal::new(script(seed), player, seed, [0.0, 0.3, 1.0, 3.0][seed as usize / 5 % 4], false);
+        let mut before: Option<[Pose; 2]> = None;
+        let mut last = i64::MIN;
+        while let Some(f) = r.next() {
+            if f.print == last {
+                continue;
+            }
+            last = f.print;
+            prints += 1;
+            still += !f.changed as u32;
+            let pose = f.pose;
+            let actors = r.acting.actors().unwrap();
+            for k in 0..2 {
+                let m = measure::measure(actors[k], before.as_ref().map(|b| &b[k]));
+                let two = |v: [f32; 2]| v[0].max(v[1]);
+                let v = [
+                    two(m.table),
+                    two(m.body),
+                    m.hands,
+                    two(m.tip),
+                    two(m.wrist),
+                    two(m.short),
+                    two(m.bend),
+                    two(m.sleeve),
+                    two(m.sunk),
+                    m.head,
+                    two(m.elbow),
+                ];
+                for (i, x) in v.iter().enumerate() {
+                    over[i][k] += (*x > limit[i]) as u32;
+                    if *x > limit[i] {
+                        let deed = actors[k].playing().iter().find(|p| p.contains("Deed")).cloned().unwrap_or_default();
+                        let word = deed.split("Deed").next().unwrap_or("").to_string();
+                        let e = cases.entry((i, k, word)).or_insert((0u32, 0.0f32, String::new()));
+                        e.0 += 1;
+                        if *x > e.1 {
+                            (e.1, e.2) = (*x, format!("seed {seed} print {last} {deed}"));
+                        }
+                    }
+                    if *x > worst[i].1[k].0 {
+                        worst[i].1[k] = (*x, seed, r.time as f32, last, actors[k].playing());
+                    }
+                }
+            }
+            before = Some(pose);
+        }
+    }
+    println!("{count} nights, {prints} prints, {still} the same as before, {:.1} s", clock.elapsed().as_secs_f32());
+    for (i, (n, w)) in worst.iter().enumerate() {
+        println!(
+            "{n:7} limit {:5.1}  him {:6.1} over {:4}   her {:6.1} over {:4}",
+            limit[i], w[0].0, over[i][0], w[1].0, over[i][1]
+        );
+    }
+    for ((i, k, word), (count, x, at)) in cases {
+        println!("{:7} {} {word:12} {count:4} times, worst {x:5.1}: {at}", names[i], ["him", "her"][k]);
+    }
+}
 
 fn main() {
     let arg: Vec<String> = std::env::args().skip(1).collect();
@@ -182,9 +228,85 @@ fn main() {
     let k = (who == Who::Inspector) as usize;
     let cell: u32 = std::env::var("CELL").ok().and_then(|c| c.parse().ok()).unwrap_or(236);
     let sit: usize = std::env::var("SIT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    if arg[0] == "nights" {
+        return nights(arg[2].parse().unwrap());
+    }
+    let num = |v: &str, d: f32| std::env::var(v).ok().and_then(|c| c.parse().ok()).unwrap_or(d);
+    if arg[0] == "night" {
+        // Every STEP-th print of a night, both of them.
+        let (from, to): (i64, i64) = (arg[2].parse().unwrap(), arg[3].parse().unwrap());
+        let seed = num("SEED", 0.0) as u64;
+        let r = std::env::var("CUT").ok().map(|c| {
+            let v: Vec<f32> = c.split(',').map(|x| x.parse().unwrap()).collect();
+            [v[0], v[1], v[2], v[3]]
+        });
+        let c = cut(r.unwrap_or(ROOM), cell);
+        let v = View::new();
+        let hurry = num("HURRY", [0.0, 0.3, 1.0, 3.0][seed as usize / 5 % 4]);
+        let voiced = std::env::var("VOICE").is_ok();
+        let mut r = Rehearsal::new(script(seed), players::PLAYERS[seed as usize % 5], seed, hurry, voiced);
+        let mut cells = vec![];
+        let (mut last, step) = (i64::MIN, num("STEP", 6.0) as i64);
+        while let Some(f) = r.next() {
+            if f.print == last || f.print < from || (f.print - from) % step != 0 {
+                continue;
+            }
+            if f.print >= to {
+                break;
+            }
+            last = f.print;
+            cells.push(v.draw([Some(&f.pose[0]), Some(&f.pose[1])], &f.things, f.clock, f.reel, c));
+            if std::env::var("SAY").is_ok() {
+                let a = r.acting.actors().unwrap();
+                let what = r.night.moments.get(r.moment).map(|m| match &m.what {
+                    Event::Said { by, .. } => format!("{by:?} speaks"),
+                    Event::Told { to, .. } => format!("you, to {to:?}"),
+                    Event::Voice { .. } => "you".into(),
+                    Event::Did { beat, who, .. } => format!("{who:?} {}", r.night.script().beats[*beat].does),
+                    Event::Shown { .. } => "shown".into(),
+                    Event::Tape(_) => "tape".into(),
+                    Event::Silence { .. } => "silence".into(),
+                });
+                println!(
+                    "{:3} print {last}: {} | {:?} | {:?}",
+                    cells.len(),
+                    what.unwrap_or("your turn".into()),
+                    a[0].playing(),
+                    a[1].playing()
+                );
+            }
+        }
+        let (px, w, h) = sheet(&cells, c, num("COLS", 8.0) as u32, 3);
+        interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
+        return println!("{} pictures", cells.len());
+    }
+    if arg[0] == "moods" {
+        // Each of the six for both of them, and what the simulation can make of them on top.
+        let c = cut(ROOM, cell);
+        let v = View::new();
+        let mut cells = vec![];
+        for (i, m) in MOODS.iter().enumerate() {
+            let sit = [[2, 5], [1, 1], [0, 0], [4, 4], [5, 5], [6, 6]][i];
+            let full = num("SHARE", 0.72);
+            let poses: [Pose; 2] = std::array::from_fn(|k| {
+                let who = [Who::Prisoner, Who::Inspector][k];
+                let calm = mood(who, Mood::Patience);
+                let w = Wish { base: calm.mix(&mood(who, *m), full), ..wish(who) };
+                let mut a = Actor::new(who, 7, sit[k], &w);
+                for n in 0..30 {
+                    a.step(n, &w);
+                }
+                a.pose
+            });
+            cells.push(v.draw([Some(&poses[0]), Some(&poses[1])], &[], 1427.0, 0.4, c));
+        }
+        let (px, w, h) = sheet(&cells, c, num("COLS", 3.0) as u32, 3);
+        interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
+        return;
+    }
     if arg[0] == "numbers" {
         let words: Vec<String> =
-            if arg.len() > 3 { arg[3..].to_vec() } else { WORDS.iter().map(|w| w.to_string()).collect() };
+            if arg.len() > 3 { arg[3..].to_vec() } else { GESTURES.iter().map(|w| w.to_string()).collect() };
         let all = std::env::var("SIT").is_err();
         return numbers(who, &words, if all && arg.len() > 3 { 0..7 } else { sit..sit + 1 });
     }

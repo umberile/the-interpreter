@@ -46,7 +46,7 @@ pub fn careful() -> HandSpec {
 }
 
 /// Angles in radians. finger: [mcp flex, pip flex, dip flex, spread]; thumb: [swing across palm, roll under, mcp flex, ip flex].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HandPose {
     pub f: [[f32; 4]; 4],
     pub t: [f32; 4],

@@ -426,7 +426,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .hand(NEAR, t + 2.4, 0.2, sheet_tips(at(-3.0, 0.3, 0.0)))
                 .thing(t + 2.62, Take(Kind::Sheet, NEAR))
                 .body(t + 3.2, 0.5, Z);
-            free_hand(s, FAR, stow(s, c, t + 2.65))
+            free_hand(s, FAR, stow(s, c, t + 2.65).away(t + 2.62))
         }
         "pencil_down" if his => {
             // Whatever his hands were doing, they stop. Flat on the table.
@@ -1218,6 +1218,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 s,
                 FAR,
                 Score::new(4.6)
+                    .veiled()
                     .eyes(0.0, At::Spot(vec3(-14.0, 0.0, 26.0)), 0.8)
                     .body(
                         0.0,
@@ -1294,6 +1295,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             let down =
                 Look { pitch: 12.0, neck: [6.0, 0.0], lean: [2.0, 0.0], lid: [-0.16; 2], frown: 0.15, press: 0.3, ..Z };
             let mut c = Score::new(6.2)
+                .away(4.15)
                 .hand(NEAR, 0.0, 0.45, grab(hinge))
                 .body(0.0, 0.45, Look { pitch: 6.0, lid: [-0.3; 2], ..Z })
                 .thing(0.5, Take(Kind::Glasses, NEAR))
@@ -1341,6 +1343,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 )
             };
             let mut c = Score::new(3.9)
+                .veiled()
                 .hand(FAR, 0.0, 0.5, up(FAR, 0.0))
                 .hand(NEAR, 0.06, 0.5, up(NEAR, 0.0))
                 .eyes(0.1, At::Hands, 0.4)
@@ -1501,6 +1504,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 s,
                 side,
                 Score::new(4.1)
+                    .away(2.3)
+                    .veiled()
                     .eyes(0.0, At::Spot(cup), 0.4)
                     .hand(side, 0.0, 0.42, grip)
                     .thing(0.5, Take(kind, side))
@@ -1561,6 +1566,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 ..Z
             };
             let mut c = Score::new(6.2)
+                .away(4.05)
+                .veiled()
                 .eyes(0.0, At::Nowhere, 0.3)
                 .body(0.0, 0.4, Look { lean: [3.0, -2.0], pitch: 3.0, shoulder: [0.0, -2.0], ..Z })
                 .hand(side, 0.0, 0.33, edge(side))
@@ -1650,6 +1657,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             let look = Look { lean: [4.0, 0.0], pitch: 4.0, neck: [3.0, 0.0], lid: [-0.1; 2], press: 0.3, ..Z };
             let pouring = Look { lean: [5.0, 1.0], pitch: 5.0, roll: 4.0, press: 0.5, shoulder: [0.0, 4.0], ..look };
             Score::new(5.2)
+                .away(2.95)
                 .eyes(0.0, At::Spot(vec3(-70.0, 10.0, 10.0)), 0.3)
                 .body(0.0, 0.45, Look { lean: [1.0, -5.0], twist: -6.0, ..Z })
                 .hand(side, 0.0, 0.5, beside)

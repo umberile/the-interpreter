@@ -4,6 +4,7 @@
 
 use crate::body::Solid;
 use crate::dice::Dice;
+use crate::gestures::{Scene, gesture};
 use crate::hold::*;
 use crate::limb::{Limb, Order, step};
 use crate::look::Look;
@@ -12,7 +13,7 @@ use crate::score::*;
 use crate::sit::{Sit, sits};
 use crate::things::{Handling, Kind, Thing, between as pencil_between, home};
 use glam::{Mat4, Vec3, vec3};
-use interp_sim::Who;
+use interp_sim::{GESTURES, Who};
 use interp_sound::Mouth;
 use interp_stage::chr::{Arm, Pose};
 use interp_stage::hand;
@@ -111,11 +112,8 @@ pub struct Actor {
     count: u64,
     /// Without the head's turning and without blinks.
     look: Look,
-    /// What `look` is without anything played on top.
-    base: Look,
     head: [f32; 2],
     turn: Turn,
-    eyes: Gaze,
     blink: Option<i64>,
     next_blink: i64,
     breath: f32,
@@ -125,6 +123,8 @@ pub struct Actor {
     amounts: Vec<(Kind, f32)>,
     changes: Vec<Change>,
     orders: [Option<(u64, Order)>; 2],
+    /// Wants to begin, but something has to be put down first.
+    waiting: Option<(String, f32, usize, u32)>,
     pub pose: Pose,
     pub print: i64,
     /// The last thing each hand was told, for reports.
@@ -228,10 +228,8 @@ impl Actor {
             plays: vec![],
             count: 0,
             look,
-            base: look,
             head: [0.0; 2],
             turn: Turn { to: wish.gaze, from: [0.0; 2], start: -100, prints: 1.0 },
-            eyes: wish.gaze,
             blink: None,
             next_blink: 20,
             breath: 0.0,
@@ -240,6 +238,7 @@ impl Actor {
             amounts: vec![],
             changes: vec![],
             orders: [None, None],
+            waiting: None,
             pose,
             print: 0,
             told: [0; 2],
@@ -271,6 +270,51 @@ impl Actor {
         self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, done: 0 });
         self.count
     }
+    /// Play a word of the night. If a hand holds something it is put down first. False if nobody knows the word.
+    pub fn perform(&mut self, print: i64, word: &str, lines: f32, papers: usize, take: u32) -> bool {
+        self.waiting = None;
+        if self.put_away(print, false) {
+            self.waiting = Some((word.to_string(), lines, papers, take));
+            return GESTURES.contains(&word);
+        }
+        let scene = Scene { who: self.p.who, pencil: self.pencil, lines, papers, take };
+        let Some(mut score) = gesture(word, &scene) else { return false };
+        score.name = GESTURES.iter().find(|g| **g == word).copied().unwrap_or("");
+        self.play(print, Rank::Deed, score);
+        true
+    }
+    /// Make an end of what is in the hands. True while something still is.
+    fn put_away(&mut self, print: i64, veiled: bool) -> bool {
+        let holding = self.held.iter().any(|h| h.kind != Kind::Sheet || self.brought.is_empty());
+        let mut busy = false;
+        for p in self.plays.iter_mut().filter(|p| p.gone.is_none() && (!veiled || p.score.veiled)) {
+            let Some(away) = p.score.away else {
+                if veiled {
+                    p.gone = Some(print - 1);
+                }
+                continue;
+            };
+            let t = p.t(print);
+            if t < away {
+                if holding {
+                    // Straight on to where it is put down. What was still to come of it does not happen.
+                    p.start = print - (away * PRINTS).round() as i64;
+                    while p.done < p.score.things.len() && p.score.things[p.done].0 < away {
+                        p.done += 1;
+                    }
+                } else {
+                    p.gone = Some(print - 1);
+                    continue;
+                }
+            }
+            busy |= holding;
+        }
+        busy
+    }
+    /// The mouth is needed.
+    pub fn speak_up(&mut self, print: i64) {
+        self.put_away(print, true);
+    }
     /// Let go of everything of this kind.
     pub fn stop(&mut self, print: i64, rank: Rank) {
         for p in self.plays.iter_mut().filter(|p| p.rank == rank && p.gone.is_none()) {
@@ -280,12 +324,25 @@ impl Actor {
     pub fn busy(&self, rank: Rank) -> bool {
         self.plays.iter().any(|p| p.rank >= rank && p.gone.is_none())
     }
+    /// What is being played, for reports: rank and time.
+    pub fn playing(&self) -> Vec<String> {
+        let name = |p: &Play| {
+            format!(
+                "{}{:?} {:.2}{}",
+                p.score.name,
+                p.rank,
+                p.t(self.print),
+                if p.gone.is_some() { " gone" } else { "" }
+            )
+        };
+        self.plays.iter().map(name).collect()
+    }
     /// Both hands lie where they lie.
     pub fn at_rest(&self) -> bool {
         self.limbs.iter().all(|l| !l.moving())
     }
-    pub fn scene(&mut self, lines: f32, papers: usize) -> crate::gestures::Scene {
-        crate::gestures::Scene { who: self.p.who, pencil: self.pencil, lines, papers, take: self.dice.next() }
+    pub fn scene(&mut self, lines: f32, papers: usize) -> Scene {
+        Scene { who: self.p.who, pencil: self.pencil, lines, papers, take: self.dice.next() }
     }
     /// The face, in the room.
     pub fn face(&self) -> Vec3 {
@@ -406,6 +463,11 @@ impl Actor {
             self.handle(print, h);
         }
         self.clear_up(print);
+        if self.held.is_empty() {
+            if let Some((word, lines, papers, take)) = self.waiting.take() {
+                self.perform(print, &word, lines, papers, take);
+            }
+        }
         // --- the body
         let still = self.plays.iter().any(|p| p.score.still.is_some_and(|(a, b)| p.t(print) >= a && p.t(print) <= b));
         if !still {
@@ -447,7 +509,6 @@ impl Actor {
         let d = look.less(&self.look);
         look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
         self.look = look;
-        self.base = w.base;
         if gaze != self.turn.to {
             let goal = self.aim(&gaze, w, &look);
             let d = (goal[0] - self.head[0]).hypot(goal[1] - self.head[1]);
@@ -459,7 +520,6 @@ impl Actor {
             self.turn =
                 Turn { to: gaze, from: self.head, start: print, prints: ((2.5 + d / 11.0) * slow).round().max(2.0) };
         }
-        self.eyes = gaze;
         let goal = self.aim(&gaze, w, &look);
         let u = (print - self.turn.start) as f32 / self.turn.prints;
         let head = if u < 1.0 {
@@ -512,6 +572,11 @@ impl Actor {
         let mut pose = face.pose(who, [0.0; 2], self.pose.arm);
         let b = self.p.spec.bearing(&pose, self.point(gaze.at, w));
         pose.gaze = [b[0].clamp(-21.0, 21.0), b[1].clamp(-20.0, 20.0)];
+        // Eyes rest on something. They do not follow every breath.
+        let was = self.pose.gaze;
+        if (pose.gaze[0] - was[0]).abs() < 1.2 && (pose.gaze[1] - was[1]).abs() < 1.2 {
+            pose.gaze = was;
+        }
         let low = (-pose.gaze[1] / 20.0).max(0.0) * 0.22;
         for s in 0..2 {
             pose.lid[s] = (pose.lid[s] - low).max(-0.55);
@@ -544,7 +609,13 @@ impl Actor {
             self.told[s] = orders[s].key;
             let l = &self.limbs[s];
             let shoulder = self.p.spec.shoulder_at(&pose, own(who, s));
-            pose.arm[own(who, s)] = self.p.arm(&l.hand, l.elbow.unwrap_or(shoulder) - shoulder);
+            let mut arm = self.p.arm(&l.hand, l.elbow.unwrap_or(shoulder) - shoulder);
+            // An elbow that has hardly moved has not moved, or the sleeve is never still.
+            let was = self.pose.arm[own(who, s)].pole;
+            if (arm.pole - was).length() < 0.3 {
+                arm.pole = was;
+            }
+            pose.arm[own(who, s)] = arm;
         }
         self.pose = pose;
         &self.pose

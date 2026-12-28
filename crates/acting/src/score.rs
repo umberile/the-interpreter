@@ -73,6 +73,8 @@ pub struct Gaze {
 
 #[derive(Clone, Debug, Default)]
 pub struct Score {
+    /// The word it plays, for reports.
+    pub name: &'static str,
     pub len: f32,
     /// Far hand, near hand. `None` is home: back to how they sit.
     pub hands: [Vec<Cue<Option<Hold>>>; 2],
@@ -84,6 +86,10 @@ pub struct Score {
     pub still: Option<(f32, f32)>,
     /// A shake in the hands, in centimetres.
     pub shake: f32,
+    /// Something is in a hand, and from here on it is put away. A gesture that is cut short goes on from there.
+    pub away: Option<f32>,
+    /// Covers the mouth or fills it: nobody speaks like that.
+    pub veiled: bool,
 }
 
 impl Score {
@@ -132,6 +138,14 @@ impl Score {
         self.still = Some((from, to));
         self
     }
+    pub fn away(mut self, t: f32) -> Score {
+        self.away = Some(t);
+        self
+    }
+    pub fn veiled(mut self) -> Score {
+        self.veiled = true;
+        self
+    }
     /// Everything later, to make room for something before it.
     pub fn after(mut self, d: f32, first: Score) -> Score {
         for s in 0..2 {
@@ -141,6 +155,7 @@ impl Score {
         self.eyes.iter_mut().for_each(|c| c.0 += d);
         self.things.iter_mut().for_each(|c| c.0 += d);
         self.still = self.still.map(|(a, b)| (a + d, b + d));
+        self.away = self.away.map(|a| a + d);
         self.len += d;
         for s in 0..2 {
             let mut v = first.hands[s].clone();

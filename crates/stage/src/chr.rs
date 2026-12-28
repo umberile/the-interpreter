@@ -56,7 +56,7 @@ pub fn renormal(pos: &[Vec3], idx: &[u32], like: &[Vec3]) -> Vec<Vec3> {
 }
 
 /// One arm: where the wrist is, how the hand is turned, where the elbow leans, and the hand pose.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arm {
     pub wrist: Vec3,
     pub fingers: Vec3,
@@ -66,7 +66,7 @@ pub struct Arm {
 }
 
 /// Everything the game may change. Angles in degrees, amounts mostly -1..1. Index 0 = own left.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub yaw: f32,
     pub pitch: f32,
