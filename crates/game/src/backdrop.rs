@@ -5,6 +5,10 @@
 //! stage should keep its last print and only lay it down again, shifted by `scene.glance`, until the
 //! next one is due. `due` says when that is, and the window wakes up for it.
 //!
+//! With `interp_stage` it is: `resize` to the window, `lower(gpu, scene.view.lower)`, `ask` for the people
+//! as they are at `scene.seen` and `scene.into`, `work`, and `show` over the whole window. `View::of` follows
+//! `interp_stage::window`, so faces and hands are where the page leaves room for them.
+//!
 //! Until then this holds the still picture of the style study, loaded only by `--pictures` and `--room`.
 
 use crate::room::Scene;
