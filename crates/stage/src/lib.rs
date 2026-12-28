@@ -3,7 +3,7 @@
 //! ```text
 //! let sculpting = Sculpting::start();             // three seconds on other threads; `progress()` for the title page
 //! let mut stage = Stage::with(&gpu, sculpting.finish());
-//! stage.quality(&gpu, Choice::Auto);
+//! stage.quality(&gpu, Detail::Auto);
 //! stage.resize(&gpu, width, height);              // whenever the window changes
 //! // about twelve times a second, while something moves:
 //! stage.ask(&View { people, holds, room });       // costs nothing: another thread bends the people
@@ -51,7 +51,7 @@ pub struct View {
 }
 /// Who decides how fine the print is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Choice {
+pub enum Detail {
     /// Print a few times now, measure, and take the finest this machine does comfortably.
     Auto,
     Fixed(Quality),
@@ -195,10 +195,10 @@ impl Stage {
             self.paper(gpu);
         }
     }
-    pub fn quality(&mut self, gpu: &Gpu, c: Choice) -> Quality {
+    pub fn quality(&mut self, gpu: &Gpu, c: Detail) -> Quality {
         let q = match c {
-            Choice::Fixed(q) => q,
-            Choice::Auto => self.measure(gpu),
+            Detail::Fixed(q) => q,
+            Detail::Auto => self.measure(gpu),
         };
         if q != self.quality {
             self.quality = q;

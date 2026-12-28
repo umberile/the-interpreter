@@ -71,7 +71,7 @@ fn main() {
     };
     let size = env("STAGE_SIZE", "1920x1080");
     let (w, h) = size.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap();
-    st.quality(&gpu, Choice::Fixed(q));
+    st.quality(&gpu, Detail::Fixed(q));
     st.resize(&gpu, w, h);
     let hero = cast::hero(&st.cast);
     let (wu, side) = (w as usize, what.ends_with("right") as usize);
@@ -324,7 +324,7 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
     bend("everything moves", &|v, k| v.people.iter_mut().for_each(|p| p.breath += k * 0.05));
     let size = st.size();
     for (q, name) in Quality::ALL.into_iter().zip(["low", "medium", "high"]) {
-        st.quality(gpu, Choice::Fixed(q));
+        st.quality(gpu, Detail::Fixed(q));
         st.print(gpu, hero);
         let t = st.time(gpu, 4);
         let a = st.account();
@@ -353,7 +353,7 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
     }
     println!("laying the print under the window: {best:.1} ms");
     // the game's own loop, with everybody moving: what the window's thread spends, without the driver
-    st.quality(gpu, Choice::Fixed(Quality::Medium));
+    st.quality(gpu, Detail::Fixed(Quality::Medium));
     st.print(gpu, hero);
     let (mut spent, mut prints, mut k) = (vec![], 0, 0.0f32);
     while prints < 12 {
@@ -379,5 +379,5 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
         spent[spent.len() - 1]
     );
     let t = Instant::now();
-    println!("left to itself it chooses {:?} in {:?}", st.quality(gpu, Choice::Auto), t.elapsed());
+    println!("left to itself it chooses {:?} in {:?}", st.quality(gpu, Detail::Auto), t.elapsed());
 }

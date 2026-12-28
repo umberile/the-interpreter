@@ -195,7 +195,11 @@ struct FO { @location(0) c: vec4f, @location(1) i: vec4f }
     let wa = ss(M.amb.x, M.amb.y, tone); acut = gouge(st + vec2f(pitch * .5, 1.3), wa, pitch * M.amb.z, len * 1.3, seed + 5., M.ext.z * .5);
   }
   if (kind == 14) {
-    let fw = ss(M.key.x, M.key.y, tone); if (max(v.rest.z - 10.2, v.rest.x - 5.2) + .8 * vn(v.rest.xz * 2.) > .4) { cut = aast(fw - .34 - .14 * (vn(v.rest.xz * vec2f(3.2, 1.1) + seed) - .5)); } // fingers are too small for hatching: one clean edge
+    let fw = ss(M.key.x, M.key.y, tone); if (max(v.rest.z - 10.2, v.rest.x - 5.2) + .8 * vn(v.rest.xz * 2.) > .4) { 
+      // Fingers are too small for hatching: one clean edge. Where the lamp does not reach, the whole side that faces us
+      // is cut, or only a dot would be left of each.
+      cut = aast(fw - mix(.07, .34, ss(.0, .12, key)) - .14 * (vn(v.rest.xz * vec2f(3.2, 1.1) + seed) - .5));
+    }
   }
   if (kind == 14 && id >= 32u && id < 38u) {
     // The writing hand of the inspector: ink on the sides of the first two fingers and the thumb, in the creases first.

@@ -13,7 +13,7 @@ fn model() -> Arc<Model> {
 }
 fn fresh(gpu: &Gpu, w: u32, h: u32) -> Stage {
     let mut st = Stage::with(gpu, model());
-    st.quality(gpu, Choice::Fixed(Quality::Low));
+    st.quality(gpu, Detail::Fixed(Quality::Low));
     st.resize(gpu, w, h);
     st
 }
