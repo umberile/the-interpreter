@@ -596,7 +596,8 @@ pub fn pictures(dir: &str) {
             }
         }
         let c = c.unwrap();
-        for f in crate::trial::faults(&c) {
+        // While it comes up, the lowest lines are still below the window.
+        for f in crate::trial::faults(&c).iter().filter(|_| !name.starts_with("rise-")) {
             println!("{name}: {f}");
         }
         let t = gpu.target(w, h);
@@ -665,6 +666,14 @@ pub fn pictures(dir: &str) {
                         let picks: Vec<Pick> = k.pieces.iter().map(|p| *p.picks().last().unwrap()).collect();
                         p.set_picks(&picks);
                         p.set_focus(k.pieces.len().min(2) - 1);
+                    }
+                    // How the page comes up, print by print.
+                    game.settings.look = Look::Room;
+                    for i in (0..8).filter(|_| kind.is_empty() && spot < 2) {
+                        let mut q = p.again();
+                        q.pause_rise((i as f32 + 0.5) / 8.0);
+                        game.screen = Screen::Play(Box::new(q));
+                        shoot(&format!("rise-{}-{i}", places[spot]), &mut game, 960, 540, 100);
                     }
                     for (look, name) in [(Look::Room, "room"), (Look::Text, "text")] {
                         for (size, w, h, text) in sizes {

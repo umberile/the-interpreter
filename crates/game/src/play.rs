@@ -242,6 +242,11 @@ impl Play {
         self.into = into;
         self.still = true;
     }
+    /// For pictures: stop while the page is still coming up, 0 to 1.
+    pub fn pause_rise(&mut self, rise: f32) {
+        self.rise = rise;
+        self.still = true;
+    }
     pub fn set_picks(&mut self, p: &[Pick]) {
         self.picks = p.to_vec();
     }
