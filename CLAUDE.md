@@ -48,7 +48,7 @@ Building on Linux needs `libasound2-dev`.
 
 ## Decided
 
-- The owner chose nothing yet about the art style. Three mock-ups are being made.
+- **Art style: linocut** (`mockups/linocut`), chosen by the owner from the three. Black ink on warm paper, one amber, the red of the recorder light. The other two mock-ups are kept only as history.
 - Inspector's country and language: Hask, Haskan. Prisoner's: Velua, Veluan.
 - The inspector is a woman in her late fifties. The prisoner is a man in his forties.
 - Speech is first person both ways ("I was at the landing"), so a faithful translation reads the same as the original and only its colour changes.
