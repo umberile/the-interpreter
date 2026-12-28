@@ -30,6 +30,33 @@ impl Ui<'_> {
         self.c.gouge((from, middle), (to, middle - size * 0.03), size * 0.24, (0.05, 0.86), c, 41);
     }
 
+    /// The mark of the answer that is chosen: a square notch, where the others have their number.
+    pub fn notch(&mut self, x: f32, middle: f32, c: Color) {
+        let d = 10.5 * self.u;
+        self.c.cut(Rect::new(x - d * 0.5, middle - d * 0.5, d, d), c, 0.8 * self.u, 5.0 * self.u, 91);
+    }
+
+    /// Everything from here down is ink. The block was cut away by hand along the edge, so strokes of
+    /// black reach up into the picture, but none higher than `highest`.
+    pub fn shore(&mut self, y: f32, highest: f32) {
+        let f = self.fit;
+        let (w, h) = (self.c.w, self.c.h);
+        let r = Rect::new(-30.0 * f, y, w + 60.0 * f, h - y + 30.0 * f);
+        self.c.cut(r, ink::INK, 5.0 * f, 34.0 * f, 5);
+        let mut x = -20.0 * f;
+        let mut i = 0u32;
+        while x < w + 20.0 * f {
+            let wild = |k: u32| (i.wrapping_mul(2654435761).wrapping_add(k.wrapping_mul(40503)) >> 7) % 1009;
+            let wild = |k: u32| wild(k) as f32 / 1009.0;
+            let long = (7.0 + 30.0 * wild(1) * wild(2)) * f;
+            let lean = (wild(3) - 0.5) * 16.0 * f;
+            let top = (y - long).max(highest);
+            self.c.gouge((x, y + 7.0 * f), (x + lean, top), (5.0 + 8.0 * wild(4)) * f, (0.0, 0.85), ink::INK, 700 + i);
+            x += (9.0 + 21.0 * wild(5)) * f;
+            i += 1;
+        }
+    }
+
     /// A sheet of paper lying on the ink, with a black contour as the picture has.
     pub fn paper(&mut self, r: Rect, turn: f32, seed: u32) {
         let u = self.u;

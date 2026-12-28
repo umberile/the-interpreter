@@ -9,7 +9,7 @@ use interp_sim::*;
 impl Play {
     pub(crate) fn page_of_text(&mut self, ui: &mut Ui, leave: &mut Leave) {
         let (w, h, u) = (ui.c.w, ui.c.h, ui.u);
-        let bar = 54.0 * u.min(ui.fit * 1.3);
+        let bar = 54.0 * ui.small();
         let panel = if self.choosing() { self.panel(ui, h - bar, leave) } else { 100.0 * u };
         self.feed(ui, Rect::new(0.0, bar, w, h - bar - panel));
         if !self.choosing() {
@@ -20,7 +20,7 @@ impl Play {
 
     fn bar(&mut self, ui: &mut Ui, r: Rect) {
         let size = ui.u;
-        ui.u = size.min(ui.fit * 1.3);
+        ui.u = ui.small();
         let u = ui.u;
         ui.c.fill(r, ink::INK);
         ui.rule(r.x + 20.0 * u, r.right() - 20.0 * u, r.bottom() - 2.0 * u, 1.8 * u, ink::RULE, 11);
@@ -49,7 +49,7 @@ impl Play {
             let tips = [
                 "What they say comes to you in pieces. For each piece, choose what comes out: click, or use the arrow keys.",
                 "The whole sentence is at the bottom, before you say it.",
-                "Underlined names are heard by everyone, whatever you say. So is how long you talk.",
+                "Names with dots under them are heard by everyone, whatever you say. So is how long you talk.",
             ];
             let s = ui.style(SERIF, 19.0, ink::PLAIN);
             let tips: Vec<Layout> =
@@ -114,19 +114,15 @@ impl Play {
                     }
                     ("You", ink::QUIET, ui.lay(&spans, tw, 1.4), self.arrivals(m, pieces).concat())
                 }
-                Event::Voice { words, .. } => {
-                    let s = ui.style(SERIF, 21.0, ink::HASKAN);
+                Event::Voice { to, words, .. } => {
+                    let s = ui.style(SERIF, 21.0, language(*to));
                     let l = ui.lay(&with_names(&self.night, &words.words, s), tw, 1.4);
                     ("You", ink::QUIET, l, self.arrivals(m, std::slice::from_ref(words)).concat())
                 }
                 Event::Did { text, .. } => ("", ink::PLAIN, ui.lay(&[Span::new(text, it)], tw, 1.36), vec![]),
-                Event::Silence { who } => {
-                    let t = format!("{} says nothing.", subject(*who));
-                    ("", ink::PLAIN, ui.lay(&[Span::new(&t, it)], tw, 1.36), vec![])
-                }
+                Event::Silence { who } => ("", ink::PLAIN, ui.lay(&[Span::new(&silence(*who), it)], tw, 1.36), vec![]),
                 Event::Tape(on) => {
-                    let t = if *on { "The recorder clicks on." } else { "The recorder clicks off." };
-                    ("", ink::PLAIN, ui.lay(&[Span::new(t, it.color(ink::RED))], tw, 1.36), vec![])
+                    ("", ink::PLAIN, ui.lay(&[Span::new(click(*on), it.color(ink::RED))], tw, 1.36), vec![])
                 }
                 Event::Shown { item, .. } => {
                     let wide = tw.min(620.0 * u);
@@ -177,15 +173,15 @@ impl Play {
         let full = ui.u;
         let cur = self.night.current.clone().unwrap();
         self.choose_with_keys(ui, &cur);
-        // Long lines get smaller type rather than running off the screen.
-        for k in [1.0, 0.94, 0.88, 0.82, 0.76, 0.7] {
-            if full * k < 0.66 {
+        // Long lines get slightly smaller type rather than running off the screen.
+        for k in [1.0, 0.95, 0.9, 0.86, 0.83] {
+            if k < 1.0 && full * k < 0.66 {
                 break;
             }
             ui.u = full * k;
-            let (h, broken) = self.panel_at(ui, &cur, None, leave);
-            if h <= room * 0.74 && !broken || h <= room * 0.93 && !broken && (k == 0.7 || full * k < 0.71) {
-                self.panel_at(ui, &cur, Some(ui.c.h - h), leave);
+            let (h, broken) = self.panel_at(ui, &cur, k, None, leave);
+            if h <= room * 0.74 && !broken || h <= room * 0.93 && !broken && k < 0.85 {
+                self.panel_at(ui, &cur, k, Some(ui.c.h - h), leave);
                 ui.u = full;
                 return h;
             }
@@ -197,7 +193,7 @@ impl Play {
 
     /// Measure when `top` is None, draw and react otherwise. Says how tall it is, and whether a word
     /// had to be cut in two.
-    fn panel_at(&mut self, ui: &mut Ui, cur: &Current, top: Option<f32>, leave: &mut Leave) -> (f32, bool) {
+    fn panel_at(&mut self, ui: &mut Ui, cur: &Current, k: f32, top: Option<f32>, leave: &mut Leave) -> (f32, bool) {
         let u = ui.u;
         let w = ui.c.w;
         let draw = top.is_some();
@@ -207,7 +203,8 @@ impl Play {
             ui.c.cut(Rect::new(-20.0 * u, y0, w + 40.0 * u, ui.c.h - y0 + 20.0 * u), ink::INK, 1.0, 40.0, 3);
             ui.rule(20.0 * u, w - 20.0 * u, y0 + 1.0 * u, 3.0 * u, language(cur.by), 13);
         }
-        let wide = (1360.0 * u).min(w - 60.0 * ui.fit);
+        // The page gets wider before its letters get smaller.
+        let wide = (1360.0 * u / (k * k)).min(w - 60.0 * ui.fit);
         let left = (w - wide) * 0.5;
         let mut y = y0 + 16.0 * u;
 
@@ -236,7 +233,7 @@ impl Play {
         // One column for each piece.
         let n = cur.pieces.len().max(1) as f32;
         let gap = 22.0 * u;
-        let col = ((wide - gap * (n - 1.0)) / n).min(560.0 * u);
+        let col = ((wide - gap * (n - 1.0)) / n).min(560.0 * u / (k * k));
         let other = cur.by.other();
         let lit = language(other);
         let mut tall = 0.0f32;
@@ -332,24 +329,21 @@ impl Play {
         let note = self.carries(cur, &told);
         let nl = ui.lay(&[Span::new(&note, ui.style(ITALIC, 16.0, ink::PLAIN))], say_w, 1.36);
         let nh = if note.is_empty() { 0.0 } else { nl.h + 6.0 * u };
-        let block = (l.h + nh + 38.0 * u).max(112.0 * u);
+        let block = (l.h + nh + 38.0 * u).max(134.0 * u);
         if draw {
             ui.rule(left, left + wide, y, 1.8 * u, ink::RULE, 17);
             let s = ui.style(MEDIUM, 15.0, ink::QUIET);
-            ui.text(&format!("You tell {}", pronoun(other)), s, left, y + 10.0 * u, say_w);
+            ui.text(you_tell(other), s, left, y + 10.0 * u, say_w);
             ui.c.text(&l, left, y + 34.0 * u);
             if !note.is_empty() {
                 ui.c.text(&nl, left, y + 34.0 * u + l.h + 6.0 * u);
             }
             let x = left + wide - side;
             // Everyone can see how long it takes.
-            self.lengths(ui, cur, x, y + 32.0 * u);
-            let b = Rect::new(x, y + 62.0 * u, side, 46.0 * u);
-            let label = if words.is_empty() { "Say nothing" } else { "Say it" };
-            ui.ground.block = lit;
-            let hit = ui.button(id(&[40]), b, label, "Enter", true);
-            ui.ground = Ground::INK;
-            if (hit || ui.go()) && self.speak() {
+            let about = self.about_lengths(ui, cur, side, Align::Left);
+            ui.c.text(&about, x, y + 10.0 * u);
+            self.lengths(ui, cur, x, y + 52.0 * u);
+            if self.say_button(ui, cur, Rect::new(x, y + 82.0 * u, side, 46.0 * u)) {
                 *leave = Leave::Spoke;
             }
         }
@@ -362,9 +356,8 @@ impl Play {
         let hot = ui.over(row) && !o.chosen;
         let warm = ui.warmth(id, hot);
         let y = row.y + 4.0 * u;
-        let base = y + l.rows[0].base - 5.5 * u;
         if o.chosen {
-            ui.c.gouge((row.x + 11.0 * u, base), (row.x - 9.0 * u, base), 5.0 * u, (0.04, 0.8), lit, 91);
+            ui.notch(row.x + 4.0 * u, y + l.rows[0].base - 5.5 * u, lit);
         }
         ui.c.text(l, row.x + 16.0 * u, y);
         if warm > 0.0 {
@@ -399,8 +392,8 @@ impl Play {
 
         // When a lie is caught, the game shows what caught it.
         if let Some(a) = self.night.accusations.iter().find(|a| a.moment == cur.moment) {
-            let (a, b) = self.night.cards(a.by, &a.clash);
-            y += crate::sheets::evidence(ui, &a, &b, left, draw.then_some(y), wide, 38.0, self.rise) + 20.0 * u;
+            let top = draw.then_some(y);
+            y += crate::sheets::evidence(ui, &self.night, a, left, top, wide, 38.0, self.rise) + 20.0 * u;
         }
 
         let side = 300.0 * u;
@@ -416,11 +409,7 @@ impl Play {
         }
         if draw {
             let b = Rect::new(left + wide - side, y - 50.0 * u, side, 46.0 * u);
-            let ready = self.reply.is_some();
-            ui.ground.block = language(cur.by);
-            let hit = ui.button(id(&[41]), b, "Say it", "Enter", ready);
-            ui.ground = Ground::INK;
-            if ready && (hit || ui.go()) && self.speak() {
+            if self.say_button(ui, cur, b) {
                 *leave = Leave::Spoke;
             }
         }

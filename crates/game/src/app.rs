@@ -102,7 +102,7 @@ impl Game {
             }
             Screen::Title => {
                 // Few words here, so there is no need for them to grow off the page.
-                ui.u = ui.u.min(ui.fit * 1.3);
+                ui.u = ui.small();
                 let u = ui.u;
                 let mut y = book::title(&mut ui);
                 let saved = if self.keep { save::load_night(self.content) } else { None };
@@ -196,7 +196,7 @@ impl Game {
                         self.page -= 1;
                     }
                     let size = ui.u;
-                    ui.u = size.min(ui.fit * 1.3).min(foot.w / 700.0);
+                    ui.u = ui.small().min(foot.w / 700.0);
                     let u = ui.u;
                     ui.begin_menu(self.cursor);
                     let (gap, tall) = (14.0 * u, 46.0 * u);
@@ -1126,7 +1126,10 @@ mod tests {
                     let button = g.spots.iter().find(|s| s.0 == id(&[40]) || s.0 == id(&[41])).unwrap().1;
                     let now = (line, button);
                     let first = *first.get_or_insert(now);
-                    assert!(first == now, "{first:?} became {now:?}, {size:?}, {} pieces", cur.pieces.len());
+                    // Another part of a long line may be shown, but in the same place and size.
+                    let near = |a: Rect, b: Rect| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.h - b.h).abs() < 0.01;
+                    let still = near(first.0.0, line.0) && first.0.1 == line.1 && first.1 == button;
+                    assert!(still, "{first:?} became {now:?}, {size:?}, {} pieces", cur.pieces.len());
                 }
                 let c = players::choose(Player::Occasional, &n, &mut d);
                 n.choose(&c).unwrap();
@@ -1151,14 +1154,16 @@ mod tests {
                 p.settle();
                 p.open(sheet);
                 g.screen = Screen::Play(Box::new(p));
-                let begun = Instant::now();
+                // The quickest of them: other tests run beside this one, and what they take says nothing.
+                let mut each = f32::MAX;
                 for _ in 0..20 {
+                    let begun = Instant::now();
                     g.frame(&fonts, 960.0, 600.0, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                    each = each.min(begun.elapsed().as_secs_f32() * 1000.0);
                 }
-                let each = begun.elapsed().as_secs_f32() / 20.0 * 1000.0;
                 println!("{what}, {look:?}: {each:.2} ms, {} exchanges", n.choices.len());
                 // Generous: build machines are busy, and this one is not built for speed.
-                assert!(each < 60.0, "{what} takes {each} ms");
+                assert!(each < 30.0, "{what} takes {each} ms");
             }
         }
     }

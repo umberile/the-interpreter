@@ -198,7 +198,7 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
         if !clean.is_empty() {
             words.push(clean);
         }
-        let tail = w.trim_end_matches(|c: char| c == '"' || c == '\'' || c == '\u{201d}' || c == ')');
+        let tail = w.trim_end_matches(|c: char| matches!(c, '"' | '\'' | '\u{2019}' | '\u{201d}' | ')'));
         let ending = match tail.chars().last() {
             Some('.' | '\u{2026}' | ':') => Some(End::Full),
             Some('?') => Some(End::Question),

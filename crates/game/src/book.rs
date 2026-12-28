@@ -139,7 +139,7 @@ impl Pages {
 /// Turning pages. Returns true when the last one has been read and turned.
 pub fn turn(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize) -> bool {
     let size = ui.u;
-    ui.u = size.min(ui.fit * 1.3);
+    ui.u = ui.small();
     let u = ui.u;
     let h = at.h.min(46.0 * u);
     let wide = 230.0 * u;
@@ -217,15 +217,16 @@ fn lamp(ui: &mut Ui, x: f32, y: f32, f: f32) {
     }
 }
 
-/// The settings. Returns true when it is done.
+/// The settings: one row each. Up and down go from row to row, left and right change what is there, and
+/// with the mouse everything can be clicked. Returns true when it is done.
 pub fn settings(ui: &mut Ui, set: &mut Settings, cursor: &mut Cursor, aloud: bool, room: bool) -> bool {
     // Its own size, so that the buttons stay put while the text size changes.
     let (w, h) = (ui.c.w, ui.c.h);
     let text = ui.u;
-    ui.u = ui.fit * 1.12;
+    ui.u = (ui.fit * 1.12).min(w / 720.0);
     let u = ui.u;
-    let rows = 2.0 + aloud as u8 as f32 + room as u8 as f32;
-    let tall = (330.0 + 62.0 * rows) * u;
+    let rows = 2 + room as usize + aloud as usize;
+    let tall = (330.0 + 62.0 * rows as f32) * u;
     let r = Rect::new((w - 700.0 * u) * 0.5, (h - tall) * 0.5, 700.0 * u, tall);
     let r = ui.page(r, 281);
     let s = ui.style(FELL, 38.0, ink::TYPE);
@@ -233,68 +234,91 @@ pub fn settings(ui: &mut Ui, set: &mut Settings, cursor: &mut Cursor, aloud: boo
     ui.flourish(w * 0.5, r.y + 52.0 * u, 14.0 * u, ink::AMBER);
     let (left, right) = (r.x + 8.0 * u, r.right() - 8.0 * u);
     let label = ui.style(FELL, 23.0, ink::TYPE);
-    let mut y = r.y + 88.0 * u;
     let b = 44.0 * u;
-    ui.begin_menu(*cursor);
+    let at = cursor.walk(ui, rows + 1);
+    let turned = ui.key(Key::Right) as i32 - ui.key(Key::Left) as i32;
 
+    // The name of a row. The one the keys are on is marked, and says what the keys do there.
+    let mut n = 0;
+    let mut begin = |ui: &mut Ui, cursor: &mut Cursor, name: &str, controls: f32, y: f32| -> i32 {
+        let row = Rect::new(left - 14.0 * u, y - 6.0 * u, right - left + 28.0 * u, b + 12.0 * u);
+        cursor.touch(ui, n, row);
+        let on = at == n;
+        n += 1;
+        ui.text(name, label, left, y + 7.0 * u, 180.0 * u);
+        if on {
+            ui.c.gouge(
+                (left - 25.0 * u, y + 23.0 * u),
+                (left - 7.0 * u, y + 22.0 * u),
+                6.0 * u,
+                (0.5, 0.1),
+                ink::AMBER,
+                295,
+            );
+            let s = ui.style(SERIF, 17.0, ink::SOFT);
+            let l = ui.lay(&[Span::new("\u{2190} \u{2192}", s)], 90.0 * u, 1.2);
+            ui.c.text(&l, right - controls - l.w - 16.0 * u, y + 22.0 * u - l.h * 0.5);
+        }
+        if on { turned } else { 0 }
+    };
     // Minus, how much, plus. Gives what to add.
-    let stepper = |ui: &mut Ui, n: u64, name: &str, now: &str, y: f32| -> i32 {
-        ui.text(name, label, left, y + 7.0 * u, 300.0 * u);
+    let stepper = |ui: &mut Ui, n: u64, now: &str, y: f32| -> i32 {
         let less = ui.button(id(&[n]), Rect::new(right - 210.0 * u, y, b, b), "\u{2013}", "", false);
         let more = ui.button(id(&[n + 1]), Rect::new(right - b, y, b, b), "+", "", false);
         ui.text_center(now, label, right - 210.0 * u + b, y + 7.0 * u, 210.0 * u - 2.0 * b);
         more as i32 - less as i32
     };
-    // Two ways, one of them ticked.
-    let either = |ui: &mut Ui, n: u64, name: &str, ways: [(&str, bool); 2], y: f32| -> Option<usize> {
-        ui.text(name, label, left, y + 7.0 * u, 260.0 * u);
-        let mut hit = None;
-        for (i, (way, on)) in ways.into_iter().enumerate() {
+    // Two ways, one of them marked. Gives the one that is wanted.
+    let either = |ui: &mut Ui, n: u64, ways: [&str; 2], now: usize, keys: i32, y: f32| -> usize {
+        let mut now = (now as i32 + keys).clamp(0, 1) as usize;
+        for (i, way) in ways.into_iter().enumerate() {
             let r = Rect::new(right - 356.0 * u + i as f32 * 184.0 * u, y, 172.0 * u, b);
             if ui.button(id(&[n, i as u64]), r, way, "", false) {
-                hit = Some(i);
-            }
-            if on {
-                let y = r.bottom() + 7.0 * u;
-                ui.rule(r.x + 8.0 * u, r.right() - 8.0 * u, y, 4.5 * u, ink::AMBER, n as u32);
+                now = i;
             }
         }
-        hit
+        let x = right - 356.0 * u + now as f32 * 184.0 * u;
+        ui.rule(x + 8.0 * u, x + 164.0 * u, y + b + 7.0 * u, 4.5 * u, ink::AMBER, n as u32);
+        now
     };
 
-    set.text = (set.text + 10 * stepper(ui, 121, "Text size", &format!("{} %", set.text), y)).clamp(70, 170);
+    let mut y = r.y + 88.0 * u;
+    let by = begin(ui, cursor, "Text size", 210.0 * u, y);
+    let by = by + stepper(ui, 121, &format!("{} %", set.text), y);
+    set.text = (set.text + 10 * by).clamp(70, 170);
     y += 58.0 * u;
     // Both languages, at the size they will have.
     let strip = Rect::new(left, y, right - left, 74.0 * u);
     ui.c.cut(strip, ink::INK, 1.4 * u, 14.0 * u, 291);
     ui.c.push_clip(strip);
-    let size = 23.0 * text.min(ui.fit * 1.7);
+    let size = 30.0 * text.min(ui.fit * 1.5);
     for (t, c, side) in [("I was here.", ink::VELUAN, -1.0), ("I was here.", ink::HASKAN, 1.0)] {
         let l = ui.lay(&[Span::new(t, Style::new(FELL, size, c))], strip.w, 1.2);
-        let middle = strip.x + strip.w * (0.5 + 0.25 * side);
+        let middle = strip.x + strip.w * (0.5 + 0.23 * side);
         ui.c.text(&l, middle - l.w * 0.5, strip.y + (strip.h - l.h) * 0.5);
         let end = middle + side * l.w * 0.5;
-        ui.pointer(end, strip.y + strip.h * 0.5, side, size * 0.7, c);
+        ui.pointer(end, strip.y + strip.h * 0.5, side, size * 0.6, c);
     }
     ui.c.pop_clip();
     y += 90.0 * u;
     if room {
-        let on = set.look == Look::Room;
-        if let Some(i) = either(ui, 127, "Show", [("The room", on), ("Only words", !on)], y) {
-            set.look = [Look::Room, Look::Text][i];
-        }
+        let keys = begin(ui, cursor, "Show", 356.0 * u, y);
+        let now = (set.look == Look::Text) as usize;
+        set.look = [Look::Room, Look::Text][either(ui, 127, ["The room", "Only words"], now, keys, y)];
         y += 62.0 * u;
     }
-    if let Some(i) = either(ui, 123, "Window", [("In a window", !set.full), ("Full screen", set.full)], y) {
-        set.full = i == 1;
-    }
+    let keys = begin(ui, cursor, "Window", 356.0 * u, y);
+    set.full = either(ui, 123, ["In a window", "Full screen"], set.full as usize, keys, y) == 1;
     y += 62.0 * u;
     if aloud {
+        let by = begin(ui, cursor, "Volume", 210.0 * u, y);
         let now = if set.volume == 0 { "off".to_string() } else { format!("{} %", set.volume) };
-        set.volume = (set.volume + 10 * stepper(ui, 125, "Volume", &now, y)).clamp(0, 100);
+        set.volume = (set.volume + 10 * (by + stepper(ui, 125, &now, y))).clamp(0, 100);
     }
     let done = Rect::new(r.x + (r.w - 220.0 * u) * 0.5, r.bottom() - 40.0 * u, 220.0 * u, 48.0 * u);
-    let done = ui.button(id(&[124]), done, "Done", "Esc", true) || ui.key(Key::Escape);
-    *cursor = ui.end_menu();
+    cursor.touch(ui, rows, done);
+    let last = at == rows;
+    let done = ui.button(id(&[124]), done, "Done", "Esc", last) || last && ui.go() || ui.key(Key::Escape);
+    cursor.settle(ui);
     done
 }

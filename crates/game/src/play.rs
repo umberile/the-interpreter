@@ -51,13 +51,17 @@ pub struct Play {
     pub(crate) fresh_paper: bool,
     /// How far the page has come up since it became your turn, 0 to 1.
     pub(crate) rise: f32,
+    /// Seconds before a press counts again. It was meant for what was there before.
+    pub(crate) calm: f32,
     /// Where the player is looking, -1 to 1 across and down. It follows the mouse while the two of them
     /// talk and holds still while there is something to read and choose.
     pub(crate) glance: (f32, f32),
     /// How small the lines had to be to fit: found once for each line, window and text size.
-    pub(crate) fitted: Cell<([u32; 5], usize)>,
+    pub(crate) fitted: Cell<([u32; 5], crate::room::Fit)>,
     /// Where the buttons that are always there were: a click on them does not hurry anybody.
     pub(crate) links: Rect,
+    /// Where the clock and the word beside the light end.
+    pub(crate) clock_end: f32,
     /// For pictures and tests: time stands still.
     still: bool,
     /// Whether anybody can be heard.
@@ -66,6 +70,18 @@ pub struct Play {
     /// The voice of the moment being shown.
     pub(crate) saying: Option<Saying>,
     begun: Option<usize>,
+}
+
+/// Seconds that a page has to be there before a press can mean it.
+const CALM: f32 = 0.5;
+/// Seconds between two presses that belong together: whoever is still hammering is not reading.
+const HASTE: f32 = 0.3;
+/// Seconds that something they do has to be on the page before it can be passed over.
+const NOTICED: f32 = 0.4;
+
+/// How long it takes to look up, read this and look at the face again.
+pub fn reading(words: &str) -> f32 {
+    (0.6 + 0.28 * words.split_whitespace().count() as f32).max(2.0)
 }
 
 /// The colour of somebody's language, on ink.
@@ -112,7 +128,24 @@ pub fn showing(s: Show) -> &'static str {
     }
 }
 
-/// Split words so that names can be underlined: everyone hears those.
+/// What stands before your own words, so that nobody has to guess whose they are and who hears them.
+pub fn you_tell(who: Who) -> &'static str {
+    if who == Who::Prisoner { "You tell him" } else { "You tell her" }
+}
+/// The same before something said to you alone.
+pub fn to_you(who: Who) -> &'static str {
+    if who == Who::Prisoner { "He, to you" } else { "She, to you" }
+}
+
+/// Nobody says anything, and that is an answer too.
+pub fn silence(who: Who) -> String {
+    format!("{} says nothing.", subject(who))
+}
+pub fn click(on: bool) -> &'static str {
+    if on { "The recorder clicks on." } else { "The recorder clicks off." }
+}
+
+/// Split words so that names can be marked: everyone hears those.
 pub fn with_names<'a>(night: &Night, words: &'a str, style: Style) -> Vec<Span<'a>> {
     let world = &night.script().world;
     let mut names: Vec<&str> =
@@ -189,9 +222,11 @@ impl Play {
             cursor: Cursor::default(),
             fresh_paper: false,
             rise: 0.0,
+            calm: 0.0,
             glance: (0.0, 0.0),
             fitted: Cell::default(),
             links: Rect::default(),
+            clock_end: 0.0,
             still: false,
             aloud: false,
             cues: vec![],
@@ -214,6 +249,7 @@ impl Play {
         self.quiet = None;
         self.reply = None;
         self.rise = 0.0;
+        self.calm = CALM;
         self.picks = match &self.night.current {
             Some(c) => {
                 self.focus = c.pieces.iter().position(|p| p.text.is_some()).unwrap_or(0);
@@ -228,6 +264,7 @@ impl Play {
         self.seen = self.night.moments.len();
         self.into = 99.0;
         self.rise = 1.0;
+        self.calm = 0.0;
     }
     /// For pictures and tests: the same night with everything shown.
     pub fn again(&self) -> Play {
@@ -247,6 +284,9 @@ impl Play {
         self.rise = rise;
         self.still = true;
     }
+    pub(crate) fn picks(&self) -> &[Pick] {
+        &self.picks
+    }
     pub fn set_picks(&mut self, p: &[Pick]) {
         self.picks = p.to_vec();
     }
@@ -263,10 +303,9 @@ impl Play {
             Event::Said { pieces, .. } => 0.35 + pieces.iter().map(|p| p.beats as f32 * 0.075 + 0.18).sum::<f32>(),
             Event::Told { pieces, .. } => 0.5 + pieces.iter().map(|p| p.beats as f32).sum::<f32>() * 0.03,
             Event::Voice { words, .. } => 0.5 + words.beats as f32 * 0.03,
-            Event::Did { .. } => 1.1,
-            Event::Tape(_) => 1.0,
+            Event::Did { text, .. } => reading(text),
+            Event::Tape(_) | Event::Silence { .. } => reading(""),
             Event::Shown { .. } => 1.4,
-            Event::Silence { .. } => 1.5,
         }
     }
 
@@ -342,8 +381,19 @@ impl Play {
                 }
             }
         }
+        let on_links = self.links.has(ui.input.mouse.0, ui.input.mouse.1);
+        let press = (ui.input.clicked && !on_links) || ui.go();
         let len = self.night.moments.len();
         if self.seen >= len {
+            // A press that was meant to hurry them along must not say a line nobody has read.
+            if self.calm > 0.0 {
+                self.calm -= ui.dt;
+                ui.moving = true;
+                if press && self.calm > 0.0 {
+                    self.calm = self.calm.max(HASTE);
+                    Self::swallow(ui);
+                }
+            }
             return;
         }
         if self.aloud && self.begun != Some(self.seen) {
@@ -353,28 +403,36 @@ impl Play {
             self.into += ui.dt;
         }
         let paper = self.paper_up().is_some();
-        ui.moving |= !paper;
-        let on_links = self.links.has(ui.input.mouse.0, ui.input.mouse.1);
-        let skip = (ui.input.clicked && !on_links) || ui.go();
+        ui.moving = true;
+        // How they take it is all there is to go by, so it cannot be passed over unseen.
+        let least = match self.night.moments[self.seen].what {
+            Event::Did { .. } | Event::Tape(_) | Event::Silence { .. } => NOTICED,
+            Event::Shown { .. } if paper => CALM,
+            _ => 0.0,
+        };
+        let skip = press && self.into >= least;
+        if press {
+            Self::swallow(ui);
+        }
         if !skip && (paper || self.into < self.length(&self.night.moments[self.seen])) {
+            ui.moving = !paper || self.into < least;
             return;
         }
-        // A click hurries the talk along to your turn, nothing more, and not past a paper.
-        let shown = |m: &Moment| matches!(m.what, Event::Shown { .. });
-        let mut next = self.seen + 1;
-        if skip && !paper {
-            let stop = self.look == Look::Room;
-            next = (next..len).find(|i| stop && shown(&self.night.moments[*i])).unwrap_or(len);
-            self.hurry(next);
+        // One press, one moment.
+        if skip {
+            self.hurry(self.seen + 1);
         }
-        self.fresh_paper |= self.night.moments[self.seen..next].iter().any(shown);
-        self.seen = next;
+        self.fresh_paper |= matches!(self.night.moments[self.seen].what, Event::Shown { .. });
+        self.seen += 1;
         self.into = 0.0;
         self.saying = None;
-        if skip {
-            ui.input.clicked = false;
-            ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
-        }
+        self.calm = CALM;
+    }
+
+    /// This press has done what it was for.
+    fn swallow(ui: &mut Ui) {
+        ui.input.clicked = false;
+        ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
     }
 
     /// The rest goes by unheard, but the recorder is on or off as it should be.
@@ -552,7 +610,13 @@ impl Play {
 
     /// The moments that have been shown, the one going on included.
     pub(crate) fn so_far(&self) -> &[Moment] {
-        &self.night.moments[..self.seen.min(self.night.moments.len())]
+        &self.night.moments[..(self.seen + 1).min(self.night.moments.len())]
+    }
+    /// What the two of them did between what you said and the line that begins at this moment.
+    pub(crate) fn stir(&self, said: usize) -> &[Moment] {
+        let quiet = |m: &Moment| !matches!(m.what, Event::Did { .. } | Event::Silence { .. } | Event::Tape(_));
+        let from = self.night.moments[..said].iter().rposition(quiet).map_or(0, |i| i + 1);
+        &self.night.moments[from..said]
     }
     /// Whether the recorder is running, as far as the page has come.
     pub fn taping(&self) -> bool {
@@ -604,28 +668,53 @@ impl Play {
         right - x
     }
 
-    /// The clock, and the red light. Always in sight.
+    /// The clock, and the red light. Always in sight. Remembers where it ends.
     pub(crate) fn clock_and_light(&mut self, ui: &mut Ui, x: f32, middle: f32) {
         let u = ui.u;
         let s = ui.style(FELL, 21.0, ink::PLAIN);
         let w = ui.text_beside(&[Span::new(&interp_sim::trace::clock_text(self.clock()), s)], x, middle);
         let on = self.taping();
-        let k = ui.warmth(id(&[1]), on);
+        let k = on as u8 as f32;
         let d = 13.0 * u;
         let x = x + w + 20.0 * u;
         ui.c.round(Rect::new(x, middle - d * 0.5, d, d), ink::DARK_LIGHT.mix(ink::LIGHT, k), d * 0.5);
         let (words, c) = if on { ("Recording", ink::RED) } else { ("Not recording", ink::QUIET) };
         let s = ui.style(SERIF, 15.0, c);
-        ui.text_beside(&[Span::new(words, s)], x + d + 9.0 * u, middle);
+        let x = x + d + 9.0 * u;
+        self.clock_end = x + ui.text_beside(&[Span::new(words, s)], x, middle);
+    }
+
+    /// Whether the time you take is so far from theirs that anyone would wonder, and what to call that.
+    pub(crate) fn odd(&self, cur: &Current) -> Option<String> {
+        use interp_sim::mind::{too_long, too_short};
+        let (was, is) = self.beats(cur);
+        let what = match (too_short(was, is), too_long(was, is)) {
+            (0, 0) => return None,
+            (0, _) => "longer",
+            _ => "shorter",
+        };
+        Some(format!("Much {what} than what {} said", subject(cur.by).to_lowercase()))
+    }
+    fn beats(&self, cur: &Current) -> (u32, u32) {
+        let was = cur.pieces.iter().filter_map(|p| p.text.as_ref()).map(|t| t.beats).sum();
+        (was, self.told(cur).iter().map(|t| t.beats).sum())
+    }
+
+    /// What the two strokes are.
+    pub(crate) fn about_lengths(&self, ui: &Ui, cur: &Current, w: f32, align: Align) -> Layout {
+        let (words, c) = match self.odd(cur) {
+            Some(t) => (t, ink::RED),
+            None if self.night.turn < 3 => ("Everyone hears how long you talk".into(), ink::PLAIN),
+            None => ("How long it takes to say".into(), ink::QUIET),
+        };
+        layout(ui.fonts, &[Span::new(&words, ui.style(ITALIC, 15.0, c))], w, 1.25, align)
     }
 
     /// How long they talked and how long you will: everyone at the table can tell. Returns its width.
     pub(crate) fn lengths(&self, ui: &mut Ui, cur: &Current, x: f32, middle: f32) -> f32 {
-        use interp_sim::mind::{too_long, too_short};
         let u = ui.u;
-        let was: u32 = cur.pieces.iter().filter_map(|p| p.text.as_ref()).map(|t| t.beats).sum();
-        let is: u32 = self.told(cur).iter().map(|t| t.beats).sum();
-        let odd = too_short(was, is) + too_long(was, is) > 0;
+        let (was, is) = self.beats(cur);
+        let odd = self.odd(cur).is_some();
         let most = was.max(is).max(20) as f32;
         for (k, (who, n, c)) in
             [(subject(cur.by), was, language(cur.by)), ("You", is, language(cur.by.other()))].into_iter().enumerate()
@@ -639,19 +728,16 @@ impl Play {
             ui.c.text(&l, x + 66.0 * u - l.w, y - l.h * 0.5);
             let long = 130.0 * u * n as f32 / most;
             if n > 0 {
-                ui.c.gouge(
-                    (x + 76.0 * u, y + u),
-                    (x + 76.0 * u + long, y + u),
-                    5.0 * u,
-                    (0.03, 0.12),
-                    c,
-                    71 + k as u32,
-                );
+                let (x, y) = (x + 76.0 * u, y + u);
+                ui.c.gouge((x, y), (x + long, y), 5.0 * u, (0.03, 0.12), c, 71 + k as u32);
             }
         }
-        206.0 * u
+        LENGTHS * u
     }
 }
+
+/// How wide the two strokes are with their numbers.
+pub const LENGTHS: f32 = 206.0;
 
 pub fn capital(s: &str) -> String {
     let mut c = s.chars();

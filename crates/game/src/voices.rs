@@ -85,7 +85,8 @@ fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cu
             .filter(|n| n.starts_with(char::is_uppercase))
             .collect();
         let u = say(&p.words, tongue, &voice, manner(p.tone, &p.shows), |w| {
-            names.contains(&w) || w.strip_suffix("'s").is_some_and(|w| names.contains(&w))
+            let owner = w.strip_suffix("'s").or_else(|| w.strip_suffix("\u{2019}s"));
+            names.contains(&w) || owner.is_some_and(|w| names.contains(&w))
         });
         let at = samples.len() as f32 / RATE as f32;
         words.extend(u.words.iter().map(|t| t + at));

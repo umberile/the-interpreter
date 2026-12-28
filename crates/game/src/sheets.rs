@@ -2,20 +2,30 @@
 //! wherever they lie.
 
 use crate::play::*;
+use crate::save::Look;
 use crate::ui::*;
 use interp_gfx::*;
-use interp_sim::trace::{Card, clock_text};
+use interp_sim::trace::clock_text;
 use interp_sim::*;
 
-/// One exchange in the notebook: what lies in his column and what in hers.
+/// One exchange in the notebook: what was said, what you made of it and how it was taken.
 struct Entry {
     clock: i32,
     taped: bool,
-    /// Who spoke first.
-    by: Who,
-    /// Rows that belong together: his side, her side, and whether you made something of it.
-    rows: Vec<(Option<Layout>, Option<Layout>, bool)>,
+    rows: Vec<Row>,
     h: f32,
+}
+
+/// What stands beside each other, his side first.
+struct Row {
+    sides: [Option<Layout>; 2],
+    /// On this side you made something of it.
+    yours: Option<usize>,
+}
+
+/// Which page of the notebook belongs to whom.
+fn page_of(who: Who) -> usize {
+    (who == Who::Inspector) as usize
 }
 
 pub const FILTERS: [&str; 3] = ["Everything", "What I changed", "What is on tape"];
@@ -31,21 +41,30 @@ impl Play {
             Sheet::None => {}
         }
         if close {
+            // The press that closed it was not meant for what is underneath.
             self.sheet = Sheet::None;
+            self.calm = 0.5;
         }
         leave
     }
 
     fn menu(&mut self, ui: &mut Ui, leave: &mut Leave) -> bool {
-        if self.look == crate::save::Look::Room {
+        if self.look == Look::Room {
             crate::room::foot_of_ink(ui);
         }
         let (w, h) = (ui.c.w, ui.c.h);
-        ui.u = ui.u.min(ui.fit * 1.45);
+        ui.u = ui.small();
         let u = ui.u;
         // Between the two of them, if there is room.
-        let middle = if self.look == crate::save::Look::Room { w * 0.5 + h * 0.03 } else { w * 0.5 };
-        let r = Rect::new(middle - 235.0 * u, (h - 470.0 * u) * 0.5, 470.0 * u, 470.0 * u);
+        let (mut middle, tall) = (w * 0.5, 446.0 * u);
+        let mut y = (h - tall) * 0.5;
+        if self.look == Look::Room {
+            middle += h * 0.03;
+            // Or below them.
+            let v = crate::room::View::of(w, h, ui.text);
+            y = y.max((v.faces + 6.0 * ui.fit).min(h - tall - 14.0 * ui.fit));
+        }
+        let r = Rect::new(middle - 235.0 * u, y, 470.0 * u, tall);
         let r = ui.page(r, 301);
         let s = ui.style(FELL, 38.0, ink::TYPE);
         ui.text_center("The night waits", s, r.x, r.y - 4.0 * u, r.w);
@@ -86,7 +105,7 @@ impl Play {
             ui.c.gouge((from, y), (from + long, y + 6.0 * ui.fit), 4.0 * ui.fit, (0.3, 0.6), ink::DARK_WOOD, 470 + i);
         }
         let (gap, edge) = (48.0 * ui.fit, 50.0 * ui.fit);
-        let (top, room) = (34.0 * ui.fit, h - 34.0 * ui.fit - 84.0 * size.min(ui.fit * 1.3));
+        let (top, room) = (34.0 * ui.fit, h - 34.0 * ui.fit - 84.0 * ui.small());
         // Pages of columns of papers, never cut.
         let mut lay = |k: f32, shape: f32| -> (Vec<Vec<(usize, Rect)>>, bool) {
             ui.u = size * k;
@@ -132,7 +151,7 @@ impl Play {
             let y = top + r.y + (room - tall).max(0.0) * 0.45;
             slip(ui, &self.night, *i, r.x + (w - wide) * 0.5, Some(y), r.w, lie(*i), shape);
         }
-        ui.u = size.min(ui.fit * 1.3);
+        ui.u = ui.small();
         let close = self.page_foot(ui, h - 34.0 * ui.u, 40.0 * ui.fit, w - 40.0 * ui.fit, pages.len(), "F");
         ui.u = size;
         close
@@ -168,7 +187,7 @@ impl Play {
     fn notebook(&mut self, ui: &mut Ui) -> bool {
         let size = ui.u;
         let (w, h) = (ui.c.w, ui.c.h);
-        let fu = size.min(ui.fit * 1.3);
+        let fu = ui.small();
         let r = Rect::new(22.0 * ui.fit, 16.0 * ui.fit, w - 44.0 * ui.fit, h - 16.0 * ui.fit - 66.0 * fu);
         let r = Rect { w: r.w.min(1720.0 * ui.fit), x: (w - r.w.min(1720.0 * ui.fit)) * 0.5, ..r };
         if let Some(i) = ui.number(3) {
@@ -184,7 +203,7 @@ impl Play {
         ui.c.gouge((spine, r.y), (spine, r.bottom()), 3.0 * f, (0.01, 0.01), ink::TYPE, 403);
         for i in 0..5 {
             let y = r.y + r.h * (0.1 + 0.2 * i as f32);
-            ui.c.gouge((spine, y - 13.0 * f), (spine, y + 13.0 * f), 7.0 * f, (0.2, 0.3), ink::TYPE, 410 + i);
+            ui.c.gouge((spine, y - 13.0 * f), (spine, y + 13.0 * f), 5.0 * f, (0.15, 0.15), ink::TYPE, 410 + i);
         }
         ui.ground = Ground::PAPER;
 
@@ -252,33 +271,19 @@ impl Play {
             }
             let k = size / fu;
             let mut yy = y + 7.0 * f;
-            for (i, (a, b, changed)) in e.rows.iter().enumerate() {
-                let tall = a.as_ref().map_or(0.0, |l| l.h).max(b.as_ref().map_or(0.0, |l| l.h));
-                for (l, x, to) in [(a, his.x, Who::Prisoner), (b, hers.x, Who::Inspector)] {
-                    let Some(l) = l else { continue };
+            for (i, row) in e.rows.iter().enumerate() {
+                for (side, x) in [his.x, hers.x].into_iter().enumerate() {
+                    let Some(l) = &row.sides[side] else { continue };
                     ui.c.text(l, x + 8.0 * f, yy);
                     // The stroke in the margin: this is yours, not theirs.
-                    if *changed && to != e.by {
+                    if row.yours == Some(side) {
                         let x = x - 3.0 * f;
                         let seed = (n * 9 + i) as u32;
                         let (y0, y1) = (yy + 4.0 * f, yy + l.h - 3.0 * f);
                         ui.c.gouge((x, y0), (x, y1), 5.0 * f * k.min(1.4), (0.08, 0.2), ink::AMBER, seed);
                     }
                 }
-                if i == 0 {
-                    // Whose words they were first.
-                    let at = yy + a.as_ref().or(b.as_ref()).map_or(0.0, |l| l.rows[0].base) - 5.0 * u;
-                    let side = -side(e.by);
-                    ui.c.gouge(
-                        (spine - side * 14.0 * f, at),
-                        (spine + side * 17.0 * f, at),
-                        6.5 * f,
-                        (0.05, 0.8),
-                        ink::TYPE,
-                        431,
-                    );
-                }
-                yy += tall + 2.0 * f;
+                yy += row.sides.iter().flatten().map(|l| l.h).fold(0.0, f32::max) + 2.0 * f;
             }
             y += e.h;
         }
@@ -308,74 +313,95 @@ impl Play {
         close
     }
 
+    /// Everything that was said and done so far, exchange by exchange.
     fn entries(&self, ui: &Ui, col: f32) -> Vec<Entry> {
-        const SIZE: f32 = 19.0;
+        const SIZE: f32 = 23.0;
         let f = ui.fit;
-        let mut out = vec![];
+        let write = |lead: &str, t: &str, who: Who| {
+            let mut spans = vec![Span::new(lead, ui.style(HAND, SIZE, ink::SOFT))];
+            spans.extend(with_names(&self.night, t, ui.style(HAND, SIZE, on_paper(who))));
+            ui.lay(&spans, col, 1.12)
+        };
+        let aside = |t: &str, c: Color| ui.lay(&[Span::new(t, ui.style(HAND, SIZE * 0.92, c))], col, 1.12);
+        let on = |who: Who, l: Layout| {
+            let mut sides = [None, None];
+            sides[page_of(who)] = Some(l);
+            Row { sides, yours: None }
+        };
+        let mut out: Vec<Entry> = vec![];
+        // Whether the last exchange is one of those that are shown.
+        let mut shown = false;
         for moment in self.so_far() {
-            let (of, to) = match &moment.what {
-                Event::Told { of, to, .. } | Event::Voice { of, to, .. } => (*of, *to),
-                _ => continue,
-            };
-            if self.filter == 2 && !moment.taped {
-                continue;
-            }
-            let said = &self.night.moments[of as usize];
-            let Event::Said { by, pieces, .. } = &said.what else { continue };
-            let by = *by;
-            let write = |t: &str, c: Color| ui.lay(&with_names(&self.night, t, ui.style(HAND, SIZE, c)), col, 1.3);
-            let aside = |t: &str| ui.lay(&[Span::new(t, ui.style(HAND, SIZE * 0.88, ink::SOFT))], col, 1.3);
-            // Always his words first, then hers.
-            let pair = |a: Option<Layout>, b: Option<Layout>| if by == Who::Prisoner { (a, b) } else { (b, a) };
             let mut rows = vec![];
             match &moment.what {
-                Event::Told { picks, pieces: told, quiet, .. } => {
+                Event::Told { of, to, picks, pieces: told, quiet } => {
+                    let Event::Said { by, pieces, .. } = &self.night.moments[*of as usize].what else { continue };
                     let mut told = told.iter();
                     let mut orig = pieces.iter();
                     // Openings have no original, so walk the choices and pull from both sides.
-                    let openings = self.openings(of);
+                    let openings = self.openings(*of);
+                    let mut lead = "I said: ";
                     for (k, p) in picks.iter().enumerate() {
                         let o = if openings.get(k) == Some(&true) { None } else { orig.next() };
                         let t = if *p == Pick::Omit { None } else { told.next() };
                         if o.is_none() && t.is_none() {
                             continue;
                         }
-                        let same = matches!(p, Pick::AsIs);
-                        let a = o.map(|o| write(&o.words, on_paper(by)));
-                        let c = on_paper(to);
-                        let b = match t {
-                            Some(t) => write(&t.words, c),
-                            None => aside("(left out)"),
-                        };
-                        let (a, b) = pair(a, Some(b));
-                        rows.push((a, b, !same));
+                        let mut row =
+                            on(*to, t.map_or_else(|| aside("(left out)", ink::SOFT), |t| write(lead, &t.words, *to)));
+                        if t.is_some() {
+                            lead = "";
+                        }
+                        row.sides[page_of(*by)] = o.map(|o| write("", &o.words, *by));
+                        row.yours = (*p != Pick::AsIs).then_some(page_of(*to));
+                        rows.push(row);
                     }
                     if let Some(q) = quiet {
-                        let t = format!("(under my breath) {}", q.words);
-                        let (a, b) = pair(Some(write(&t, on_paper(by))), None);
-                        rows.push((a, b, true));
+                        let mut row = on(*by, write("I said, under my breath: ", &q.words, *by));
+                        row.yours = Some(page_of(*by));
+                        rows.push(row);
                     }
-                    if self.filter == 1 && !rows.iter().any(|r| r.2) {
-                        continue;
-                    }
+                    shown = match self.filter {
+                        1 => rows.iter().any(|r| r.yours.is_some()),
+                        2 => moment.taped,
+                        _ => true,
+                    };
                 }
-                Event::Voice { words, .. } => {
+                Event::Voice { of, to, words } => {
                     // Between the two of us. The other one heard nothing they could follow.
-                    let all: Vec<&Live> = pieces.iter().collect();
-                    let (a, b) = pair(Some(write(&joined(&all), on_paper(by))), None);
-                    rows.push((a, b, false));
-                    let t = format!("I said: {}", words.words);
-                    let (a, b) = pair(Some(write(&t, on_paper(by))), None);
-                    rows.push((a, b, false));
-                    if self.filter == 1 {
-                        continue;
-                    }
+                    let Event::Said { by, pieces, .. } = &self.night.moments[*of as usize].what else { continue };
+                    rows.push(on(*by, write("", &joined(&pieces.iter().collect::<Vec<_>>()), *by)));
+                    rows.push(on(*to, write("I said: ", &words.words, *to)));
+                    shown = self.filter == 0 || self.filter == 2 && moment.taped;
+                }
+                // How it was taken belongs to what was said before it.
+                Event::Did { who, text, .. } if shown => rows.push(on(*who, aside(text, ink::SOFT))),
+                Event::Silence { who } if shown => rows.push(on(*who, aside(&silence(*who), ink::SOFT))),
+                Event::Tape(is_on) if shown || self.filter == 2 => {
+                    rows.push(on(Who::Inspector, aside(click(*is_on), ink::WRONG)));
                 }
                 _ => {}
             }
-            let tall = |l: &Option<Layout>| l.as_ref().map_or(0.0, |l| l.h);
-            let h = rows.iter().map(|(a, b, _)| tall(a).max(tall(b)) + 2.0 * f).sum::<f32>() + 14.0 * f;
-            out.push(Entry { clock: said.clock, taped: moment.taped, by, rows, h: h.max(52.0 * ui.u.min(f * 1.3)) });
+            if rows.is_empty() || matches!(moment.what, Event::Told { .. } | Event::Voice { .. }) && !shown {
+                continue;
+            }
+            let h = |r: &Row| r.sides.iter().flatten().map(|l| l.h).fold(0.0, f32::max) + 2.0 * f;
+            let tall: f32 = rows.iter().map(h).sum();
+            let of = match moment.what {
+                Event::Told { of, .. } | Event::Voice { of, .. } => Some(of),
+                _ => None,
+            };
+            match (of, out.last_mut()) {
+                (None, Some(e)) if shown => {
+                    e.rows.extend(rows);
+                    e.h += tall;
+                }
+                _ => {
+                    let clock = of.map_or(moment.clock, |m| self.night.moments[m as usize].clock);
+                    let h = (tall + 14.0 * f).max(52.0 * ui.u.min(f * 1.3));
+                    out.push(Entry { clock, taped: moment.taped, rows, h });
+                }
+            }
         }
         out
     }
@@ -557,23 +583,92 @@ pub fn slip(ui: &mut Ui, night: &Night, item: usize, x: f32, y: Option<f32>, w: 
     h
 }
 
-/// The two things that cannot both be true, side by side: who said each, when, and what. `large` is
-/// the size of what was said. They are put down one after the other and then underlined, as `t` goes
-/// from 0 to 1. Measures when `y` is None. Returns how tall it is.
+/// What it is that does not fit, in a few words, as a heading for the two papers.
+fn clash_in_words(night: &Night, by: Who, c: &Clash) -> String {
+    let (she, her) = (subject(by).to_lowercase(), pronoun(by));
+    let he = subject(by.other()).to_lowercase();
+    match (c.kind, &c.slot) {
+        (ClashKind::Facts, Some(s)) => format!("Two answers about {}", night.script().world.gloss(s)),
+        (ClashKind::Facts, None) => "Two things that cannot both be so".into(),
+        (ClashKind::Name, _) => "A name you left out".into(),
+        (ClashKind::Added, _) => format!("A name {he} did not say"),
+        (ClashKind::Short, _) => format!("Much shorter than what {he} said"),
+        (ClashKind::Long, _) => format!("Much longer than what {he} said"),
+        (ClashKind::Look, _) => format!("What {she} saw, and what you told {her}"),
+        (ClashKind::Astray, _) => format!("Not an answer to what {she} asked"),
+        (ClashKind::Misquote, _) => format!("Something {she} never said"),
+        (ClashKind::Denial, _) => format!("You told {her} {he} said it. Now {he} says {he} did not."),
+        (ClashKind::MineName, _) => format!("Not the names {she} said"),
+        (ClashKind::MineLength, _) => format!("Not as long as {she} spoke"),
+        (ClashKind::Sidetalk, _) => "Something you did not explain".into(),
+        (ClashKind::Excuse, _) => "The same excuse twice".into(),
+    }
+}
+
+/// Which of the words on a paper are the ones that clash: the value they name, if it can be found and
+/// is not the same on both papers. Otherwise all of them.
+fn clashing(night: &Night, c: &Clash, side: usize, words: &str) -> (usize, usize) {
+    let all = (0, words.len());
+    let (Some(a), Some(b)) = (&c.a, &c.b) else { return all };
+    if a.not || b.not || a.value == b.value {
+        return all;
+    }
+    let Value::Atom(value) = [a, b][side].value else { return all };
+    let info = night.script().world.info(value);
+    // "the mill", or just "mill".
+    let last = info.display.rsplit(' ').next().unwrap_or("");
+    let low = words.to_lowercase();
+    std::iter::once(info.display.as_str())
+        .chain(info.names.iter().map(String::as_str))
+        .chain(std::iter::once(last))
+        .filter(|n| n.len() > 2 && low.len() == words.len())
+        .find_map(|n| {
+            let at = low.find(&n.to_lowercase())?;
+            let ends = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+            let whole = ends(low[..at].chars().next_back()) && ends(low[at + n.len()..].chars().next());
+            whole.then_some((at, at + n.len()))
+        })
+        .unwrap_or(all)
+}
+
+/// What caught you: a heading, and under it the two things that do not fit, side by side: who said
+/// each, when, and what. `large` is the size of what was said. They are put down one after the other
+/// and then the words that clash are underlined, as `t` goes from 0 to 1. Measures when `y` is None.
+/// Returns how tall it is.
 #[allow(clippy::too_many_arguments)]
-pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: f32, large: f32, t: f32) -> f32 {
+pub fn evidence(
+    ui: &mut Ui,
+    night: &Night,
+    accused: &Accusation,
+    x: f32,
+    y: Option<f32>,
+    w: f32,
+    large: f32,
+    t: f32,
+) -> f32 {
     let u = ui.u;
-    let gap = 52.0 * u;
+    let clash = &accused.clash;
+    let (a, b) = night.cards(accused.by, clash);
+    let gap = 44.0 * u;
     let cw = ((w - gap) * 0.5).min(700.0 * u);
     let x = x + (w - gap) * 0.5 - cw;
     let pad = 28.0 * u;
     let inner = cw - 2.0 * pad;
+    let head = clash_in_words(night, accused.by, clash);
+    let head = layout_even(
+        ui.fonts,
+        &[Span::new(&head, ui.style(FELL, (large * 0.62).max(25.0), ink::PLAIN))],
+        2.0 * cw + gap - 20.0 * u,
+        1.2,
+        Align::Center,
+    );
+    let above = 10.0 * u + head.h + 9.0 * u;
     // Who it was, when, and what was said.
     type Lines = Vec<(Layout, Option<(Layout, bool)>, Layout)>;
-    let lay = |ui: &Ui, cards: &[Card]| -> (Lines, f32) {
+    let lay = |ui: &Ui, side: usize| -> (Lines, f32) {
         let mut h = pad * 0.7;
         let mut v = vec![];
-        for (n, c) in cards.iter().enumerate() {
+        for (n, c) in [&a, &b][side].iter().enumerate() {
             if n > 0 {
                 h += 16.0 * u;
             }
@@ -589,16 +684,26 @@ pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: 
             });
             let taken = clock.as_ref().map_or(0.0, |(l, taped)| l.w + if *taped { 40.0 } else { 20.0 } * u);
             let how = ui.lay(&[Span::new(&c.how, ui.style(ITALIC, 20.0, ink::SOFT))], inner - taken, 1.25);
-            let words = ui.lay(&[Span::new(&c.words, ui.style(FELL, large, ink::TYPE))], inner, 1.26);
+            let (from, to) = clashing(night, clash, side, &c.words);
+            let s = ui.style(FELL, large, ink::TYPE);
+            let spans = [
+                Span::new(&c.words[..from], s),
+                Span { tag: 1, ..Span::new(&c.words[from..to], s) },
+                Span::new(&c.words[to..], s),
+            ];
+            let words = ui.lay_even(&spans, inner, 1.26);
             h += how.h.max(clock.as_ref().map_or(0.0, |c| c.0.h)) + words.h + 2.0 * u;
             v.push((how, clock, words));
         }
         (v, h + pad * 0.85)
     };
-    let (la, ha) = lay(ui, a);
-    let (lb, hb) = lay(ui, b);
+    let (la, ha) = lay(ui, 0);
+    let (lb, hb) = lay(ui, 1);
     let h = ha.max(hb);
-    let Some(y) = y else { return h };
+    let Some(y) = y else { return above + h };
+    let left = x + 10.0 * u;
+    ui.c.text_as(&head, left, y + 10.0 * u, |g| g.color.alpha((t * 5.0).min(1.0)));
+    let y = y + above;
     // Two halves that were never one sheet: the torn edges do not meet.
     for (k, (list, x, turn)) in [(la, x, -0.010f32), (lb, x + cw + gap, 0.008)].into_iter().enumerate() {
         let down = ((t - 0.45 * k as f32) / 0.14).clamp(0.0, 1.0);
@@ -616,7 +721,6 @@ pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: 
         };
         let torn = if k == 0 { (0.0, 13.0 * u) } else { (13.0 * u, 0.0) };
         let seed = 801 + k as u32 * 40;
-        ui.c.cut_turned(r.grow(4.0 * u), ink::INK, 1.5 * u, 16.0 * u, seed + 7, turn, torn);
         ui.c.cut_turned(r, ink::PAPER, 1.3 * u, 15.0 * u, seed + 7, turn, torn);
         let pencil = ((t - 0.72 - 0.14 * k as f32) / 0.14).clamp(0.0, 1.0);
         let left = x + pad;
@@ -643,15 +747,15 @@ pub fn evidence(ui: &mut Ui, a: &[Card], b: &[Card], x: f32, y: Option<f32>, w: 
             }
             yy += head + 2.0 * u;
             ui.c.text_turned(words, left, yy, mid, turn);
-            // A red pencil under every line of it.
-            for (i, r) in words.rows.iter().enumerate().filter(|_| pencil > 0.0) {
-                let y = yy + r.base + 0.235 * r.size;
-                let (a, b) = (left + r.x - 3.0 * u, left + r.x + r.w * pencil + 5.0 * u);
+            // A red pencil under the words that clash, and only those.
+            for (i, m) in words.boxes(1).enumerate().filter(|_| pencil > 0.0) {
+                let y = yy + m.base + 0.235 * large * u;
+                let (a, b) = (left + m.x - 3.0 * u, left + m.x + m.w * pencil + 5.0 * u);
                 let c = seed + 11 + (n * 5 + i) as u32;
                 ui.c.gouge(at(a, y + 1.0 * u), at(b, y - 1.5 * u), 0.085 * large * u, (0.02, 0.12), ink::LIGHT, c);
             }
             yy += words.h;
         }
     }
-    h
+    above + h
 }

@@ -61,7 +61,7 @@ pub fn stretched(s: &Script) -> Arc<Script> {
         }
         while w.len() < 50 {
             n += 1;
-            let end = w.pop().filter(|c| !c.is_alphanumeric()).unwrap_or('.');
+            let end = if w.ends_with(|c: char| c.is_alphanumeric()) { '.' } else { w.pop().unwrap_or('.') };
             *w = format!("{w}, {}{end}", MORE[n % MORE.len()]);
         }
         while w.len() > LONG {

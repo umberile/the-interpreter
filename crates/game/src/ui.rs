@@ -8,7 +8,7 @@ pub const SERIF: FontId = FontId(0);
 pub const MEDIUM: FontId = FontId(1);
 pub const ITALIC: FontId = FontId(2);
 pub const TYPED: FontId = FontId(3);
-/// Your own handwriting.
+/// Your own handwriting. Not the one on other people's papers, and the easiest of them to read.
 pub const HAND: FontId = FontId(4);
 /// Titles and captions.
 pub const FELL: FontId = FontId(5);
@@ -117,11 +117,33 @@ pub struct Cursor {
     mouse: (f32, f32),
 }
 
+impl Cursor {
+    /// Up and down through rows. Returns the one it is on.
+    pub fn walk(&mut self, ui: &mut Ui, rows: usize) -> usize {
+        let back = ui.key(Key::Up);
+        let on = ui.key(Key::Down) || ui.key(Key::Tab);
+        self.at = (self.at.min(rows - 1) + on as usize + if back { rows - 1 } else { 0 }) % rows;
+        ui.moving |= back || on;
+        self.at
+    }
+    /// The mouse goes to a row by moving over it, but only by moving.
+    pub fn touch(&mut self, ui: &mut Ui, row: usize, r: Rect) {
+        if ui.over(r) && self.mouse != ui.input.mouse && self.at != row {
+            self.at = row;
+            ui.moving = true;
+        }
+    }
+    /// All rows have been drawn.
+    pub fn settle(&mut self, ui: &Ui) {
+        self.mouse = ui.input.mouse;
+    }
+}
+
 pub struct Ui<'a> {
     pub c: Canvas,
     pub fonts: &'a [Font],
     pub input: Input,
-    /// One design unit, in pixels. The design is 1600 by 900.
+    /// One design unit, in pixels. The design is 900 high and 1600 wide, more or less.
     pub u: f32,
     /// The same before the player's text size.
     pub fit: f32,
@@ -141,11 +163,11 @@ pub struct Ui<'a> {
 }
 
 /// How large one design unit is in a window: before the player's text size, and with it. In a small
-/// window letters stop shrinking before they become hard to read.
+/// window letters stop shrinking before they become hard to read. A narrow window is not a small one:
+/// lines break sooner there.
 pub fn units(w: f32, h: f32, text: i32) -> (f32, f32) {
-    let fit = (w / 1600.0).min(h / 900.0);
-    let text = text as f32 / 100.0;
-    (fit, (fit * text).max(0.75 * text.min(1.0)))
+    let fit = (w / 1080.0).min(h / 900.0);
+    (fit, fit.max(0.75) * text as f32 / 100.0)
 }
 
 impl<'a> Ui<'a> {
@@ -191,6 +213,15 @@ impl<'a> Ui<'a> {
     }
     pub fn lay(&self, spans: &[Span], w: f32, leading: f32) -> Layout {
         layout(self.fonts, spans, w, leading, Align::Left)
+    }
+    /// The same with lines of about the same length.
+    pub fn lay_even(&self, spans: &[Span], w: f32, leading: f32) -> Layout {
+        layout_even(self.fonts, spans, w, leading, Align::Left)
+    }
+    /// The unit for what is always there: buttons, the clock. It grows with the text, but only so far
+    /// that all of it still fits beside each other.
+    pub fn small(&self) -> f32 {
+        (self.fit * self.text).min(self.fit * 1.3).min(self.c.w / 1230.0)
     }
     pub fn text(&mut self, t: &str, s: Style, x: f32, y: f32, w: f32) -> f32 {
         let l = layout(self.fonts, &[Span::new(t, s)], w, 1.36, Align::Left);
