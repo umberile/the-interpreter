@@ -119,6 +119,16 @@ pub fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io
     Ok(())
 }
 
+pub fn read_png(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let bad = |e: png::DecodingError| std::io::Error::other(e);
+    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut r = png::Decoder::new(file).read_info().map_err(bad)?;
+    let mut out = vec![0; r.output_buffer_size().unwrap_or(0)];
+    let n = r.next_frame(&mut out).map_err(bad)?.buffer_size();
+    out.truncate(n);
+    Ok(out)
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Instance2 {

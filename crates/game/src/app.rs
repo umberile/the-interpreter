@@ -536,6 +536,27 @@ pub fn pictures(dir: &str) {
     shoot("ending", &mut game, 1600, 900);
 }
 
+/// Compare pictures drawn by two graphics drivers. They may differ by a hair, no more.
+pub fn compare(a: &str, b: &str) -> i32 {
+    let mut bad = 0;
+    let mut names: Vec<_> = std::fs::read_dir(a).expect("no such folder").flatten().map(|e| e.file_name()).collect();
+    names.sort();
+    for n in &names {
+        let (x, y) = (read_png(&Path::new(a).join(n)), read_png(&Path::new(b).join(n)));
+        let (Ok(x), Ok(y)) = (x, y) else {
+            println!("{}: missing or broken", n.display());
+            bad += 1;
+            continue;
+        };
+        let far = x.iter().zip(&y).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+        let mean = x.iter().zip(&y).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / x.len().max(1) as f64;
+        let share = far as f64 / x.len().max(1) as f64 * 100.0;
+        println!("{}: differs by {mean:.4} of 255 on average, {share:.3}% clearly different", n.display());
+        bad += (x.len() != y.len() || mean > 0.5 || share > 0.2) as i32;
+    }
+    (bad > 0 || names.is_empty()) as i32
+}
+
 /// Whole nights with no window. Used on the build machines, where the finished
 /// program itself is run.
 pub fn check() -> i32 {

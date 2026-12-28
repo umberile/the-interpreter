@@ -71,12 +71,54 @@ jobs:
           path: shots
           if-no-files-found: ignore
           retention-days: 14
-      - name: Pack the zip
-        if: runner.os == 'Windows'
-        run: tools/pack.sh target/release/the-interpreter.exe
+
+  # The file that is sent to people, built the same way as on any other machine.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            /tmp/interpreter-build/cargo/registry
+            /tmp/interpreter-build/target
+          key: package-${{ hashFiles('Cargo.lock', 'tools/windows-build.sh') }}-${{ github.sha }}
+          restore-keys: package-${{ hashFiles('Cargo.lock', 'tools/windows-build.sh') }}-
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq gcc-mingw-w64-x86-64
+          rustup toolchain install 1.100.1 --profile minimal
+          tools/windows-build.sh
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows'
         with:
           name: The-Interpreter-Windows
           path: dist/The Interpreter
           retention-days: 30
+
+  # Run that very file on Windows.
+  run-package:
+    needs: [test, package]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: The-Interpreter-Windows
+          path: game
+      - uses: actions/download-artifact@v8
+        with:
+          name: pictures-Linux
+          path: linux
+      - run: sha256sum "game/The Interpreter.exe"
+      - name: Play whole nights
+        run: '"game/The Interpreter.exe" --check'
+      - name: Draw every screen, and compare with the pictures drawn on Linux
+        run: |
+          "game/The Interpreter.exe" --pictures shots
+          "game/The Interpreter.exe" --compare linux shots
+      - name: Open the real window for a few seconds
+        run: '"game/The Interpreter.exe" --software --try 6'
