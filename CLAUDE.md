@@ -15,6 +15,32 @@ A Windows desktop game about lying as the only interpreter in an interrogation, 
 - Playable versions go to the owner as a zip in the chat: unzip, double-click the `.exe`, nothing else to install. Send one at each build step or when it fixes something that stopped them, not every version.
 - Commit and push after every working step. Read the result of every GitHub run.
 
+## Commands
+
+```
+cargo test --workspace                       # everything, including the writing and thousands of nights
+cargo run -p the-interpreter                 # play, where there is a screen
+cargo run -p the-interpreter -- --pictures out   # draw every screen to out/*.png without a window
+cargo run -p the-interpreter -- --check      # whole nights without a window
+xvfb-run -a cargo run -p the-interpreter -- --software --try 4   # open the real window on a virtual screen
+cargo build --release -p interp_sim && target/release/lab check content   # see docs/CONTENT.md for the rest
+tools/windows-build.sh OUT.zip               # the zip for the owner, from the last commit
+tools/privacy-check.sh                       # the whole history
+gh api repos/umberile/the-interpreter/actions/runs   # `gh auth status` fails, this works
+```
+
+Set `INTERPRETER_SAVES` to a folder to keep saves and settings somewhere else.
+
+`tools/windows-build.sh` makes the same file on every machine. The `package` job on GitHub builds it too and `run-package` runs it on Windows. Before sending a zip, compare the sha256 the script prints with the one in the `package` job's log: if they are equal, that exact file has run on Windows (with Microsoft's software driver, not a real graphics card). Artifacts cannot be downloaded from here, but logs can be read.
+
+## Where things are
+
+- `crates/sim`: the simulation, content format, checker, automatic players and the `lab` tool. No dependencies.
+- `crates/gfx`: glyphs, text layout, shapes, graphics card.
+- `crates/game`: the window and screens. `build.rs` picks up everything in `content/`.
+- `docs/CONTENT.md`: how to write a night.
+- `mockups/`: the three style studies. Not part of the game.
+
 ## Decided
 
 - The owner chose nothing yet about the art style. Three mock-ups are being made.
