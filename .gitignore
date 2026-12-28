@@ -1,0 +1,7 @@
+/target
+**/target
+/dist
+/out
+/shots
+*.pdb
+.private-terms
