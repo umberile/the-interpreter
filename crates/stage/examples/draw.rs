@@ -352,4 +352,32 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
         best = best.min(t.elapsed().as_secs_f32() * 1000.0);
     }
     println!("laying the print under the window: {best:.1} ms");
+    // the game's own loop, with everybody moving: what the window's thread spends, without the driver
+    st.quality(gpu, Choice::Fixed(Quality::Medium));
+    st.print(gpu, hero);
+    let (mut spent, mut prints, mut k) = (vec![], 0, 0.0f32);
+    while prints < 12 {
+        k += 1.0;
+        let (t, before) = (Instant::now(), st.account().submitting);
+        if !st.busy() {
+            let mut v = hero.clone();
+            v.people.iter_mut().for_each(|p| p.breath += (k * 0.1).sin() * 0.3);
+            v.room.reels = k * 0.05;
+            st.ask(&v);
+        }
+        prints += st.work(gpu) as usize;
+        st.show(gpu, &view, target.format(), [0.0; 2], 0.0);
+        spent.push(t.elapsed().as_secs_f32() * 1000.0 - (st.account().submitting - before));
+        gpu.device.poll(interp_gfx::wgpu::PollType::wait_indefinitely()).ok();
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    spent.sort_by(f32::total_cmp);
+    println!(
+        "the window's thread in {} frames with 12 prints: usual {:.2} ms, worst {:.2} ms",
+        spent.len(),
+        spent[spent.len() / 2],
+        spent[spent.len() - 1]
+    );
+    let t = Instant::now();
+    println!("left to itself it chooses {:?} in {:?}", st.quality(gpu, Choice::Auto), t.elapsed());
 }

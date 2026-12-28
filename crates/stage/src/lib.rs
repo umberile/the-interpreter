@@ -423,7 +423,13 @@ impl Stage {
     /// What the last print took in triangles, reads and bytes, whatever the machine.
     pub fn account(&self) -> Account {
         let (textures, triangles) = self.press.memory();
-        Account { drawn: self.press.drawn, samples: self.press.samples(), textures, triangles }
+        Account {
+            drawn: self.press.drawn,
+            samples: self.press.samples(),
+            textures,
+            triangles,
+            submitting: self.press.submitting,
+        }
     }
 
     /// The whole room as the mock-up had it, without a margin.
@@ -442,6 +448,8 @@ pub struct Account {
     pub samples: usize,
     pub textures: usize,
     pub triangles: usize,
+    /// Milliseconds spent handing work to the driver since the start. A software driver draws in there.
+    pub submitting: f32,
 }
 
 /// The picture frame at the characters' plane (z = 0), in centimetres above the table: an off-axis

@@ -123,6 +123,8 @@ pub struct Press {
     lvp: [Mat4; 5],
     lamp: Vec3,
     pub drawn: Drawing,
+    /// Milliseconds spent handing work to the driver, all in all. A software driver draws in there.
+    pub submitting: f32,
 }
 /// What the last print cost, in numbers that do not depend on the machine.
 #[derive(Clone, Copy, Default, Debug)]
@@ -421,6 +423,7 @@ impl Press {
             lvp,
             lamp,
             drawn: Drawing::default(),
+            submitting: 0.0,
         }
     }
 
@@ -735,7 +738,7 @@ impl Press {
                 self.front = back;
             }
         }
-        gpu.queue.submit([e.finish()]);
+        self.submit(gpu, e);
         self.job = if at >= 2 { None } else { Some(at + 1) };
         self.job.is_none()
     }
@@ -800,10 +803,18 @@ impl Press {
             r.set_bind_group(0, &p.show[self.front], &[]);
             r.draw(0..3, 0..1);
         }
-        gpu.queue.submit([e.finish()]);
+        self.submit(gpu, e);
     }
 }
 
+impl Press {
+    fn submit(&mut self, gpu: &Gpu, e: CommandEncoder) {
+        let e = e.finish();
+        let t = std::time::Instant::now();
+        gpu.queue.submit([e]);
+        self.submitting += t.elapsed().as_secs_f32() * 1000.0;
+    }
+}
 fn map_area(p: &Plates) -> usize {
     let t = p.shadows[0].texture();
     t.width() as usize * t.height() as usize
