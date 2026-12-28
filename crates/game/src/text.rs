@@ -272,7 +272,9 @@ impl Play {
                 let l = ui.lay(&spans, col - 26.0 * u, 1.3);
                 broken |= l.broken > 0;
                 let row = Rect::new(x, oy, col, l.h + 8.0 * u);
-                if draw && self.choice_row(ui, row, &l, &o, lit, id(&[20, cur.moment as u64, i as u64, k as u64])) {
+                let key = (i == self.focus).then_some(k);
+                let id = id(&[20, cur.moment as u64, i as u64, k as u64]);
+                if draw && self.choice_row(ui, row, &l, &o, lit, key, id) {
                     self.take(i, o.does);
                 }
                 oy += row.h + 1.0 * u;
@@ -350,14 +352,18 @@ impl Play {
         (y + block + 18.0 * u - y0, broken)
     }
 
-    /// One line to choose. Returns whether it was clicked.
-    fn choice_row(&self, ui: &mut Ui, row: Rect, l: &Layout, o: &Opt, lit: Color, id: u64) -> bool {
+    /// One line to choose, with the key that chooses it if there is one now. Returns whether it was clicked.
+    #[allow(clippy::too_many_arguments)]
+    fn choice_row(&self, ui: &mut Ui, row: Rect, l: &Layout, o: &Opt, lit: Color, key: Option<usize>, id: u64) -> bool {
         let u = ui.u;
         let hot = ui.over(row) && !o.chosen;
         let warm = ui.warmth(id, hot);
         let y = row.y + 4.0 * u;
         if o.chosen {
             ui.notch(row.x + 4.0 * u, y + l.rows[0].base - 5.5 * u, lit);
+        } else if let Some(n) = key {
+            let n = ui.lay(&[Span::new(&(n + 1).to_string(), ui.style(SERIF, 15.0, ink::QUIET))], 90.0 * u, 1.3);
+            ui.c.text(&n, row.x + 8.0 * u - n.w, y + l.rows[0].base - n.rows[0].base);
         }
         ui.c.text(l, row.x + 16.0 * u, y);
         if warm > 0.0 {
@@ -402,7 +408,7 @@ impl Play {
             let l = ui.lay(&with_names(&self.night, &o.words, s), wide - side - 40.0 * u, 1.34);
             let row = Rect::new(left, y, wide - side - 20.0 * u, l.h + 11.0 * u);
             let id = id(&[50, cur.moment as u64, i as u64]);
-            if draw && self.choice_row(ui, row, &l, &o, language(cur.by), id) {
+            if draw && self.choice_row(ui, row, &l, &o, language(cur.by), Some(i), id) {
                 self.take(0, o.does);
             }
             y += row.h + 3.0 * u;
