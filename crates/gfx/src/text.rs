@@ -43,7 +43,7 @@ impl Style {
 pub struct Span<'a> {
     pub text: &'a str,
     pub style: Style,
-    /// Draw a line under it.
+    /// Prick a row of dots under it.
     pub under: bool,
     /// Something the caller can find again. 0 is nothing.
     pub tag: u32,
@@ -73,6 +73,7 @@ pub struct Placed {
     pub y: f32,
     /// Which word of the text it belongs to, counting everything between spaces.
     pub word: u32,
+    pub letter: char,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -127,7 +128,8 @@ impl Layout {
                 .map(|m| Mark { y: m.y - top, base: m.base - top, ..*m })
                 .collect(),
             rows: self.rows[a..b].iter().map(|r| Row { y: r.y - top, base: r.base - top, ..*r }).collect(),
-            w: self.rows[a..b].iter().map(|r| r.x + r.w).fold(0.0, f32::max),
+            // As wide as all of it, so that it stands in the same place whichever part is shown.
+            w: self.w,
             h: end - top,
             lines: b - a,
             broken: 0,
@@ -152,12 +154,30 @@ struct Item {
     hard: bool,
     span: usize,
     word: u32,
+    letter: char,
 }
 
 /// Lay out spans one after another in a column `width` wide.
 /// `leading` is the line height as a multiple of the text size.
 pub fn layout(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: Align) -> Layout {
     layout_beside(fonts, spans, width, leading, align, (0, 0.0))
+}
+
+/// The same, with every line about as long as the others: no single word is left over at the end.
+pub fn layout_even(fonts: &[Font], spans: &[Span], width: f32, leading: f32, align: Align) -> Layout {
+    let items = items(fonts, spans);
+    let (mut lines, broken) = break_lines(&items, width, (0, 0.0));
+    let (n, mut narrow, mut wide) = (lines.len(), 0.0, width);
+    while n > 1 && broken == 0 && wide - narrow > 4.0 {
+        let middle = (narrow + wide) * 0.5;
+        let (other, broken) = break_lines(&items, middle, (0, 0.0));
+        if other.len() == n && broken == 0 {
+            (lines, wide) = (other, middle);
+        } else {
+            narrow = middle;
+        }
+    }
+    place(fonts, spans, &items, lines, broken, width, leading, align, (0, 0.0))
 }
 
 /// The same, with the first lines moved aside to leave room for something: how many, and how far.
@@ -169,7 +189,13 @@ pub fn layout_beside(
     align: Align,
     beside: (usize, f32),
 ) -> Layout {
-    let aside = |line: usize| if line < beside.0 { beside.1 } else { 0.0 };
+    let items = items(fonts, spans);
+    let (lines, broken) = break_lines(&items, width, beside);
+    place(fonts, spans, &items, lines, broken, width, leading, align, beside)
+}
+
+/// Every letter one after another, as if there were only one line.
+fn items(fonts: &[Font], spans: &[Span]) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let (mut word, mut in_word) = (0, false);
     let mut x = 0.0;
@@ -199,12 +225,18 @@ pub fn layout_beside(
                 hard: c == '\n',
                 span: si,
                 word,
+                letter: c,
             });
             x += w;
             last = Some((s.style.font, g, s.style.size));
         }
     }
+    items
+}
 
+/// Which letters stand on which line, and how many words had to be cut.
+fn break_lines(items: &[Item], width: f32, beside: (usize, f32)) -> (Vec<(usize, usize)>, usize) {
+    let aside = |line: usize| if line < beside.0 { beside.1 } else { 0.0 };
     // Break greedily at the last place that fits.
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
@@ -240,7 +272,22 @@ pub fn layout_beside(
     if start < items.len() || lines.is_empty() {
         lines.push((start, items.len()));
     }
+    (lines, broken)
+}
 
+#[allow(clippy::too_many_arguments)]
+fn place(
+    fonts: &[Font],
+    spans: &[Span],
+    items: &[Item],
+    lines: Vec<(usize, usize)>,
+    broken: usize,
+    width: f32,
+    leading: f32,
+    align: Align,
+    beside: (usize, f32),
+) -> Layout {
+    let aside = |line: usize| if line < beside.0 { beside.1 } else { 0.0 };
     let mut out = Layout { lines: lines.len(), broken, ..Default::default() };
     let mut y = 0.0;
     let fallback = spans.first().map(|s| (s.style.font, s.style.size)).unwrap_or((FontId(0), 16.0));
@@ -297,6 +344,7 @@ pub fn layout_beside(
                     x: gx,
                     y: base,
                     word: it.word,
+                    letter: it.letter,
                 });
             }
         }
@@ -360,6 +408,21 @@ mod tests {
         assert!(l.rows[0].x == 90.0 && l.rows[1].x == 90.0 && l.rows[2].x == 0.0);
         assert!(l.rows.iter().all(|r| r.x + r.w <= 260.5));
         assert_eq!(l.glyphs.last().unwrap().word as usize, text.split(' ').count() - 1);
+    }
+
+    #[test]
+    fn no_word_is_left_over_when_lines_are_made_even() {
+        let f = fonts();
+        let text = "The boat was tied when I left it, and it was tied when the bell went, and not before that. No.";
+        for width in [190.0, 333.0, 420.0, 700.0] {
+            let one = layout(&f, &[Span::new(text, style())], width, 1.4, Align::Left);
+            let even = layout_even(&f, &[Span::new(text, style())], width, 1.4, Align::Left);
+            assert_eq!((one.lines, one.glyphs.len()), (even.lines, even.glyphs.len()));
+            assert!(even.w <= one.w + 0.01);
+            let last = |l: &Layout| l.rows.last().unwrap().w / l.w;
+            assert!(last(&even) >= last(&one) - 0.01);
+            assert!(even.lines == 1 || last(&even) > 0.45, "{width}: {}", last(&even));
+        }
     }
 
     #[test]

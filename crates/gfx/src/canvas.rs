@@ -112,6 +112,9 @@ pub struct Written {
     pub broken: bool,
     /// The font has no such letter.
     pub missing: bool,
+    pub words: String,
+    /// The colour of its first letter.
+    pub color: Color,
 }
 
 #[derive(Clone, Debug)]
@@ -248,6 +251,17 @@ impl Canvas {
         let clip = self.clips.last().copied().unwrap_or(Rect::new(0.0, 0.0, self.w, self.h));
         self.blocks += 1;
         for r in l.rows.iter().filter(|r| r.w > 0.0) {
+            let mut words = String::new();
+            let mut first: Option<&Placed> = None;
+            let mut word = 0;
+            for g in l.glyphs.iter().filter(|g| g.y == r.base) {
+                if first.is_some() && g.word != word {
+                    words.push(' ');
+                }
+                word = g.word;
+                words.push(g.letter);
+                first.get_or_insert(g);
+            }
             let rect = self.at(Rect::new(x + r.x, y + r.base - 0.68 * r.size, r.w, 0.88 * r.size));
             self.written.push(Written {
                 rect,
@@ -258,7 +272,22 @@ impl Canvas {
                 scrolls: self.scrolling > 0,
                 broken: l.broken > 0,
                 missing: l.glyphs.iter().any(|g| g.glyph == 0),
+                words,
+                color: first.map_or(Color::hex(0), |g| g.color),
             });
+        }
+    }
+
+    /// Pricks in a row under some words: a mark that cannot be taken for a stroke.
+    fn dots(&mut self, m: &Mark, color: Color, at: impl Fn(f32, f32) -> (f32, f32)) {
+        let d = (m.h * 0.062).max(1.6);
+        let n = (m.w / (d * 2.5)).round().max(1.0);
+        for i in 0..n as usize {
+            let (x, y) = at(m.x + m.w * (i as f32 + 0.5) / n, m.base + m.h * 0.125);
+            let rect = Rect::new(x - d * 0.5, y - d * 0.5, d, d);
+            self.count += 1;
+            let s = Shape::Fill { rect, color, round: d * 0.5, soft: 0.0 };
+            self.batches.last_mut().unwrap().shapes.push(s);
         }
     }
 
@@ -274,10 +303,7 @@ impl Canvas {
         };
         for m in &l.marks {
             if let Some(c) = m.under {
-                let k = m.base + m.h * 0.09;
-                let color = c.alpha(0.8 * self.alpha);
-                let width = (m.h * 0.035).max(1.0);
-                self.add(Shape::Stroke { from: at(m.x, k), to: at(m.x + m.w, k), width, color });
+                self.dots(m, c.alpha(self.alpha), at);
             }
         }
         for g in &l.glyphs {
@@ -297,8 +323,8 @@ impl Canvas {
         for m in &l.marks {
             let first = l.glyphs.iter().find(|g| g.y == m.base && g.x >= m.x - 0.5).map(&color);
             if let (Some(_), Some(c)) = (m.under, first) {
-                let y = (y + m.base + m.h * 0.09).round() + 0.5;
-                self.stroke((x + m.x, y), (x + m.x + m.w, y), (m.h * 0.035).max(1.0), c.alpha(0.8));
+                let (x, y) = (x + self.shift.0, y + self.shift.1);
+                self.dots(m, c.alpha(self.alpha), |a, b| (x + a, y + b));
             }
         }
         let (dx, dy) = self.shift;
