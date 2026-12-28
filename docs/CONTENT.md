@@ -279,6 +279,18 @@ Shown after someone hears something. `every N` turns; without it, once. Several
 `text`s take turns. This is how a player sees doubt before it becomes a question,
 so **every kind of clash must show**.
 
+`does` says what the figure at the table plays. Give every beat one of these (the
+text may say more than the figure can show):
+
+| | |
+|---|---|
+| with paper | `note` writes, `reread` turns back a page, `folder` opens or looks into it, `slide` pushes something across, `fold` folds paper in three, `pencil_down`, `tap` with pencil or finger, `count` on fingers |
+| eyes | `glance` at you, `stare` at you, `watch_mouth` yours while you speak, `look_across` at the other, `look_down`, `look_window`, `look_tape`, `look_paper` |
+| body | `lean_in`, `lean_back`, `sit_up`, `shift` in the chair, `freeze`, `shrug`, `nod`, `shake_head`, `wince`, `whisper` leans towards you |
+| hands | `hide_hands`, `open_hands`, `point`, `rub_knee`, `touch_chin`, `rub_eyes`, `cover_face`, `glasses` takes them off and cleans them, `warm_hands` at the lamp, `push_away` |
+| table | `drink`, `eat`, `kettle` turns to the stove, `pour`, `tape` reaches for the recorder |
+| feeling | `smile`, `laugh`, `weep`, `anger`, `sigh` |
+
 ## Endings
 
 ```
