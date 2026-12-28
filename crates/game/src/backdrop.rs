@@ -1,6 +1,11 @@
-//! What is printed behind the page. **This is where the real stage goes**: `print` is called before the
-//! page is drawn, on every frame that shows the room, with everything that is known about the moment.
-//! Until then it holds the still picture of the style study, loaded only when asked for.
+//! What is printed behind the page. **This is where the real stage goes.**
+//!
+//! `print` is called before the page is drawn, on every frame that shows the room, with everything that
+//! is known about the moment. The page can be drawn sixty times a second while words arrive, so the
+//! stage should keep its last print and only lay it down again, shifted by `scene.glance`, until the
+//! next one is due. `due` says when that is, and the window wakes up for it.
+//!
+//! Until then this holds the still picture of the style study, loaded only by `--pictures` and `--room`.
 
 use crate::room::Scene;
 use crate::ui::ink;

@@ -163,3 +163,52 @@ pub fn faults(c: &Canvas) -> Vec<String> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::*;
+
+    /// The tests that read whole nights are only worth something if this notices.
+    #[test]
+    fn faults_are_noticed() {
+        let fonts = fonts();
+        let line =
+            |t: &str, w: f32| layout(&fonts, &[Span::new(t, Style::new(SERIF, 20.0, ink::PAPER))], w, 1.3, Align::Left);
+        let hello = line("Hello there", 300.0);
+        let drawn = |draw: &dyn Fn(&mut Canvas)| {
+            let mut c = Canvas::new(400.0, 200.0);
+            draw(&mut c);
+            faults(&c)
+        };
+        let page = Rect::new(0.0, 0.0, 400.0, 200.0);
+        assert!(
+            drawn(&|c| {
+                c.fill(page, ink::INK);
+                c.text(&hello, 20.0, 20.0);
+                c.text(&hello, 20.0, 50.0);
+            })
+            .is_empty()
+        );
+        assert!(drawn(&|c| c.text(&hello, 350.0, 20.0))[0].contains("out of the window"));
+        assert!(drawn(&|c| c.text(&hello, 20.0, 400.0))[0].contains("not on the page"));
+        assert!(drawn(&|c| c.text(&line("Unmistakably", 40.0), 20.0, 20.0))[0].contains("cut in two"));
+        assert!(drawn(&|c| c.text(&line("\u{4e00}", 40.0), 20.0, 20.0))[0].contains("missing"));
+        let two = drawn(&|c| {
+            c.text(&hello, 20.0, 20.0);
+            c.text(&hello, 30.0, 24.0);
+        });
+        assert!(two[0].contains("overlap"));
+        let under = drawn(&|c| {
+            c.text(&hello, 20.0, 20.0);
+            c.cut(Rect::new(0.0, 0.0, 100.0, 100.0), ink::INK, 1.0, 10.0, 1);
+        });
+        assert!(under[0].contains("covered"));
+        let cut = drawn(&|c| {
+            c.push_clip(Rect::new(0.0, 0.0, 50.0, 50.0));
+            c.text(&hello, 20.0, 20.0);
+            c.pop_clip();
+        });
+        assert!(cut[0].contains("cut off"));
+    }
+}

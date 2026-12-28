@@ -57,7 +57,7 @@ impl Pages {
                         col,
                         LEADING,
                         Align::Left,
-                        (DROP, deep + 10.0 * u),
+                        (DROP, deep + 5.0 * u),
                     );
                     if l.lines >= DROP { (l, first) } else { (ui.lay(&[Span::new(p, body)], col, LEADING), None) }
                 }
@@ -167,11 +167,13 @@ pub fn turn(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize) -> bool {
 pub fn title(ui: &mut Ui) -> f32 {
     let (w, h, u) = (ui.c.w, ui.c.h, ui.u);
     let x = w * 0.5;
-    let f = h / 900.0;
-    lamp(ui, x, h * 0.105, f);
+    // In a tall window the lamp hangs lower.
+    let page = h.min(w * 0.8);
+    let top = (h - page) * 0.35;
+    lamp(ui, x, top + page * 0.105, page / 900.0);
     // Two plates that do not quite meet: one word, in both colours.
     let size = (118.0 * u).min(w * 0.125);
-    let y = h * 0.42;
+    let y = top + page * 0.42;
     let lay = |ui: &Ui, c: Color| {
         layout(ui.fonts, &[Span::new("The Interpreter", Style::new(FELL, size, c))], w, 1.0, Align::Center)
     };

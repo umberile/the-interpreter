@@ -234,6 +234,18 @@ impl Game {
         (c, moving)
     }
 
+    /// Where the game is, in words, for tests and trials.
+    fn place(&self) -> String {
+        match &self.screen {
+            Screen::Title => "the title".into(),
+            Screen::Intro => "the introduction".into(),
+            Screen::Play(p) => {
+                format!("a night, {:?}, {:?} open, {} lines said", p.look, p.sheet, p.night.choices.len())
+            }
+            Screen::Ending(_) => "the ending".into(),
+        }
+    }
+
     /// The room, when it is to be printed behind the page that was just made. Nothing means plain ink.
     pub fn scene(&self, w: f32, h: f32) -> Option<Scene<'_>> {
         let (fit, u) = units(w, h, self.settings.text);
@@ -302,8 +314,11 @@ struct App {
     last: Instant,
     /// Frames still to draw before going quiet.
     awake: u32,
-    /// Close by itself after this long: for the build machines.
+    /// Play by itself and close after this long: for the build machines.
     until: Option<Instant>,
+    /// When it last pressed Enter for that, and how long the pages took to lay out, in seconds.
+    pressed: Instant,
+    took: Vec<f32>,
     /// Whether the window is full screen right now.
     full: bool,
     drawn: u32,
@@ -338,10 +353,18 @@ impl App {
         }
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
-        let input = std::mem::take(&mut self.input);
+        let mut input = std::mem::take(&mut self.input);
         self.input.mouse = input.mouse;
         self.input.down = input.down;
+        if self.until.is_some() && self.pressed.elapsed().as_secs_f32() > 0.35 {
+            self.pressed = Instant::now();
+            input.keys.push(Key::Enter);
+        }
+        let begun = Instant::now();
         let (c, moving) = self.game.frame(&self.fonts, size.width as f32, size.height as f32, dt, input);
+        if self.until.is_some() {
+            self.took.push(begun.elapsed().as_secs_f32());
+        }
         let cues = std::mem::take(&mut self.game.cues);
         if let Some(e) = &self.ears {
             e.volume(self.game.settings.volume as f32 / 100.0);
@@ -385,6 +408,10 @@ impl App {
             self.awake = 2;
             if Instant::now() > t {
                 println!("{} frames drawn in a real window with {}", self.drawn, s.gpu.name());
+                let (sum, most) = (self.took.iter().sum::<f32>(), self.took.iter().copied().fold(0.0, f32::max));
+                let each = sum / self.took.len().max(1) as f32;
+                println!("a page took {:.2} ms to lay out, {:.2} ms at most", each * 1000.0, most * 1000.0);
+                println!("it ended at {}", self.game.place());
                 if let Some(e) = &self.ears {
                     println!("sound: {}", e.state());
                 }
@@ -514,6 +541,8 @@ pub fn run(trial: Option<u64>) {
     let ears = std::env::args().any(|a| a == "--sound").then(|| Ears::open(settings.volume as f32 / 100.0));
     let mut game = Game::new(settings);
     game.aloud = ears.is_some();
+    // A trial presses Enter all the way through a night, and leaves the player's own alone.
+    game.keep = trial.is_none();
     let mut app = App {
         game,
         ears,
@@ -524,6 +553,8 @@ pub fn run(trial: Option<u64>) {
         last: Instant::now(),
         awake: 0,
         until: trial.map(|s| Instant::now() + std::time::Duration::from_secs(s)),
+        pressed: Instant::now(),
+        took: vec![],
         drawn: 0,
         full: false,
     };
@@ -536,8 +567,8 @@ pub fn run(trial: Option<u64>) {
 
 // ---- without a window -------------------------------------------------------------
 
-/// Draw every screen to files, for looking at: both looks, at a common size and at the smallest
-/// window with the largest text.
+/// Draw every screen to files, for looking at: both looks, at a common size, in between, and in the
+/// smallest window with the largest text. More arguments are names, or parts of names, to draw only some.
 pub fn pictures(dir: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).expect("could not make the folder for pictures");
@@ -893,15 +924,7 @@ mod tests {
             }
         }
         if ended == 0 {
-            let at = match &g.screen {
-                Screen::Title => "title".to_string(),
-                Screen::Intro => "intro".to_string(),
-                Screen::Play(p) => {
-                    format!("play, sheet {:?}, {} choices, over {}", p.sheet, p.night.choices.len(), p.night.over())
-                }
-                Screen::Ending(_) => "ending".to_string(),
-            };
-            eprintln!("{w} by {h}: {at}, spots {:?}", g.spots);
+            eprintln!("{w} by {h}: {}, spots {:?}", g.place(), g.spots);
         }
         ended
     }
@@ -1066,6 +1089,69 @@ mod tests {
     #[test]
     fn no_text_of_the_real_writing_is_cut_off_or_overlaps() {
         read_nights(crate::trial::with_papers(&content::load()), 10.0);
+    }
+
+    /// Whatever you choose, the line you are choosing for and the button stay where they are.
+    #[test]
+    fn nothing_moves_while_you_choose() {
+        let fonts = fonts();
+        let real = crate::trial::with_papers(&content::load());
+        for (script, size) in
+            [(crate::trial::stretched(&real), HARD[0]), (real.clone(), HARD[0]), (real, (1920.0, 1080.0, 100))]
+        {
+            let (w, h, text) = size;
+            let mut g = game(text, Look::Room, Some(script.clone()));
+            let mut d = players::Dice::new(3);
+            let mut n = Night::new(script);
+            while let Some(cur) = n.current.clone() {
+                let mut p = Play::new(n.clone());
+                p.settle();
+                g.screen = Screen::Play(Box::new(p));
+                let mut first = None;
+                for _ in 0..24 {
+                    let keys = vec![[Key::Down, Key::Down, Key::Right][d.below(3)]];
+                    let input = Input { mouse: (-9.0, -9.0), keys, ..Default::default() };
+                    g.frame(&fonts, w, h, 0.0, input);
+                    let c = g.frame(&fonts, w, h, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() }).0;
+                    let line = c.written.iter().find(|t| t.rect.y > 0.0).map(|t| (t.rect, t.size)).unwrap();
+                    let button = g.spots.iter().find(|s| s.0 == id(&[40]) || s.0 == id(&[41])).unwrap().1;
+                    let now = (line, button);
+                    let first = *first.get_or_insert(now);
+                    assert!(first == now, "{first:?} became {now:?}, {size:?}, {} pieces", cur.pieces.len());
+                }
+                let c = players::choose(Player::Occasional, &n, &mut d);
+                n.choose(&c).unwrap();
+            }
+        }
+    }
+
+    /// A page that is slow to lay out makes the picture behind it stumble.
+    #[test]
+    fn the_heaviest_pages_are_quick_to_lay_out() {
+        let fonts = fonts();
+        let script = crate::trial::stretched(&crate::trial::with_papers(&content::load()));
+        let night = players::play(&script, Player::Reckless, 1);
+        let first = Night::new(script.clone());
+        for (what, n, sheet) in [
+            ("the notebook of a whole night", &night, Sheet::Notebook),
+            ("the longest line to choose for", &first, Sheet::None),
+        ] {
+            for look in [Look::Room, Look::Text] {
+                let mut g = game(170, look, Some(script.clone()));
+                let mut p = Play::new(n.clone());
+                p.settle();
+                p.open(sheet);
+                g.screen = Screen::Play(Box::new(p));
+                let begun = Instant::now();
+                for _ in 0..20 {
+                    g.frame(&fonts, 960.0, 600.0, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                }
+                let each = begun.elapsed().as_secs_f32() / 20.0 * 1000.0;
+                println!("{what}, {look:?}: {each:.2} ms, {} exchanges", n.choices.len());
+                // Generous: build machines are busy, and this one is not built for speed.
+                assert!(each < 60.0, "{what} takes {each} ms");
+            }
+        }
     }
 
     #[test]

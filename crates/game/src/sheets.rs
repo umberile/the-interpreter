@@ -344,7 +344,7 @@ impl Play {
                         let a = o.map(|o| write(&o.words, on_paper(by)));
                         let c = on_paper(to);
                         let b = match t {
-                            Some(t) => write(&t.words, if same { c.mix(ink::PAPER, 0.18) } else { c }),
+                            Some(t) => write(&t.words, c),
                             None => aside("(left out)"),
                         };
                         let (a, b) = pair(a, Some(b));

@@ -7,6 +7,7 @@ use crate::voices::{self, Cue, Saying};
 use interp_gfx::*;
 use interp_sim::*;
 use interp_sound::Noises;
+use std::cell::Cell;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sheet {
@@ -50,6 +51,11 @@ pub struct Play {
     pub(crate) fresh_paper: bool,
     /// How far the page has come up since it became your turn, 0 to 1.
     pub(crate) rise: f32,
+    /// Where the player is looking, -1 to 1 across and down. It follows the mouse while the two of them
+    /// talk and holds still while there is something to read and choose.
+    pub(crate) glance: (f32, f32),
+    /// How small the lines had to be to fit: found once for each line, window and text size.
+    pub(crate) fitted: Cell<([u32; 5], usize)>,
     /// Where the buttons that are always there were: a click on them does not hurry anybody.
     pub(crate) links: Rect,
     /// For pictures and tests: time stands still.
@@ -183,6 +189,8 @@ impl Play {
             cursor: Cursor::default(),
             fresh_paper: false,
             rise: 0.0,
+            glance: (0.0, 0.0),
+            fitted: Cell::default(),
             links: Rect::default(),
             still: false,
             aloud: false,
@@ -310,6 +318,12 @@ impl Play {
     fn advance(&mut self, ui: &mut Ui) {
         if self.sheet != Sheet::None || self.still {
             return;
+        }
+        let (x, y) = (ui.input.mouse.0 / ui.c.w * 2.0 - 1.0, ui.input.mouse.1 / ui.c.h * 2.0 - 1.0);
+        if self.look == Look::Room && !self.choosing() && x.abs() <= 1.0 && y.abs() <= 1.0 {
+            let k = 1.0 - (-ui.dt * 3.0).exp();
+            self.glance.0 += (x - self.glance.0) * k;
+            self.glance.1 += (y - self.glance.1) * k;
         }
         if self.choosing() && self.rise < 1.0 {
             // When a lie is caught, the two papers are put down one after the other.

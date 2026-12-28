@@ -50,6 +50,8 @@ pub struct Scene<'a> {
     /// She has caught you, and both papers are on the table.
     pub caught: bool,
     pub taping: bool,
+    /// Where the player is looking, -1 to 1 across and down.
+    pub glance: (f32, f32),
 }
 
 /// A caption: words, whose side they are on, and the mark beside them.
@@ -78,6 +80,7 @@ const EVIDENCE: f32 = 1.7;
 
 /// What the lower part holds when it is your turn, measured but not yet drawn.
 struct Turn {
+    wide: f32,
     line: Caption,
     cards: f32,
     columns: usize,
@@ -117,6 +120,7 @@ impl Play {
             choosing: self.choosing(),
             caught: self.caught(),
             taping: self.taping(),
+            glance: self.glance,
         }
     }
 
@@ -266,7 +270,7 @@ impl Play {
             _ => g.color,
         });
         if let Some(color) = c.mark {
-            let r = if c.side < 0.0 { c.words.rows[0] } else { *c.words.rows.last().unwrap() };
+            let r = c.words.rows[0];
             let end = if c.side < 0.0 { x + r.x } else { x + r.x + r.w };
             ui.pointer(end, y + r.base - r.size * 0.24, c.side, c.size * u, color);
         }
@@ -390,7 +394,7 @@ impl Play {
         if t.cards == 0.0 {
             ui.c.cut(ground, ink::INK, 4.0 * ui.fit, 46.0 * ui.fit, 5);
         } else {
-            let y = y0 + t.cards * 0.62;
+            let y = (y0 + t.cards * 0.62).min(v.hands + 5.0 * ui.fit);
             ui.c.cut(Rect { y, h: ui.c.h - y + 30.0 * u, ..ground }, ink::INK, 4.0 * ui.fit, 46.0 * ui.fit, 5);
         }
         ui.c.push_clip(Rect::new(0.0, 0.0, ui.c.w, bottom + 0.5));
@@ -405,19 +409,37 @@ impl Play {
     fn fit_turn(&self, ui: &mut Ui, cur: &Current, limit: f32) -> (Turn, f32) {
         let size = ui.u;
         // The two sentences give way first, so that the choices stay as large as they can.
-        let mut turn = None;
-        let small = [0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5].map(|k| (k, 0.8));
-        for (k, large) in [1.0, 0.93, 0.86, 0.8].map(|l| (1.0, l)).into_iter().chain(small) {
+        const SIZES: [(f32, f32); 14] = [
+            (1.0, 1.0),
+            (1.0, 0.93),
+            (1.0, 0.86),
+            (1.0, 0.8),
+            (0.95, 0.8),
+            (0.9, 0.8),
+            (0.85, 0.8),
+            (0.8, 0.8),
+            (0.75, 0.8),
+            (0.7, 0.8),
+            (0.65, 0.8),
+            (0.6, 0.8),
+            (0.55, 0.8),
+            (0.5, 0.8),
+        ];
+        // Letters never grow back while you choose.
+        let key = [cur.moment, ui.c.w.to_bits(), ui.c.h.to_bits(), size.to_bits(), limit.to_bits()];
+        let known = self.fitted.get();
+        let mut at = if known.0 == key { known.1 } else { 0 };
+        loop {
+            let (k, large) = SIZES[at];
             ui.u = size * k;
-            let t = self.measure(ui, cur, CAPTION * large);
-            let done = t.h <= limit;
-            turn = Some((t, k));
-            if done {
-                break;
+            let t = self.measure(ui, cur, CAPTION * large, k);
+            if t.h <= limit || at + 1 == SIZES.len() {
+                self.fitted.set((key, at));
+                ui.u = size;
+                return (t, k);
             }
+            at += 1;
         }
-        ui.u = size;
-        turn.unwrap()
     }
 
     /// The same without a picture, for lines that are too long to have all their choices side by side.
@@ -441,11 +463,13 @@ impl Play {
         44.0 * ui.fit
     }
 
-    fn measure(&self, ui: &mut Ui, cur: &Current, large: f32) -> Turn {
+    fn measure(&self, ui: &mut Ui, cur: &Current, large: f32, k: f32) -> Turn {
         let u = ui.u;
         let margin = Self::margin(ui);
-        let wide = (ui.c.w - 2.0 * margin).min(1500.0 * u);
-        let caption_w = (ui.c.w - 2.0 * (MARK * u + 26.0 * ui.fit)).min(1240.0 * u);
+        // Smaller letters may run a little further across a wide window.
+        let more = u / k.sqrt();
+        let wide = (ui.c.w - 2.0 * margin).min(1500.0 * more);
+        let caption_w = (ui.c.w - 2.0 * (MARK * u + 26.0 * ui.fit)).min(1240.0 * more);
         let pieces: Vec<Option<&Live>> = cur.pieces.iter().map(|p| p.text.as_ref()).collect();
         let line = Caption {
             words: self.line(ui, cur.by, &pieces, large, caption_w, cur.replies.is_empty()),
@@ -509,6 +533,7 @@ impl Play {
         h += options_h + 12.0 * u;
 
         let mut out = Turn {
+            wide,
             line,
             cards,
             columns,
@@ -609,7 +634,7 @@ impl Play {
 
     fn draw_turn(&mut self, ui: &mut Ui, cur: &Current, t: &Turn, y0: f32) {
         let u = ui.u;
-        let wide = (ui.c.w - 2.0 * Self::margin(ui)).min(1500.0 * u);
+        let wide = t.wide;
         let left = (ui.c.w - wide) * 0.5;
         let mut y = y0 + if t.cards > 0.0 { t.cards } else { 14.0 * u };
         if let Some(a) = self.night.accusations.iter().find(|a| a.moment == cur.moment) {
