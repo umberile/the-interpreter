@@ -1,0 +1,6 @@
+[package]
+name = "interp_sim"
+description = "The conversation and belief simulation. No window, no clock, no floats, no randomness, no dependencies."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

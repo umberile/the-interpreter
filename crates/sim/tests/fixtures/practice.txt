@@ -1,0 +1,259 @@
+# A practice scene for the tests. It has nothing to do with the game's story.
+
+atom yes
+atom no
+person tam "Tam"
+person odile "Odile"
+place village "the village"
+place mill "the mill" in village
+place barn "the barn" in village
+place coast "Port Osk" 
+time monday "Monday night"
+thing goat "the goat"
+
+relation one where(person, time) : where {0} was on {1}
+relation one owns(thing) : who owns {0}
+relation one saw(person, person) : whether {0} saw {1}
+relation one count(thing) : how many there were of {0}
+relation one left(person) clock : when {0} left
+relation one arrived(person) clock : when {0} arrived
+relation one knows(person, person) : whether {0} knows {1}
+
+rule if where(?p, ?t) = mill and where(?r, ?t) = mill and ?p != ?r then saw(?p, ?r)
+rule if saw(?p, ?r) then knows(?p, ?r)
+
+truth where(tam, monday) = mill
+truth where(odile, monday) = mill
+truth owns(goat) = odile
+truth count(goat) = 2
+truth left(tam) = 23:40
+
+night "Practice"
+  clock 22:00
+
+# She has read where he was. She wants to hear it from him.
+want inspector learn_where 8
+  until told where(tam, monday)
+want inspector learn_goat 5
+  learn owns(goat)
+want inspector rest 1
+want prisoner be_left_alone 3
+
+paper report "the village report" "the constable"
+  known inspector
+  - A man was seen at the mill on Monday.
+    claim where(tam, monday) = mill
+
+memory tam_remembers
+  known prisoner
+  - The wheel was turning. Odile was there.
+    claim where(tam, monday) = mill
+    claim where(odile, monday) = mill
+
+line i.where
+  by inspector
+  serves learn_where
+  - Good evening.
+    act greet
+    soft: Good evening to you.
+    alt: Sit up.
+      tone hard
+  - Where were you on Monday night?
+    ask where(tam, monday)
+    soft: She would like to know where you were on Monday night.
+    alt: Whose goat was it?
+      ask owns(goat)
+    alt: Say as little as you can.
+      act coach
+
+line i.goat
+  by inspector
+  serves learn_goat
+  - Whose goat was it?
+    ask owns(goat)
+    soft: Do you know whose goat it was?
+    alt: Where were you on Monday night?
+      ask where(tam, monday)
+
+line p.where
+  by prisoner
+  answers where(tam, monday)
+  when not said where(tam, monday)
+  - I was at the mill.
+    claim where(tam, monday) = mill
+    soft: I was about the village.
+      means instead
+      claim where(tam, monday) = village
+    alt: I was at the barn.
+      claim where(tam, monday) = barn
+    alt: I was in Port Osk.
+      claim where(tam, monday) = coast
+  - Odile can tell you.
+    claim where(odile, monday) = mill
+    soft: Somebody can tell you.
+      means nothing
+    alt: Nobody can tell you.
+
+line p.goat
+  by prisoner
+  answers owns(goat)
+  when not said owns(goat)
+  - It was Odile's goat, and everybody in the village knows it was, whatever they say now.
+    claim owns(goat) = odile
+    show weeping
+    soft: I think it was Odile's goat, but people in the village say all sorts of things.
+    alt: Ha! What goat?
+      tone mocking
+
+line p.again
+  by prisoner
+  answers anything
+  again
+  - I told her already.
+    soft: As I said.
+    alt: No.
+      no
+  - {own}
+    claim $own
+    alt: {told}
+      claim $told
+
+line p.shrug
+  by prisoner
+  answers anything
+  again
+  rank -1
+  - I don't know.
+    act dodge
+    soft: I am sorry. I don't know.
+
+line p.never
+  by prisoner
+  on clash misquote
+  again
+  - I never said that.
+    deny $a
+    soft: That is not quite what I said.
+    alt: Yes.
+      yes
+
+line p.name
+  by prisoner to interpreter
+  on clash mine_name
+  - You said a name. What did you tell her?
+    soft: He asks what I told you.
+    alt: He is thirsty.
+
+line p.nothing
+  by prisoner
+  idle
+  again
+  - What does she want from me?
+    soft: What would you like to know?
+
+line i.confront
+  by inspector
+  on clash facts
+  again
+  - You told me: {heard}
+    said $heard
+    soft: She has two answers from you.
+      means nothing
+    alt: She wants to hear about Monday again.
+      ask where(tam, monday)
+  - Now I have this: {paper}
+    soft: She has a paper.
+  - Which is it?
+    soft: Which is right?
+
+line i.denial
+  by inspector to interpreter
+  on clash denial
+  accuses
+  urgent
+  - He says he never said it. You told me he did.
+  reply: I misheard him.
+    excuse misheard
+    honest
+  reply: He is changing his story.
+    excuse changing
+
+line i.name
+  by inspector to interpreter
+  on clash name,added,mine_name
+  again
+  urgent
+  - He said {name}. You did not.
+  reply: It is a common name here.
+    excuse common
+    honest
+  reply: It is a place.
+    excuse place
+
+line i.asked
+  by inspector
+  on unanswered
+  again
+  - I will ask again.
+    soft: She asks once more.
+    alt: Listen to me.
+      tone hard
+  - {asked}
+    ask $asked
+    alt: Take your time.
+      act comfort
+
+line i.any
+  by inspector
+  answers anything
+  again
+  - I ask the questions.
+    act refuse
+    soft: She would rather ask than answer.
+
+line i.end
+  by inspector
+  serves rest
+  when turn >= 6
+  idle
+  - That will do for tonight.
+    soft: Enough for one night.
+  ends
+
+line i.end_early
+  by inspector
+  rank -5
+  idle
+  - We are finished.
+    soft: That is all.
+  ends
+
+beat i.note
+  by inspector
+  on clash name,added,short,long,look,sidetalk,excuse,mine_length,astray fresh
+  every 1
+  does note
+  text She writes something down.
+
+beat i.tape
+  by inspector
+  on clash facts fresh
+  does tape
+  text She presses a key on the recorder.
+  tape on
+
+beat p.look
+  by prisoner
+  on clash name,added,short,long,mine_length fresh
+  every 1
+  does glance
+  text He looks at you.
+
+ending plain "Monday"
+  para You go home.
+
+ending trusted "The mill"
+  rank 2
+  when inspector: believes where(tam, monday) = mill
+  when inspector: suspects interpreter < 3
+  para She thanks you.
