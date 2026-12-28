@@ -358,6 +358,24 @@ impl Mind {
 
     // ---- taking things in ----------------------------------------------
 
+    /// Bring something up. Whatever else they had noticed about the same name, or
+    /// the same two facts, is dealt with in the same breath.
+    pub fn raise(&mut self, i: usize) {
+        self.clashes[i].raised += 1;
+        let done = self.clashes[i].clone();
+        let named = |k: ClashKind| matches!(k, ClashKind::Name | ClashKind::Added | ClashKind::MineName);
+        for (j, c) in self.clashes.iter_mut().enumerate() {
+            let same_name = named(c.kind) && named(done.kind) && c.name == done.name;
+            let same_facts = c.kind == ClashKind::Facts
+                && done.kind == ClashKind::Facts
+                && c.a.is_some()
+                && ((&c.a, &c.b) == (&done.a, &done.b) || (&c.a, &c.b) == (&done.b, &done.a));
+            if j != i && c.raised == 0 && (same_name || same_facts) {
+                c.raised = 1;
+            }
+        }
+    }
+
     fn add_clash(&mut self, c: Clash) {
         self.clashes.push(c);
     }

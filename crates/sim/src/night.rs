@@ -715,7 +715,7 @@ impl Night {
             other.names.extend(names.iter().map(|n| (*n, moment)));
         }
         if let Some(c) = about.clash {
-            self.mind_mut(l.by).clashes[c].raised += 1;
+            self.mind_mut(l.by).raise(c);
             if l.accuses {
                 let clash = self.mind(l.by).clashes[c].clone();
                 self.mind_mut(l.by).accused += 1;

@@ -180,7 +180,7 @@ line i.denial
 
 line i.name
   by inspector to interpreter
-  on clash name,added,mine_name
+  on clash name
   again
   urgent
   - He said {name}. You did not.
@@ -189,6 +189,29 @@ line i.name
     honest
   reply: It is a place.
     excuse place
+
+line i.added
+  by inspector to interpreter
+  on clash added
+  again
+  urgent
+  - You said {name}. I did not hear it from him.
+  reply: He meant it.
+    excuse meant
+    honest
+  reply: It is a place.
+    excuse place
+
+line i.my_name
+  by inspector to interpreter
+  on clash mine_name
+  again
+  - Who is {name} to him? What did you just tell him?
+  reply: What you said.
+    excuse same
+    honest
+  reply: I put it more simply.
+    excuse simple
 
 line i.asked
   by inspector

@@ -236,3 +236,21 @@ fn the_checker_finds_what_it_is_for() {
     assert!(f.contains("nothing is called \"tom\""), "{f}");
     assert!(f.contains("practice.txt:"), "problems say where they are: {f}");
 }
+
+#[test]
+fn a_name_is_only_asked_about_again_when_it_comes_up_again() {
+    let n: Vec<Night> = (0..60).map(|seed| players::play(&script(), players::Player::Reckless, seed)).collect();
+    let mut asked = 0;
+    for n in &n {
+        let mut last: Vec<(Atom, u32)> = vec![];
+        for (at, m) in n.moments.iter().enumerate() {
+            let (Event::Said { by: Who::Inspector, .. }, Some((w, c))) = (&m.what, m.cause) else { continue };
+            let clash = &n.mind(w).clashes[c];
+            let Some(name) = clash.name else { continue };
+            asked += 1;
+            assert!(!last.iter().any(|(x, t)| *x == name && clash.found < *t), "asked twice about one thing");
+            last.push((name, at as u32));
+        }
+    }
+    assert!(asked > 20, "the test has to see it happen");
+}
