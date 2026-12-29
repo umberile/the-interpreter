@@ -73,9 +73,12 @@ pub fn say(
 /// The same line said by the same voice in the same way is always the same.
 pub fn plan(line: &str, tongue: Tongue, voice: &Voice, how: impl Into<How>, is_name: impl Fn(&str) -> bool) -> Plan {
     let how = how.into();
-    let way = how.way();
+    let mut way = how.way();
     let seed = line.bytes().fold(7 + voice.pitch as u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    build(score(line, tongue, voice, how.manner, &way, seed, is_name), voice, &way, &how, seed)
+    let score = score(line, tongue, voice, how.manner, &way, seed, is_name);
+    // Full vowels carry further than short ones. Nobody should have to be turned up for the language they speak.
+    way.loud += if tongue == Tongue::Haskan { 1.0 } else { -1.0 };
+    build(score, voice, &way, &how, seed)
 }
 
 /// What people make that is no word.

@@ -491,7 +491,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             rub(&mut out, &[(1400.0, 1200.0, 1.0), (4200.0, 2600.0, 0.5)], &mut n, 140.0, |t| {
                 swell(t, 0.0, 0.6 * vary)
             });
-            0.035
+            0.05
         }
         Noises::Bite | Noises::Chew => {
             let crust = which == Noises::Bite;
@@ -501,7 +501,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 let l = 0.2 + 0.8 * n.next().abs();
                 knock(&mut out, t, l, &[(f, 500.0, 1.0), (330.0, 160.0, 0.5)], &mut n);
             }
-            if crust { 0.06 } else { 0.02 }
+            if crust { 0.075 } else { 0.045 }
         }
         Noises::Sip => {
             out = vec![0.0; seconds(1.0)];
@@ -605,14 +605,20 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             use Noises::*;
             let hers = matches!(which, LaughHers | SobHers | SighHers | CoughHers | MutterHers);
             let voice = if hers { Voice::INSPECTOR } else { Voice::PRISONER };
-            let cry = match which {
-                LaughHers | LaughHis => Cry::Laugh,
-                SobHers | SobHis => Cry::Sob,
-                SighHers | SighHis => Cry::Sigh,
-                CoughHers | CoughHis => Cry::Cough,
-                _ => Cry::Mutter,
+            // Each at its place between a word said aloud, at -18, and the silence of the room.
+            let (cry, loudest) = match which {
+                LaughHers | LaughHis => (Cry::Laugh, -17.0),
+                SobHers | SobHis => (Cry::Sob, -26.0),
+                SighHers | SighHis => (Cry::Sigh, -32.0),
+                CoughHers | CoughHis => (Cry::Cough, -25.0),
+                _ => (Cry::Mutter, -29.0),
             };
-            return utter(cry, &voice, take);
+            let mut out = utter(cry, &voice, take);
+            let mean = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32;
+            let top = out.chunks(seconds(0.1)).map(mean).fold(1e-12, f32::max);
+            let turn = 10f32.powf(loudest / 20.0) / top.sqrt();
+            out.iter_mut().for_each(|x| *x *= turn);
+            return out;
         }
         Noises::Few(_) => return vec![],
         Noises::Tick => {
