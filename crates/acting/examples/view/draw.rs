@@ -2,7 +2,7 @@
 
 use glam::*;
 use interp_acting::room;
-use interp_acting::things::{Kind, Thing};
+use interp_acting::things::{Kind, Thing, home};
 use interp_gfx::Gpu;
 use interp_sim::Who;
 use interp_stage::chr::{Geo, Pose};
@@ -48,6 +48,13 @@ impl View {
         for t in things {
             solid(&mut geo, t, 45);
         }
+        if !things.iter().any(|t| t.kind == Kind::Kettle) {
+            solid(&mut geo, &Thing { kind: Kind::Kettle, at: home(Kind::Kettle), amount: 0.0 }, 45);
+        }
+        // The top of the stove it stands on.
+        let hob = Mat4::from_translation(room::KETTLE + vec3(3.0, -14.5, -2.0));
+        geo.boxm(&hob, vec3(0.0, -0.6, 0.0), vec3(17.0, 0.8, 12.5), DARK, 44);
+        geo.boxm(&hob, vec3(0.0, 0.25, 12.4), vec3(17.0, 0.12, 0.3), LIGHT, 44);
         props::casters(&mut geo, reel);
         let n = geo.i.len();
         let off = things.iter().find(|t| t.kind == Kind::Glasses).map(|t| t.at);
@@ -78,22 +85,22 @@ fn solid(g: &mut Geo, t: &Thing, id: u32) {
         }
         Kind::Bread => g.boxm(&m, Vec3::ZERO, vec3(3.4, 1.8, 2.4), LIGHT, id + 3),
         Kind::Kettle => {
-            let k = m * Mat4::from_translation(vec3(0.0, -11.0, 0.0));
-            g.lathe(&k, &[(6.0, 0.0), (6.6, 3.0), (4.5, 7.5), (0.0, 8.5)], 24, METAL, id + 4);
-            g.pipe(
-                &k,
-                &[(vec3(5.0, 3.0, 0.0), 1.0), (vec3(8.0, 5.0, 0.0), 0.8), (vec3(10.0, 8.0, 0.0), 0.6)],
-                8,
-                METAL,
-                id + 4,
-            );
-            let h = [
-                (vec3(-4.0, 7.5, 0.0), 0.5),
-                (vec3(-3.0, 11.0, 0.0), 0.5),
-                (vec3(3.0, 11.0, 0.0), 0.5),
-                (vec3(4.0, 7.5, 0.0), 0.5),
-            ];
-            g.pipe(&k, &h, 8, DARK, id + 5);
+            let k = m * Mat4::from_translation(vec3(0.0, -14.2, 0.0));
+            let body = [(6.4, 0.0), (7.4, 1.5), (6.9, 5.0), (4.0, 8.3), (1.0, 9.4), (0.0, 10.4)];
+            g.lathe(&k, &body, 32, METAL, id + 4);
+            let spout = [(vec3(6.4, 2.6, 0.0), 1.5), (vec3(8.6, 4.2, 0.0), 1.15), (vec3(11.3, 7.5, 0.0), 0.8)];
+            g.pipe(&k, &spout, 10, METAL, id + 4);
+            let arc: Vec<(Vec3, f32)> = (0..=10)
+                .map(|i| (i as f32 / 10.0 * std::f32::consts::PI).sin_cos())
+                .map(|(s, c)| (vec3(c * 5.6, 7.6 + s * 6.6, 0.0), 0.42))
+                .collect();
+            g.pipe(&k, &arc, 8, METAL, id + 5);
+            if t.amount > room::TIPPED {
+                // Water, for looking at: where the spout is and how high the cup.
+                let from = m.transform_point3(room::SPOUT);
+                let to = vec3(from.x, 6.0, from.z);
+                g.pipe(&Mat4::IDENTITY, &[(from, 0.25), (to, 0.25)], 6, LIGHT, id + 6);
+            }
         }
         Kind::Folder => {
             let hinge = m * Mat4::from_translation(vec3(-10.5, 0.6, 0.0)) * Mat4::from_rotation_z(t.amount);

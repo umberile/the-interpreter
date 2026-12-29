@@ -105,6 +105,41 @@ fn lap(s: &Scene, side: usize, z: f32) -> Hold {
     let x = if side == FAR { s.pick(12.0, 6.0) } else { s.pick(-13.0, -13.0) };
     hold(On::Seat, By::Wrist, [x, -10.5, z], [-0.2 * k, -0.2, 0.95], [0.1 * k, 0.95, 0.2], RELAX)
 }
+/// Her hand on the kettle where it stands.
+fn grip_home(s: &Scene) -> Hold {
+    on(On::Room, BAIL, left(s.who, room::KETTLE), [-0.62, 0.05, -0.78], [0.10, 0.99, 0.10], GRIP)
+}
+/// The middle of pouring: from `t` on over the cup, tip, wait until it is full, straighten up. With when that is
+/// done. The near hand has the kettle.
+fn pour(s: &Scene, c: Score, t: f32) -> (Score, f32) {
+    let cup = room::cup(s.who);
+    let at = |tilt: f32| {
+        // The knuckles go down with the handle.
+        let r = tilt * 0.7;
+        let (a, b) = (0.62f32.cos(), 0.62f32.sin());
+        on(
+            On::Room,
+            BAIL,
+            left(s.who, room::pouring(s.who, tilt)),
+            [b, -0.10, -a],
+            [a * r.sin(), r.cos(), b * r.sin()],
+            GRIP,
+        )
+    };
+    let look = Look { lean: [3.0, 0.0], pitch: 5.0, neck: [3.0, 0.0], lid: [-0.1; 2], press: 0.3, ..Z };
+    let full = Look { lean: [3.0, 1.0], pitch: 7.0, roll: 4.0, press: 0.5, shoulder: [0.0, 4.0], ..look };
+    let c = c
+        .eyes(t, At::Spot(cup + vec3(0.0, room::cup_size(s.who).1, 0.0)), 0.75)
+        .body(t, 0.7, look)
+        .hand(NEAR, t, 0.95, at(0.0))
+        .thing(t + 1.2, Turn(Kind::Kettle, room::TIPPED + 0.08, 0.45))
+        .hand_by(NEAR, t + 1.2, 0.45, at(room::TIPPED + 0.08), Pace::Soft)
+        .body(t + 1.1, 0.4, full)
+        .thing(t + 2.75, Turn(Kind::Kettle, 0.0, 0.3))
+        .hand_by(NEAR, t + 2.75, 0.3, at(0.0), Pace::Soft)
+        .eyes_free(t + 3.2);
+    (c, t + 3.2)
+}
 /// The hand on a loose sheet: `p` is where the fingertips are.
 fn sheet_tips(p: Vec3) -> Hold {
     on(On::Room, By::Tips, p, [0.92, -0.32, 0.12], [-0.25, 0.95, 0.1], FLAT)
@@ -1646,74 +1681,59 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         }
         "kettle" if his => return gesture("look_across", s),
         "kettle" => {
-            // Round on the chair, away from both of you, to the stove.
-            let k = left(s.who, room::KETTLE);
-            let grip = on(On::Room, By::Palm, k + vec3(0.0, 1.0, 0.0), [-0.85, -0.15, -0.5], [0.15, 0.97, -0.1], GRIP);
-            Score::new(4.4)
-                .eyes(0.0, At::Spot(k), 0.95)
+            // Round to the stove behind her, the kettle a little further onto the fire, and back.
+            let away = Look { twist: -47.0, lean: [-3.0, -6.0], neck: [-2.0, -3.0], shoulder: [2.0, 4.0], ..Z };
+            let k = grip_home(s);
+            Score::new(5.0)
+                .eyes(0.0, At::Spot(left(s.who, room::KETTLE)), 0.95)
                 .body(0.0, 0.17, Look { lean: [2.0, 1.0], ..Z })
-                .body(
-                    0.12,
-                    0.75,
-                    Look {
-                        twist: -46.0,
-                        lean: [-1.0, -7.0],
-                        neck: [-2.0, -4.0],
-                        shoulder: [2.0, 3.0],
-                        brow_out: [0.2; 2],
-                        ..Z
-                    },
-                )
-                .hand(NEAR, 0.3, 0.8, grip)
-                .hand(NEAR, 1.5, 0.35, grip.moved([0.0, 2.0, 0.0]))
-                .hand(NEAR, 2.0, 0.35, grip)
-                .body(
-                    1.5,
-                    0.35,
-                    Look { twist: -47.0, lean: [0.0, -8.0], neck: [0.0, -5.0], shoulder: [2.0, 5.0], frown: 0.2, ..Z },
-                )
-                .eyes(2.6, At::Paper, 0.6)
-                .body(2.7, 0.8, Z)
-                .home(NEAR, 2.75, 0.75)
-                .eyes_free(3.5)
+                .body(0.12, 0.8, away)
+                .hand(NEAR, 0.25, 0.95, k)
+                .hand(NEAR, 1.7, 0.3, k.moved([0.6, 1.6, 0.0]))
+                .hand(NEAR, 2.1, 0.3, k.moved([0.8, 0.0, 0.0]))
+                .body(1.7, 0.35, Look { lean: [-2.0, -7.0], shoulder: [2.0, 5.5], frown: 0.2, ..away })
+                .eyes(2.55, At::Paper, 0.6)
+                // First the trunk, or the arm would have to go through it.
+                .body(2.6, 0.75, Z)
+                .home(NEAR, 2.75, 0.85)
+                .eyes_free(3.8)
+        }
+        "pour" if his => {
+            // The jug of the house stands beside his chair. A steady wrist, and eyes on the rim until it is full.
+            let beside = [-72.0, 14.0, 12.0];
+            let down = on(On::Room, BAIL, Vec3::from(beside), [0.10, -0.15, 0.98], [-0.1, 0.98, 0.15], GRIP);
+            let c = Score::new(6.6)
+                .eyes(0.0, At::Spot(vec3(-70.0, 10.0, 12.0)), 0.3)
+                .body(0.0, 0.45, Look { lean: [1.0, -5.0], twist: -6.0, ..Z })
+                .hand(NEAR, 0.0, 0.5, down)
+                .thing(0.5, Bring(Kind::Kettle, beside))
+                .thing(0.51, Take(Kind::Kettle, NEAR));
+            let (c, t) = pour(s, c, 0.75);
+            c.hand(NEAR, t, 0.75, down)
+                .body(t, 0.6, Look { lean: [1.0, -5.0], twist: -6.0, ..Z })
+                .thing(t + 0.84, Gone(Kind::Kettle))
+                .body(t + 0.9, 0.6, Z)
+                .home(NEAR, t + 0.9, 0.55)
+                .away(t)
+                .lasting(t + 1.6)
         }
         "pour" => {
-            // It comes from beside the chair. A steady wrist, and eyes on the rim until it is full.
-            let side = NEAR;
-            let cup = left(s.who, room::cup(s.who));
-            let hold_at = |tilt: f32, up: f32| {
-                on(
-                    On::Room,
-                    By::Palm,
-                    cup + vec3(-11.0, 15.0 + up, 1.5),
-                    [0.85, -0.10 - tilt * 0.5, -0.15],
-                    [-0.10 + tilt * 0.4, 0.95, 0.2],
-                    GRIP,
-                )
-            };
-            let beside = on(On::Room, By::Palm, vec3(-76.0, 13.0, 8.0), [-0.2, -0.10, 0.97], [0.0, 0.98, 0.15], GRIP);
-            let look = Look { lean: [4.0, 0.0], pitch: 4.0, neck: [3.0, 0.0], lid: [-0.1; 2], press: 0.3, ..Z };
-            let pouring = Look { lean: [5.0, 1.0], pitch: 5.0, roll: 4.0, press: 0.5, shoulder: [0.0, 4.0], ..look };
-            Score::new(5.2)
-                .away(2.95)
-                .eyes(0.0, At::Spot(vec3(-70.0, 10.0, 10.0)), 0.3)
-                .body(0.0, 0.45, Look { lean: [1.0, -5.0], twist: -6.0, ..Z })
-                .hand(side, 0.0, 0.5, beside)
-                .thing(0.5, Bring(Kind::Kettle, [-76.0, 13.0, 8.0]))
-                .thing(0.51, Take(Kind::Kettle, side))
-                .eyes(0.7, At::Spot(cup), 0.6)
-                .body(0.6, 0.6, look)
-                .hand(side, 0.6, 0.75, hold_at(0.0, 1.0))
-                .hand(side, 1.5, 0.35, hold_at(0.9, 0.0))
-                .hand_by(side, 1.85, 1.1, hold_at(1.2, 1.5), Pace::Even)
-                .body(1.5, 0.4, pouring)
-                .hand_by(side, 3.0, 0.2, hold_at(0.0, 1.0), Pace::Quick)
-                .hand(side, 3.3, 0.7, beside)
-                .body(3.2, 0.6, Look { lean: [1.0, -5.0], twist: -6.0, ..Z })
-                .thing(4.05, Gone(Kind::Kettle))
-                .eyes_free(3.4)
-                .body(4.1, 0.6, Z)
-                .home(side, 4.1, 0.55)
+            // From the stove behind her and back there.
+            let away = Look { twist: -47.0, lean: [-3.0, -6.0], neck: [-2.0, -3.0], shoulder: [2.0, 4.0], ..Z };
+            let k = grip_home(s);
+            let c = Score::new(8.5)
+                .eyes(0.0, At::Spot(left(s.who, room::KETTLE)), 0.9)
+                .body(0.0, 0.8, away)
+                .hand(NEAR, 0.1, 0.95, k)
+                .thing(1.2, Take(Kind::Kettle, NEAR));
+            let (c, t) = pour(s, c, 1.55);
+            c.hand(NEAR, t, 1.1, k)
+                .body(t, 0.8, away)
+                .thing(t + 1.2, Gone(Kind::Kettle))
+                .body(t + 1.3, 0.75, Z)
+                .home(NEAR, t + 1.4, 0.85)
+                .away(t)
+                .lasting(t + 2.4)
         }
         "tape" if his => {
             // He points his chin at it. His hand starts towards it and thinks better of it.

@@ -743,11 +743,16 @@ impl Actor {
     /// Something in a hand, in the room.
     fn carried(&self, h: &Held) -> Mat4 {
         let m = self.hand_mat(h.side);
+        let touch = |by: By| m.transform_point3(contact(&self.p.spec.hand, &self.limbs[h.side].hand.pose, by));
+        if h.kind == Kind::Kettle {
+            // It hangs from the hand by a handle that turns in it. It tips when it is tipped.
+            return room::kettle(self.p.who, touch(BAIL), self.amount(h.kind));
+        }
         if h.kind != Kind::Sheet {
             return m * h.at;
         }
         // A sheet lies flat under fingertips and hangs from them when they lift it.
-        let tips = m.transform_point3(contact(&self.p.spec.hand, &self.limbs[h.side].hand.pose, By::Tips));
+        let tips = touch(By::Tips);
         let f = m.transform_vector3(Vec3::Z);
         let up = tips.y - room::floor(tips);
         let hang = ((up - 1.2) / 6.0).clamp(0.0, 1.0) * 1.0;

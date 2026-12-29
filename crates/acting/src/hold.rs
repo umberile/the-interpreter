@@ -39,6 +39,9 @@ pub enum By {
     Thumb,
 }
 
+/// A hand round the handle of the kettle.
+pub const BAIL: By = By::Round(0.5);
+
 /// A place for a hand, for the person on the left (see `look`).
 #[derive(Clone, Copy, Debug)]
 pub struct Hold {

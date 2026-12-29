@@ -83,8 +83,29 @@ pub fn cup_size(who: Who) -> (f32, f32) {
     if who == Who::Inspector { (3.4, 7.0) } else { (2.6, 8.8) }
 }
 pub const PLATE: Vec3 = vec3(-3.0, 0.0, 6.0);
-/// The kettle on the stove behind her, by its handle.
-pub const KETTLE: Vec3 = vec3(69.0, 15.0, -30.0);
+/// The kettle on the stove against the wall behind her, by the middle of its handle.
+pub const KETTLE: Vec3 = vec3(72.0, 36.0, -44.0);
+/// The end of its spout, from there, when it stands: the spout points along its own +x.
+pub const SPOUT: Vec3 = vec3(11.8, -5.9, 0.0);
+/// How far it is tipped to pour, in radians: until the spout runs down.
+pub const TIPPED: f32 = 0.92;
+/// The kettle hanging from a hand at `at`, tipped by `tilt`. It turns its spout to the table, and near the cup of
+/// the one who carries it to that cup, half towards you, so that both can be seen.
+pub fn kettle(who: Who, at: Vec3, tilt: f32) -> Mat4 {
+    let far = (at - cup(who)).length();
+    let near = ((46.0 - far) / 20.0).clamp(0.0, 1.0);
+    let toward = 0.62 * near;
+    let turn = if who == Who::Inspector { std::f32::consts::PI + toward } else { -toward };
+    Mat4::from_translation(at) * Mat4::from_rotation_y(turn) * Mat4::from_rotation_z(-tilt)
+}
+/// Where the handle has to be for the spout to be over the cup, tipped by `tilt`.
+pub fn pouring(who: Who, tilt: f32) -> Vec3 {
+    let rim = cup(who) + vec3(0.0, cup_size(who).1 + 2.2, 0.0);
+    let spout = kettle(who, cup(who), tilt).transform_point3(SPOUT) - cup(who);
+    // Tipped it empties itself into the cup. Before that it waits a little higher and further back.
+    let short = 1.0 - (tilt / TIPPED).clamp(0.0, 1.0);
+    rim - spout + vec3(0.0, 1.5 * short, 0.0)
+}
 /// Where the pencil lies when nobody holds it: tip and end.
 pub fn pencil_down() -> (Vec3, Vec3) {
     let p = pad();

@@ -15,7 +15,8 @@ pub enum Kind {
     CupHis,
     /// A piece of bread, the size of a fist.
     Bread,
-    /// Held by its handle, which is the origin; the spout points along +x.
+    /// Held by its handle, which is the origin; the spout points along +x (`room::SPOUT`). `amount` is how far it
+    /// is tipped, in radians: `at` has that in it already. From `room::TIPPED` on it pours.
     Kettle,
     /// The cover of the folder with the sheet on it. `amount` is how far it is lifted, in radians.
     Folder,
@@ -65,7 +66,7 @@ pub fn home(k: Kind) -> Mat4 {
         Kind::CupHers => t(room::cup(Who::Inspector)),
         Kind::CupHis => t(room::cup(Who::Prisoner)),
         Kind::Bread => t(room::PLATE + vec3(0.0, 2.2, 0.0)),
-        Kind::Kettle => t(room::KETTLE),
+        Kind::Kettle => room::kettle(Who::Inspector, room::KETTLE, 0.0),
         Kind::Folder => room::folder(),
         Kind::Page => room::pad(),
         Kind::Sheet => room::paper(0),
