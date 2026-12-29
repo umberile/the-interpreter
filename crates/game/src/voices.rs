@@ -27,6 +27,9 @@ pub const KEY: f32 = 8.0 / 12.0;
 /// How long it takes her to the tap in the corner, from when she turns her back, in seconds.
 const TAP: f32 = 2.9;
 
+/// No line of yours is heard for much longer than this: what is passed on word for word only begins.
+const LONG: f32 = 5.0;
+
 /// A line while it is being said.
 pub struct Saying {
     pub seconds: f32,
@@ -296,28 +299,35 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
 }
 
 /// Somebody who has just seen through you looks at you before doing anything else. By how much that makes `who` late
-/// in moment `i`, in seconds.
+/// in moment `i`, in seconds. The acting decides it, by the same rules; only how long your line was is guessed here.
 fn stare(night: &Night, who: Who, i: usize) -> f32 {
+    use ClashKind::*;
     let Some(j) = i.checked_sub(1) else { return 0.0 };
-    let told: u32 = match &night.moments[j].what {
-        Event::Told { pieces, .. } => pieces.iter().map(|p| p.beats).sum(),
-        Event::Voice { words, .. } => words.beats,
+    let beats = |of: &[Live]| of.iter().map(|p| p.beats).sum::<u32>();
+    let (to, told, said) = match &night.moments[j].what {
+        Event::Told { to, of, pieces, .. } => match night.moments.get(*of as usize).map(|m| &m.what) {
+            Some(Event::Said { pieces: theirs, .. }) => (*to, beats(pieces), beats(theirs)),
+            _ => (*to, beats(pieces), 0),
+        },
+        Event::Voice { to, words, .. } => (*to, words.beats, 0),
         _ => return 0.0,
     };
-    let said: u32 = match &night.moments[j].what {
-        Event::Told { of, .. } => match night.moments.get(*of as usize).map(|m| &m.what) {
-            Some(Event::Said { pieces, .. }) => pieces.iter().map(|p| p.beats).sum(),
-            _ => 0,
-        },
-        _ => 0,
-    };
-    let about_you = |c: &Clash| c.found as usize == j && c.blame_on(Who::Interpreter) > 0;
     let odd = said > 0 && (too_short(said, told) > 0 || too_long(said, told) > 0);
-    if !odd && !night.mind(who).clashes.iter().any(about_you) {
+    let doubts = |who: Who| {
+        let about_you = |c: &Clash| {
+            let kinds =
+                [Name, Added, Short, Long, Look, Astray, Misquote, Denial, MineName, MineLength, Sidetalk, Excuse];
+            c.found as usize == j && kinds.contains(&c.kind)
+        };
+        odd || night.mind(who).clashes.iter().any(about_you)
+    };
+    // If you said nothing at all, that look is over before anything else begins.
+    if told == 0 || !doubts(who) {
         return 0.0;
     }
-    // It begins when most of the line is out, and takes fourteen prints.
-    (14.0 / 12.0 - 0.12 - 0.15 * (told as f32 * 0.25).min(4.0)).max(0.0)
+    // It begins when most of the line is out and takes seventeen prints, with the one in which it is noticed. The one you did not speak to is five behind.
+    let second = if who != to && doubts(to) { 5.0 } else { 0.0 };
+    ((17.0 + second) / 12.0 - 0.12 - 0.15 * (told as f32 * 0.3).min(LONG)).max(0.0)
 }
 
 /// Whether whoever does this turns their back to the table with it, or comes round again.
