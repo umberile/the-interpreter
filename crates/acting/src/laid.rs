@@ -1,6 +1,7 @@
 //! What the night has put on the table, and what a hand moves about there. Read from what was shown, said and
 //! done, so that a night opened in the middle has the same things lying about as one that was watched.
 
+use crate::exactly::exactly;
 use glam::{Mat4, Vec3, vec3};
 use interp_sim::*;
 use interp_stage::{Place, Thing};
@@ -44,6 +45,9 @@ pub fn solid(t: Thing) -> Option<(f32, f32)> {
     }
 }
 
+/// Where his bowl stands: behind his far hand, out of the way of everything that is put on the table later.
+pub const BOWL: Vec3 = vec3(-7.0, 0.0, -13.0);
+
 /// Where each thing lies that is brought in the course of a night: between their arms however they sit, and all of
 /// them at once if it comes to that.
 pub fn place(t: Thing) -> Mat4 {
@@ -55,6 +59,7 @@ pub fn place(t: Thing) -> Mat4 {
         Thing::Tin => (4.5, 0.5, -12.0, 0.4),
         Thing::Shoes => (-1.5, 7.0, 24.0, 0.45),
         Thing::Bread => (-3.0, 0.0, 24.0, 0.0),
+        Thing::Soup => (BOWL.x, BOWL.z, 0.0, 0.0),
         _ => return t.place().at,
     };
     Mat4::from_translation(vec3(0.0, up, 0.0)) * Place::flat(x, z, turn).at
@@ -83,6 +88,9 @@ pub fn thing(item: &Item) -> Thing {
 }
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase)
+}
+fn word<'a>(does: &'a str, who: Who, text: &str) -> &'a str {
+    exactly(who, does, text).unwrap_or(does)
 }
 /// The things a sentence names, in its order.
 fn named(text: &str, who: Who) -> Vec<Thing> {
@@ -131,6 +139,10 @@ impl Laid {
     /// The table as it is when moment `i` begins.
     pub fn before(night: &Night, i: usize) -> Laid {
         let mut l = Laid::default();
+        // A bowl somebody will look into has to be there.
+        if night.script().beats.iter().any(|b| b.texts.iter().any(|t| words(t).any(|w| w == "bowl"))) {
+            l.put(Thing::Soup, place(Thing::Soup));
+        }
         for n in 0..i.min(night.moments.len()) {
             if let Some((_, p)) = l.push(night, n) {
                 l.done(&p);
@@ -167,14 +179,15 @@ impl Laid {
                 let to = place(Thing::Bread);
                 some.then_some((*by, Push { what: Thing::Bread, from: None, to, under: None, stays: true }))
             }
-            Event::Did { beat, who, text } if script.beats[*beat].does == "slide" => {
+            Event::Did { beat, who, text } if word(&script.beats[*beat].does, *who, text) == "slide" => {
                 // Does the paper come only now?
                 if matches!(night.moments.get(i + 1).map(|m| &m.what), Some(Event::Shown { by, .. }) if by == who) {
                     return None;
                 }
                 let cups = [Thing::ChippedCup, Thing::Water];
                 let there = |t: Thing| if cups.contains(&t) { Some(place(t)) } else { self.at(t) };
-                let what = named(text, *who).into_iter().find(|t| there(*t).is_some()).or(self.0.last().map(|l| l.0));
+                let newest = self.0.iter().rfind(|l| l.0 != Thing::Soup).map(|l| l.0);
+                let what = named(text, *who).into_iter().find(|t| there(*t).is_some()).or(newest);
                 let Some(what) = what else { return Some((*who, Push::default())) };
                 let from = there(what);
                 let other = if *who == Who::Prisoner { Who::Inspector } else { Who::Prisoner };
@@ -188,6 +201,8 @@ impl Laid {
                         if text.contains("to you") { vec3(4.5 * side, 0.0, 15.0) } else { vec3(3.0 * side, 0.0, 7.0) };
                     return Some((*who, Push { what, from, to: by(d), under: None, stays: false }));
                 }
+                // Across to the other one, or closer to whoever pulls it.
+                let other = if text.contains(" pulls ") { *who } else { other };
                 let to = if text.contains("away from you") { by(vec3(0.0, 0.0, -7.0)) } else { given(what, other) };
                 Some((*who, Push { what, from, to, under: None, stays: true }))
             }

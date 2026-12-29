@@ -44,6 +44,7 @@
 pub mod actor;
 pub mod body;
 pub mod dice;
+pub mod exactly;
 pub mod gestures;
 pub mod hold;
 pub mod idle;

@@ -4,7 +4,7 @@
 
 use crate::body::Solid;
 use crate::dice::Dice;
-use crate::gestures::{MORE, Scene, gesture};
+use crate::gestures::{Scene, gesture, known};
 use crate::hold::*;
 use crate::laid::Push;
 use crate::limb::{Limb, Order, step};
@@ -15,7 +15,7 @@ use crate::sit::{Sit, sits};
 use crate::stove;
 use crate::things::{Handling, Kind, Thing, between as pencil_between, home};
 use glam::{Mat4, Vec3, vec3};
-use interp_sim::{GESTURES, Who};
+use interp_sim::Who;
 use interp_sound::Mouth;
 use interp_stage::chr::{Arm, Pose};
 use interp_stage::hand;
@@ -46,8 +46,14 @@ struct Play {
     rank: Rank,
     start: i64,
     gone: Option<i64>,
+    /// From here on only its hands go on, to put away what they hold: the face is with something else already.
+    hushed: Option<i64>,
     done: usize,
+    /// For how many prints it has been held where it is.
+    held: i64,
 }
+/// The longest anybody holds out a hand, in prints.
+const PATIENCE: i64 = 45 * PRINTS as i64;
 /// Prints it takes a gesture to fade out when another takes its place.
 const FADE: f32 = 5.0;
 
@@ -60,6 +66,11 @@ impl Play {
             Some(g) => 1.0 - curve(Pace::Soft, (print - g) as f32 / FADE),
             None => 1.0,
         }
+    }
+    /// How much of its face and body is left.
+    fn face(&self, print: i64) -> f32 {
+        let hushed = self.hushed.map_or(1.0, |h| 1.0 - curve(Pace::Soft, (print - h) as f32 / FADE));
+        self.share(print).min(hushed)
     }
 }
 
@@ -362,20 +373,46 @@ impl Actor {
                 p.gone = Some(print - 1);
             }
         }
+        self.start(print, rank, score)
+    }
+    fn start(&mut self, print: i64, rank: Rank, score: Score) -> u64 {
         self.count += 1;
-        self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, done: 0 });
+        self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, hushed: None, done: 0, held: 0 });
         self.count
     }
     /// Play a word of the night. If a hand holds something it is put down first. False if nobody knows the word.
     pub fn perform(&mut self, print: i64, word: &str, scene: &Scene) -> bool {
         self.waiting = None;
-        if self.put_away(print, false) {
-            self.waiting = Some((word.to_string(), *scene));
-            return GESTURES.contains(&word) || MORE.contains(&word);
-        }
+        let busy = self.put_away(print, false);
         let scene = Scene { who: self.p.who, pencil: self.pencil, ..*scene };
+        if busy {
+            // A look, a nod: nobody waits with that until the cup is back. Hands wait.
+            match gesture(word, &scene) {
+                Some(mut score) if score.empty_handed() => {
+                    score.name = known(word).unwrap_or("");
+                    for p in self.plays.iter_mut().filter(|p| p.rank != Rank::Talk && p.gone.is_none()) {
+                        if p.score.empty_handed() {
+                            p.gone = Some(print - 1);
+                        } else {
+                            p.hushed.get_or_insert(print - 1);
+                        }
+                    }
+                    self.start(print, Rank::Deed, score);
+                }
+                _ => self.waiting = Some((word.to_string(), scene)),
+            }
+            return known(word).is_some();
+        }
         let Some(mut score) = gesture(word, &scene) else { return false };
-        score.name = GESTURES.iter().chain(MORE).find(|g| **g == word).copied().unwrap_or("");
+        score.name = known(word).unwrap_or("");
+        // A cover or a page that the next thing does not need falls back by itself.
+        for (k, x) in self.amounts.clone() {
+            let used = score.things.iter().any(|t| matches!(t.1, Handling::Turn(q, ..) if q == k));
+            if matches!(k, Kind::Folder | Kind::Page) && !used {
+                self.changes.retain(|c| c.kind != k);
+                self.changes.push(Change { kind: k, from: x, to: 0.0, start: print, prints: 5.0 });
+            }
+        }
         self.play(print, Rank::Deed, score);
         true
     }
@@ -409,6 +446,12 @@ impl Actor {
         }
         busy
     }
+    /// What is held out is taken back.
+    pub fn let_go(&mut self) {
+        for p in &mut self.plays {
+            p.held = PATIENCE;
+        }
+    }
     /// The mouth is needed.
     pub fn speak_up(&mut self, print: i64) {
         self.put_away(print, true);
@@ -438,6 +481,10 @@ impl Actor {
     pub fn doing(&self, word: &str) -> bool {
         self.plays.iter().any(|p| p.gone.is_none() && p.score.name == word)
             || self.waiting.as_ref().is_some_and(|w| w.0 == word)
+    }
+    /// This word can be seen already.
+    pub fn plays(&self, word: &str) -> bool {
+        self.plays.iter().any(|p| p.gone.is_none() && p.score.name == word)
     }
     /// What is being played, for reports: rank and time.
     pub fn playing(&self) -> Vec<String> {
@@ -574,6 +621,12 @@ impl Actor {
     pub fn step(&mut self, print: i64, w: &Wish) -> &Pose {
         self.print = print;
         let who = self.p.who;
+        for p in self.plays.iter_mut().filter(|p| p.gone.is_none() && p.held < PATIENCE) {
+            if p.score.holds.is_some_and(|h| p.t(print) > h) {
+                p.start += 1;
+                p.held += 1;
+            }
+        }
         self.plays.retain(|p| p.share(print) > 0.0 && p.t(print) < p.score.len + 0.5);
         // --- things change hands
         let mut todo = vec![];
@@ -619,7 +672,7 @@ impl Actor {
             want.shoulder[s] += air * (0.5 + 0.9 * deep);
         }
         for p in &self.plays {
-            want = want.plus(&p.score.body_at(p.t(print)), p.share(print));
+            want = want.plus(&p.score.body_at(p.t(print)), p.face(print));
         }
         // --- the mouth
         if let Some(m) = w.mouth {
@@ -638,7 +691,7 @@ impl Actor {
         // --- where they look. Eyes at once, the head a print later.
         let mut gaze = w.gaze;
         let mut top = None;
-        for p in self.plays.iter().filter(|p| p.gone.is_none()) {
+        for p in self.plays.iter().filter(|p| p.gone.is_none() && p.hushed.is_none()) {
             if let Some(g) = p.score.eyes_at(p.t(print)) {
                 if top.is_none_or(|t| t < (p.score.fixed, p.rank, p.id)) {
                     top = Some((p.score.fixed, p.rank, p.id));
