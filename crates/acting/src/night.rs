@@ -523,6 +523,17 @@ impl Acting {
         }
         p.next = None;
         p.due.clear();
+        if word == "glance" {
+            // Eyes that rest on you already cannot glance at you. They go down first.
+            let t = (print as f64 / PRINTS as f64 - self.begun).max(0.0) as f32;
+            let on_you = print < p.held || p.looks.iter().rfind(|l| l.0 <= t).is_some_and(|l| l.1.at == At::You);
+            p.held = p.held.min(print);
+            if on_you {
+                p.looks = vec![(0.0, look(At::Hands, 0.5))];
+                p.next = Some((print + 7, word.to_string(), *scene));
+                return;
+            }
+        }
         p.actor.perform(print, word, scene);
         // The other one sees it, unless it is only a look.
         let small = ["glance", "stare", "watch_mouth", "look_across", "look_down", "look_paper", "smile", "freeze"];
