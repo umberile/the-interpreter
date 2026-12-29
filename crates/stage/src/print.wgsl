@@ -46,7 +46,9 @@ fn same_hand(a: i32, b: i32) -> bool { if (min(a, b) == 20 && max(a, b) == 23) {
     for (var j = 0; j < 4; j++) {
       let n = i + array<i32, 4>(1, -1, 4, -4)[j]; let gap = z[n] - za;
       if ((id[n] != a && gap >= 0. && !same_hand(a, id[n])) || gap > .7) {
-        side[j >> 1u] |= 8192u | (u32(j & 1) << 14u); if (gap > 1.4) { air = 32768u; }
+        // Written out, because the compiler of Direct3D cannot store to a component it has to look up.
+        let to = 8192u | (u32(j & 1) << 14u); if (j < 2) { side.x |= to; } else { side.y |= to; }
+        if (gap > 1.4) { air = 32768u; }
       }
     }
     if (any(side != vec2u(0u))) { return vec4u((vec2u(b + vec2i(x, y) - 1) | side) + vec2u(0u, air), 0u, 0u); }

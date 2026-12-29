@@ -9,7 +9,11 @@ use crate::room::Scene;
 use interp_gfx::wgpu::{TextureFormat, TextureView};
 use interp_gfx::*;
 use interp_stage::{Detail, LOWER, Loading, Stage};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+/// The room is being set up. If that fails, the night goes on in words, and nobody has to be told in a box.
+pub static SETTING_UP: AtomicBool = AtomicBool::new(false);
 
 /// Prints in a second.
 const PRINTS: f32 = 12.0;
@@ -30,6 +34,7 @@ pub struct Backdrop {
 
 impl Backdrop {
     pub fn new(gpu: &Gpu, format: TextureFormat, size: (u32, u32), detail: Detail) -> Backdrop {
+        SETTING_UP.store(true, Ordering::Relaxed);
         let press = Press::Loading(Stage::start(gpu, &[format], size, LOWER, detail));
         Backdrop { press, format, due: None }
     }
@@ -45,6 +50,7 @@ impl Backdrop {
                 Ok(s) => self.press = Press::Ready(Box::new(s)),
                 Err(_) => eprintln!("the room could not be set up"),
             }
+            SETTING_UP.store(false, Ordering::Relaxed);
         }
         matches!(self.press, Press::Ready(_)).then_some(1.0)
     }

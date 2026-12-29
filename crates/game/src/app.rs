@@ -896,7 +896,8 @@ pub fn catch_crashes() {
         let path = save::folder().join("crash.txt");
         let _ = std::fs::create_dir_all(save::folder());
         let kept = std::fs::write(&path, &text).is_ok();
-        let windowed = std::env::args().len() == 1;
+        let windowed =
+            std::env::args().len() == 1 && !crate::backdrop::SETTING_UP.load(std::sync::atomic::Ordering::Relaxed);
         if windowed {
             let place = if kept { format!("\nThis note was saved as\n{}", path.display()) } else { String::new() };
             message(&format!("{text}{place}"));
