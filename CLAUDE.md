@@ -20,11 +20,13 @@ A Windows desktop game about lying as the only interpreter in an interrogation, 
 ```
 cargo test --workspace                       # everything, including the writing and thousands of nights
 cargo run -p the-interpreter                 # play, where there is a screen
-cargo run -p the-interpreter -- --pictures out   # draw every screen to out/*.png without a window
+cargo run -p the-interpreter -- --pictures out   # draw every screen to out/*.png without a window; more arguments are parts of names, to draw only some
 cargo run -p the-interpreter -- --check      # whole nights without a window
-cargo run -p the-interpreter -- --sound      # with voices: off by default until step 2, the owner's first version is text alone
+cargo run -p the-interpreter -- --quiet      # without voices; --words leaves the picture out as well
 cargo run -p the-interpreter -- --listen night.wav   # a minute of a night as a sound file
-xvfb-run -a cargo run -p the-interpreter -- --software --try 4   # open the real window on a virtual screen
+xvfb-run -a cargo run -p the-interpreter -- --software --try 25   # open the real window on a virtual screen; it presses Enter by itself
+cargo run --release -p interp_stage --example draw -- WHAT FILE.png   # the picture alone, see docs/STAGE.md
+cargo run --release -p interp_acting --example view -- gestures|night|moods ...   # the acting alone, described at its top
 cargo build --release -p interp_sim && target/release/lab check content   # see docs/CONTENT.md for the rest
 tools/windows-build.sh OUT.zip               # the zip for the owner, from the last commit
 tools/privacy-check.sh                       # the whole history
@@ -37,18 +39,26 @@ Set `INTERPRETER_SAVES` to a folder to keep saves and settings somewhere else.
 
 Building on Linux needs `libasound2-dev`.
 
+Shaders must also compile with the old compiler of Direct3D, which only the Windows machine on GitHub can say. It cannot store to a component of a vector by a changing index, and it unrolls loops that sample with derivatives.
+
 ## Where things are
 
 - `crates/sim`: the simulation, content format, checker, automatic players and the `lab` tool. No dependencies.
 - `crates/sound`: the two languages, the voices, the sounds of the room, the mixer. Made from arithmetic.
 - `crates/gfx`: glyphs, text layout, shapes, graphics card.
-- `crates/game`: the window and screens. `build.rs` picks up everything in `content/`.
+- `crates/stage`: the room and the two people as a linocut. Given a `View`, it prints it. `docs/STAGE.md`.
+- `crates/acting`: what the two of them do with a night: given a moment and a time, both poses and the things in the room.
+- `crates/game`: the window and screens. `build.rs` picks up everything in `content/`. `backdrop.rs` is where the picture goes behind the page, `room.rs` the page over the picture, `text.rs` the look without one, `book.rs` title, introduction, settings and ending.
 - `docs/CONTENT.md`: how to write a night.
 - `mockups/`: the three style studies. Not part of the game.
 
 ## Decided
 
 - **Art style: linocut** (`mockups/linocut`), chosen by the owner from the three. Black ink on warm paper, one amber, the red of the recorder light. The other two mock-ups are kept only as history.
+- **Colours**: his language is amber, hers paper white, everything that belongs to neither a duller grey-brown, and red only for the recorder and for things going wrong. Your own words have the colour of whoever they are for.
+- The picture is printed about twelve times a second and the page over it sixty times.
+- What a player wants to say is never said by accident: for half a second after choices appear, nothing can be said.
+- A finished night stays saved until another begins, so that its ending can be read again.
 - Inspector's country and language: Hask, Haskan. Prisoner's: Velua, Veluan.
 - The inspector is a woman in her late fifties. The prisoner is a man in his forties.
 - Speech is first person both ways ("I was at the landing"), so a faithful translation reads the same as the original and only its colour changes.

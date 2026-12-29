@@ -614,8 +614,7 @@ pub fn run(trial: Option<u64>) {
     let el = EventLoop::new().expect("could not start the window system");
     el.set_control_flow(ControlFlow::Wait);
     let settings = Settings::load();
-    // Off until the voices belong to people: the first version is text alone.
-    let ears = std::env::args().any(|a| a == "--sound").then(|| Ears::open(settings.volume as f32 / 100.0));
+    let ears = (!std::env::args().any(|a| a == "--quiet")).then(|| Ears::open(settings.volume as f32 / 100.0));
     let mut game = Game::new(settings);
     game.aloud = ears.is_some();
     // A trial presses Enter all the way through a night, and leaves the player's own alone.

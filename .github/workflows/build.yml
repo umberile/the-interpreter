@@ -63,7 +63,7 @@ jobs:
       - name: Open the real window for a few seconds
         if: runner.os == 'Windows'
         run: |
-          target/release/the-interpreter --software --sound --try 6
+          target/release/the-interpreter --software --try 25
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -121,4 +121,4 @@ jobs:
           "game/The Interpreter.exe" --pictures shots
           "game/The Interpreter.exe" --compare linux shots
       - name: Open the real window for a few seconds
-        run: '"game/The Interpreter.exe" --software --sound --try 6'
+        run: '"game/The Interpreter.exe" --software --try 25'
