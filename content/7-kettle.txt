@@ -179,7 +179,9 @@ line i.kettle
       remember shoes_kept
       tone cold
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -199,7 +201,9 @@ line i.kettle.drawer
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -221,7 +225,9 @@ line i.kettle.two
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -241,7 +247,9 @@ line i.kettle.thumb
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -381,7 +389,7 @@ line i.aside.kettle
     honest
   reply: His mother has a bad hip.
     claim ails(his_mother) = hip
-  reply: The shoes. He's afraid the bag will lose them.
+  reply: The shoes. He's afraid you'll lose them.
     excuse shoes
   reply: He hopes the tea isn't made by whoever made the soup.
     excuse soup_joke
@@ -407,7 +415,7 @@ line i.aside.cold
 line i.lid
   # The smallest bill of the night.
   by inspector to interpreter
-  when after p.make or after p.make.knows
+  when after p.make or after p.make.knows or after p.make.tidy
   when not told ink_on(kastep) = chin
   when after i.aside.kettle or after i.aside.cold
   rank 1
@@ -542,7 +550,25 @@ line p.hip
   answers ails(his_mother)
   - Since the red cow sat on her. It was nobody's fault.
     claim ails(his_mother) = hip
+    remember sat_on
     tone warm
     alt: She's ninety. All of her hurts.
       claim ails(his_mother) = hip
       remember ninety
+
+line p.where.hip
+  # Her question and yours have reached him in one breath, and he answers them in one.
+  by prisoner
+  answers where(clerk, now)
+  when after i.hip
+  rank 5
+  - Since the red cow sat on her. It was nobody's fault.
+    claim ails(his_mother) = hip
+    remember sat_on
+    tone warm
+    alt: She's ninety. All of her hurts.
+      claim ails(his_mother) = hip
+      remember ninety
+  - You'll get the rest when I've signed, neighbour.
+    remember rest_later
+    alt: She can't do stairs.

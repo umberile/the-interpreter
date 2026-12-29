@@ -10,6 +10,7 @@ line p.ebbin
   when not after p.ebbin
   when not after p.ebbin.mute
   - You're from the pump end of town, neighbour. You swallow your endings.
+    remember told_endings
     tone warm
     alt: Does she always sit that far back?
       remember sits_back
@@ -35,7 +36,7 @@ line p.ebbin.mute
   when not after p.ebbin
   when not after p.ebbin.mute
   when passed < 1
-  - You're from the pump end, by the coat. They swallow their endings there. You swallow the lot.
+  - You're from the pump end, neighbour, by the coat. They swallow their endings there. You swallow the lot.
     tone warm
     alt: Does she always sit that far back?
       remember sits_back
@@ -348,7 +349,7 @@ line i.cow.said
     claim who_is(ebbin) = cow
     remember cow_stands
     excuse how_we_talk
-  reply: I was being funny. Ebbin is the clerk.
+  reply: It was a joke. Ebbin is the clerk.
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow
@@ -457,6 +458,7 @@ line p.like.knows
   answers like(ebbin)
   when remembers knows_cow
   when not after p.like.told
+  when not after p.who.careful
   rank 2
   - A cow! He'd want to know what he weighed.
     show laughing
@@ -476,6 +478,7 @@ line p.like.told
   when remembers knows_cow
   when just act coach
   when not after p.like.knows
+  when not after p.who.careful
   when turn <= 14
   rank 2
   - A cow! He'd want to know what he weighed.
@@ -506,7 +509,7 @@ line i.hoof
   reply: It's one word with us, hand and hoof.
     claim who_is(ebbin) = cow
     excuse one_word
-  reply: I was being funny. Ebbin is the clerk.
+  reply: It was a joke. Ebbin is the clerk.
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow
@@ -849,6 +852,7 @@ line i.aside
   when after p.why or after p.why.porrek
   when not after i.aside
   when not after i.aside.long
+  when not after i.mute.heard
   urgent
   - He asked you something.
   - What was it?

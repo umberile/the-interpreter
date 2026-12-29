@@ -345,7 +345,15 @@ impl Mind {
     /// Of everything they have heard about this, from the other person or from the
     /// interpreter, does the last fit? What follows from the words alone counts as said.
     pub fn latest(&self, w: &World, pat: &Pattern) -> bool {
-        let mut heard: Vec<&Statement> = self.told.iter().chain(&self.voice).collect();
+        // What he has since said he never said no longer counts.
+        let denied = |s: &&Statement| {
+            self.clashes.iter().any(|c| {
+                c.kind == ClashKind::Denial
+                    && c.found > s.cite.moment
+                    && c.a.as_ref().is_some_and(|a| w.agrees(&s.claim, a))
+            })
+        };
+        let mut heard: Vec<&Statement> = self.told.iter().filter(|s| !denied(s)).chain(&self.voice).collect();
         heard.sort_by_key(|s| s.cite);
         let last = heard
             .iter()
@@ -428,10 +436,13 @@ impl Mind {
         }
     }
 
-    /// They speak: remember what they said and what they asked.
-    pub fn speak(&mut self, moment: u32, pieces: &[Live]) {
+    /// They speak: remember what they said and what they asked. A word with the interpreter
+    /// answers nobody, so a question that was put to them is still there afterwards.
+    pub fn speak(&mut self, moment: u32, to: Who, pieces: &[Live]) {
         self.awaiting.clear();
-        self.pending.clear();
+        if to != Who::Interpreter {
+            self.pending.clear();
+        }
         self.just = Just::default();
         for (i, p) in pieces.iter().enumerate() {
             let cite = Cite { moment, piece: i as u8 };

@@ -22,15 +22,18 @@ line i.open
       remember director_chair
       tone warm
   - I need one number from you tonight, and your name under it.
+    remember told_number
     tone formal
     sharp: I want a number and a signature. I can sit here longer than you can.
       act threat
       tone hard
       remember sit_longer
+      remember told_number
     alt: One number, your name under it, and you can go home.
       act offer
       feel hope 1
       remember home_promised
+      remember told_number
       tone gentle
   - Was the soup all right?
     ask liked(daulo, soup)
@@ -239,6 +242,7 @@ line p.with
     alt: There was my uncle and the cows. The best one had the warm corner.
       claim herd(uncle) = 2..99
   - Ink to the elbow, that boy. You could read his lunch off his cuff.
+    remember told_ink
     tone warm
     alt: Mud to the elbow, all year. You could read the weather off my cuff.
       remember muddy
@@ -263,11 +267,13 @@ line i.bread.fourteen
     alt: The red light is the heater. It takes a while.
       claim use(red_light) = heater
   - There's bread. Have it before it sets.
+    remember told_bread
     act offer
     tone warm
     alt: There's bread. It's all there is, for the three of us.
       act offer
       remember last_bread
+      remember told_bread
 
 line i.bread.aunt
   # T5. She was told Runoa is an aunt.
@@ -282,11 +288,13 @@ line i.bread.aunt
     tone warm
     alt: A cow that kicks. I should like to have met her.
   - There's bread. Have it before it sets.
+    remember told_bread
     act offer
     tone warm
     alt: There's bread. It's all there is, for the three of us.
       act offer
       remember last_bread
+      remember told_bread
 
 line i.bread.clerk
   # T5. She asked about a farm and was given a clerk.
@@ -302,11 +310,13 @@ line i.bread.clerk
       act thanks
       remember put_farm
   - There's bread. Have it before it sets.
+    remember told_bread
     act offer
     tone warm
     alt: There's bread. It's all there is, for the three of us.
       act offer
       remember last_bread
+      remember told_bread
 
 line i.bread.runoa
   # T5. A name went past and you did not give it to her.
@@ -321,11 +331,13 @@ line i.bread.runoa
     alt: Runoa. That's a pretty name for a cow.
       tone warm
   - There's bread. Have it before it sets.
+    remember told_bread
     act offer
     tone warm
     alt: There's bread. It's all there is, for the three of us.
       act offer
       remember last_bread
+      remember told_bread
 
 line i.bread.plain
   # T5. Some cows, or nothing at all about cows.
@@ -340,8 +352,10 @@ line i.bread.plain
       tone cold
       remember needs_flour
   - There's bread. Have it before it sets.
+    remember told_bread
     act offer
     tone warm
     alt: There's bread. It's all there is, for the three of us.
       act offer
       remember last_bread
+      remember told_bread
