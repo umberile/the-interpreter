@@ -196,6 +196,11 @@ impl Noises {
         }
         Noises::Few(few)
     }
+    /// Is `which` among them?
+    pub fn has(self, which: Noises) -> bool {
+        let Noises::Few(few) = self else { return self == which };
+        few.list[..few.len as usize].iter().any(|x| NOISES[x.0 as usize] == which)
+    }
 }
 
 fn seconds(s: f32) -> usize {
@@ -289,16 +294,16 @@ pub fn noise(which: Noises, take: u32) -> Track {
 
 fn one(which: Noises, take: u32) -> Vec<f32> {
     let kind = NOISES.iter().position(|n| *n == which).unwrap_or(NOISES.len()) as u32;
-    let mut n = Noise::new(take.wrapping_mul(7919) ^ 0x9e37_79b9 ^ kind * 65537);
+    let mut n = Noise::new(take.wrapping_mul(7919) ^ 0x9e37_79b9 ^ (kind * 65537));
     let vary = 1.0 + n.next() * 0.06;
     // Earthenware and tin, wood and iron: what each of them rings with.
     let cup = [(2650.0 * vary, 38.0, 0.5), (4350.0 * vary, 70.0, 0.3), (820.0, 140.0, 0.4), (230.0, 60.0, 1.0)];
     let bowl = [(1480.0 * vary, 26.0, 0.5), (2870.0 * vary, 45.0, 0.35), (640.0, 120.0, 0.4), (170.0, 45.0, 1.0)];
     let wood = [(185.0 * vary, 55.0, 1.0), (430.0 * vary, 90.0, 0.55), (1150.0, 320.0, 0.25)];
     let iron = [(330.0 * vary, 22.0, 1.0), (870.0 * vary, 26.0, 0.7), (2130.0, 38.0, 0.45), (3520.0, 60.0, 0.3)];
-    let level;
+    
     let mut out;
-    match which {
+    let level = match which {
         Noises::RecorderOn => {
             out = vec![0.0; seconds(0.7)];
             let box_ =
@@ -306,7 +311,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             knock(&mut out, 0.0, 0.5, &box_, &mut n);
             knock(&mut out, 0.052 * vary, 1.0, &box_, &mut n);
             knock(&mut out, 0.081 * vary, 0.35, &[(2100.0, 300.0, 1.0), (5200.0, 900.0, 0.7)], &mut n);
-            level = 0.42;
+            0.42
         }
         Noises::RecorderOff => {
             out = vec![0.0; seconds(0.6)];
@@ -314,7 +319,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 [(165.0 * vary, 35.0, 1.0), (420.0 * vary, 80.0, 0.6), (1700.0, 400.0, 0.6), (3900.0, 900.0, 0.4)];
             knock(&mut out, 0.0, 1.0, &box_, &mut n);
             knock(&mut out, 0.038 * vary, 0.4, &box_, &mut n);
-            level = 0.36;
+            0.36
         }
         Noises::Pencil => {
             out = vec![0.0; seconds(1.95)];
@@ -334,21 +339,21 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 strokes.iter().map(|(a, b, l)| swell(t, *a, *b) * l).sum()
             });
             knock(&mut out, end + 0.05, 0.12, &[(1400.0, 500.0, 1.0), (3100.0, 900.0, 0.5)], &mut n);
-            level = 0.13;
+            0.13
         }
         Noises::Paper => {
             out = vec![0.0; seconds(0.75)];
             rub(&mut out, &[(1300.0, 1100.0, 1.0), (3800.0, 2600.0, 0.8)], &mut n, 420.0, |t| {
                 swell(t, 0.0, 0.5 * vary) + 0.35 * swell(t, 0.46, 0.6)
             });
-            level = 0.2;
+            0.2
         }
         Noises::Page => {
             out = vec![0.0; seconds(0.5)];
             rub(&mut out, &[(1900.0, 1500.0, 1.0), (5200.0, 3200.0, 0.9)], &mut n, 260.0, |t| {
                 swell(t, 0.0, 0.2 * vary) * 0.6 + swell(t, 0.17, 0.4)
             });
-            level = 0.16;
+            0.16
         }
         Noises::Chair => {
             out = vec![0.0; seconds(0.8)];
@@ -360,7 +365,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 knock(&mut out, t, s * 0.4, &[(f, 40.0, 1.0), (f * 2.7, 90.0, 0.6), (f * 5.1, 200.0, 0.3)], &mut n);
                 t += 0.012 + 0.03 * n.next().abs();
             }
-            level = 0.12;
+            0.12
         }
         Noises::PencilDown => {
             out = vec![0.0; seconds(0.4)];
@@ -368,7 +373,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             for (t, l) in [(0.0, 1.0), (0.042, 0.5), (0.1, 0.16), (0.15, 0.1), (0.21, 0.07)] {
                 knock(&mut out, t * vary, l, &stick, &mut n);
             }
-            level = 0.09;
+            0.09
         }
         Noises::Snap => {
             out = vec![0.0; seconds(0.25)];
@@ -382,21 +387,21 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             // The bit of lead rolls away.
             knock(&mut out, 0.09, 0.12, &[(4200.0, 200.0, 1.0)], &mut n);
             knock(&mut out, 0.14, 0.07, &[(4400.0, 200.0, 1.0)], &mut n);
-            level = 0.13;
+            0.13
         }
         Noises::Folder => {
             out = vec![0.0; seconds(0.5)];
             rub(&mut out, &[(900.0, 800.0, 1.0), (3000.0, 2200.0, 0.4)], &mut n, 300.0, |t| 0.5 * swell(t, 0.0, 0.2));
             knock(&mut out, 0.17, 0.5, &[(135.0 * vary, 60.0, 1.0), (480.0, 260.0, 0.5)], &mut n);
             rub(&mut out, &[(2200.0, 1800.0, 1.0)], &mut n, 700.0, |t| 0.4 * swell(t, 0.16, 0.26));
-            level = 0.13;
+            0.13
         }
         Noises::Cloth => {
             out = vec![0.0; seconds(0.6)];
             rub(&mut out, &[(620.0, 600.0, 1.0), (2300.0, 1900.0, 0.4)], &mut n, 160.0, |t| {
                 swell(t, 0.0, 0.3 * vary) + 0.6 * swell(t, 0.26, 0.58)
             });
-            level = 0.05;
+            0.05
         }
         Noises::Drag => {
             out = vec![0.0; seconds(0.75)];
@@ -408,17 +413,17 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 knock(&mut out, t, s * 0.4, &[(f, 30.0, 1.0), (f * 2.6, 70.0, 0.7), (f * 6.3, 240.0, 0.4)], &mut n);
                 t += 0.007 + 0.006 * n.next().abs();
             }
-            level = 0.17;
+            0.17
         }
         Noises::Tap => {
             out = vec![0.0; seconds(0.25)];
             knock(&mut out, 0.0, 1.0, &wood, &mut n);
-            level = 0.1;
+            0.1
         }
         Noises::Knock => {
             out = vec![0.0; seconds(0.3)];
             knock(&mut out, 0.0, 1.0, &[wood[0], (520.0 * vary, 70.0, 0.9), (1500.0, 300.0, 0.4)], &mut n);
-            level = 0.2;
+            0.2
         }
         Noises::Fist => {
             out = vec![0.0; seconds(0.7)];
@@ -429,13 +434,13 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             }
             // And the fist is let go, half a hand high.
             knock(&mut out, 0.28, 0.2, &wood, &mut n);
-            level = 0.45;
+            0.45
         }
         Noises::Cup => {
             out = vec![0.0; seconds(0.45)];
             knock(&mut out, 0.0, 1.0, &cup, &mut n);
             knock(&mut out, 0.036 * vary, 0.4, &cup, &mut n);
-            level = 0.15;
+            0.15
         }
         Noises::CupSlide => {
             out = vec![0.0; seconds(0.85)];
@@ -444,7 +449,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 swell(t, 0.03, 0.56 * vary)
             });
             knock(&mut out, 0.55 * vary, 0.1, &cup, &mut n);
-            level = 0.1;
+            0.1
         }
         Noises::Bowl => {
             out = vec![0.0; seconds(0.6)];
@@ -452,7 +457,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             knock(&mut out, 0.045 * vary, 0.45, &bowl, &mut n);
             // The spoon in it.
             knock(&mut out, 0.09, 0.07, &[(3150.0, 25.0, 1.0), (5900.0, 40.0, 0.6)], &mut n);
-            level = 0.18;
+            0.18
         }
         Noises::BowlSlide => {
             out = vec![0.0; seconds(0.8)];
@@ -460,7 +465,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 swell(t, 0.0, 0.46 * vary)
             });
             knock(&mut out, 0.42, 0.06, &[(3150.0, 25.0, 1.0), (5900.0, 40.0, 0.6)], &mut n);
-            level = 0.12;
+            0.12
         }
         Noises::Spoon => {
             out = vec![0.0; seconds(0.6)];
@@ -469,7 +474,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             for (t, l) in [(0.0, 1.0), (0.06, 0.45), (0.1, 0.2), (0.13, 0.1)] {
                 knock(&mut out, t * vary, l, &spoon, &mut n);
             }
-            level = 0.08;
+            0.08
         }
         Noises::Tin => {
             out = vec![0.0; seconds(0.8)];
@@ -479,14 +484,14 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 swell(t, 0.02, 0.6 * vary)
             });
             knock(&mut out, 0.58, 0.05, &tin, &mut n);
-            level = 0.08;
+            0.08
         }
         Noises::Bread => {
             out = vec![0.0; seconds(0.7)];
             rub(&mut out, &[(1400.0, 1200.0, 1.0), (4200.0, 2600.0, 0.5)], &mut n, 140.0, |t| {
                 swell(t, 0.0, 0.6 * vary)
             });
-            level = 0.035;
+            0.035
         }
         Noises::Bite | Noises::Chew => {
             let crust = which == Noises::Bite;
@@ -496,7 +501,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 let l = 0.2 + 0.8 * n.next().abs();
                 knock(&mut out, t, l, &[(f, 500.0, 1.0), (330.0, 160.0, 0.5)], &mut n);
             }
-            level = if crust { 0.06 } else { 0.02 };
+            if crust { 0.06 } else { 0.02 }
         }
         Noises::Sip => {
             out = vec![0.0; seconds(1.0)];
@@ -506,7 +511,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             let gulp = [(270.0 * vary, 60.0, 1.0), (620.0, 120.0, 0.4)];
             knock(&mut out, 0.62, 0.09, &gulp, &mut n);
             knock(&mut out, 0.7, 0.06, &gulp, &mut n);
-            level = 0.05;
+            0.05
         }
         Noises::Pour => {
             out = vec![0.0; seconds(2.1)];
@@ -515,7 +520,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             rub(&mut out, &[(3600.0, 2600.0, 1.0)], &mut n, 3000.0, |t| on(t) * 0.5);
             // The last drops.
             water(&mut out, &mut n, 0.13, 1100.0, |_| 1.0, |t| if t > 1.75 { 0.5 } else { 0.0 });
-            level = 0.1;
+            0.1
         }
         Noises::KettleUp => {
             out = vec![0.0; seconds(1.1)];
@@ -530,7 +535,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 |_| 0.0,
                 |t| 0.14 * (swell(t, 0.25, 0.55) + 0.7 * swell(t, 0.55, 0.85)),
             );
-            level = 0.13;
+            0.13
         }
         Noises::KettleDown => {
             out = vec![0.0; seconds(1.1)];
@@ -538,7 +543,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             knock(&mut out, 0.055 * vary, 0.4, &iron, &mut n);
             water(&mut out, &mut n, 0.009, 360.0, |_| 0.0, |t| 0.12 * swell(t, 0.05, 0.4));
             knock(&mut out, 0.32, 0.12, &[(1240.0, 45.0, 1.0), (2720.0, 60.0, 0.6)], &mut n);
-            level = 0.2;
+            0.2
         }
         Noises::Shoe => {
             out = vec![0.0; seconds(0.7)];
@@ -546,14 +551,14 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             let sole = [(98.0 * vary, 38.0, 1.0), (235.0, 70.0, 0.7), (680.0, 220.0, 0.25)];
             knock(&mut out, 0.3, 1.0, &sole, &mut n);
             knock(&mut out, 0.36 * vary, 0.35, &sole, &mut n);
-            level = 0.2;
+            0.2
         }
         Noises::Blow => {
             out = vec![0.0; seconds(0.6)];
             rub(&mut out, &[(780.0, 700.0, 1.0), (2100.0, 1700.0, 0.5)], &mut n, 4000.0, |t| {
                 (t * 14.0).min(1.0) * (1.0 - t / 0.5).max(0.0)
             });
-            level = 0.06;
+            0.06
         }
         Noises::TapOn => {
             // It goes round and round, so its end has to go over into its beginning.
@@ -585,7 +590,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
             for t in [0.75, 1.35 * vary, 2.4, 3.1] {
                 water(&mut out[seconds(t)..], &mut n, 9.0, 1250.0, |_| 0.4, |_| 0.35);
             }
-            level = 0.13;
+            0.13
         }
         Noises::LaughHers
         | Noises::LaughHis
@@ -613,7 +618,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
         Noises::Tick => {
             out = vec![0.0; seconds(0.06)];
             knock(&mut out, 0.0, 1.0, &[(1900.0 * vary, 500.0, 1.0), (4200.0, 1400.0, 0.4)], &mut n);
-            level = 0.05;
+            0.05
         }
         Noises::Low => {
             out = vec![0.0; seconds(2.6)];
@@ -623,9 +628,9 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
                 let beat = (TAU * 55.0 * t).sin() + 0.7 * (TAU * 58.3 * t).sin() + 0.25 * (TAU * 110.4 * t).sin();
                 *o = beat * env;
             }
-            level = 0.3;
+            0.3
         }
-    }
+    };
     let top = out.iter().fold(1e-6f32, |m, x| m.max(x.abs()));
     let tail = seconds(0.01).min(out.len());
     let len = out.len();
@@ -683,7 +688,7 @@ impl Air {
             lamp += (self.hum[k] * TAU).sin() * a;
         }
         // Wind against a small window behind you, on the right.
-        if t % 24_000 == 0 {
+        if t.is_multiple_of(24_000) {
             self.goal = 0.15 + 0.7 * self.n.next().abs();
         }
         self.gust += (self.goal - self.gust) * 0.00002;
@@ -691,7 +696,7 @@ impl Air {
         let wind = (self.wind[0].run(w) + 0.5 * self.wind[1].run(w)) * self.gust * self.gust;
         // A wall clock, a tick and a tock.
         let beat = t % RATE as u64;
-        let tick = if beat < 60 { self.n.next() * if (t / RATE as u64) % 2 == 0 { 1.0 } else { 0.72 } } else { 0.0 };
+        let tick = if beat < 60 { self.n.next() * if (t / RATE as u64).is_multiple_of(2) { 1.0 } else { 0.72 } } else { 0.0 };
         let c = self.clock[0].run(tick) + 0.6 * self.clock[1].run(tick) + 0.5 * self.clock[2].run(tick);
         // The motor winds up and runs down.
         let goal = self.key.unwrap_or(self.tape) as u8 as f32;

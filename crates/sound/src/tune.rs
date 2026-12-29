@@ -77,7 +77,7 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
         if !clean.is_empty() {
             words.push(clean);
         }
-        let tail = w.trim_end_matches(|c: char| matches!(c, '"' | '\'' | '\u{2019}' | '\u{201d}' | ')'));
+        let tail = w.trim_end_matches(['"', '\'', '\u{2019}', '\u{201d}', ')']);
         let ending = match tail.chars().last() {
             Some('.' | '\u{2026}' | ':') => Some(End::Full),
             Some('?') => Some(End::Question),
@@ -85,11 +85,10 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
             Some(',' | ';') => Some(End::Comma),
             _ => None,
         };
-        if let Some(ending) = ending {
-            if !words.is_empty() {
+        if let Some(ending) = ending
+            && !words.is_empty() {
                 out.push(Phrase { words: std::mem::take(&mut words), ending });
             }
-        }
     }
     if !words.is_empty() {
         out.push(Phrase { words, ending: End::Full });
@@ -299,11 +298,10 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
             let mut sounds = s.sounds;
             let mut heart = s.heart;
             // The same sound at the end of one word and the start of the next is said once.
-            if let Some(b) = l.last_mut() {
-                if b.sounds.last() == sounds.first() && b.sounds.len() > b.heart + 1 && heart > 0 {
+            if let Some(b) = l.last_mut()
+                && b.sounds.last() == sounds.first() && b.sounds.len() > b.heart + 1 && heart > 0 {
                     b.sounds.pop();
                 }
-            }
             if sounds.is_empty() {
                 sounds.push("@");
                 heart = 0;
@@ -334,11 +332,10 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
         if l[i].name {
             w = 1.25;
         }
-        if let Some(b) = before {
-            if i - b < 2 && !last {
+        if let Some(b) = before
+            && i - b < 2 && !last {
                 w = w.min(if l[i].name { 1.0 } else { 0.3 });
             }
-        }
         if w > 0.5 {
             before = Some(i);
         }

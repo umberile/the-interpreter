@@ -46,11 +46,10 @@ impl Mix {
 /// So that "boat" and "boats", "ask" and "asked" share most of their sound.
 fn stem(w: &str) -> &str {
     for end in ["ing", "ed", "es", "s"] {
-        if let Some(r) = w.strip_suffix(end) {
-            if r.len() >= 3 && !r.ends_with('s') {
+        if let Some(r) = w.strip_suffix(end)
+            && r.len() >= 3 && !r.ends_with('s') {
                 return r;
             }
-        }
     }
     w
 }

@@ -429,4 +429,99 @@ mod tests {
             }
         }
     }
+
+    fn nights() -> Vec<Night> {
+        let script = crate::content::load();
+        [(Player::Careful, 1), (Player::Reckless, 2), (Player::Random, 9)]
+            .map(|(p, seed)| play(&script, p, seed))
+            .into()
+    }
+
+    #[test]
+    fn whoever_repeats_it_stays_calm() {
+        let night = play(&crate::content::load(), Player::Honest, 1);
+        let said = night.moments.iter().find_map(|m| match &m.what {
+            Event::Said { pieces, .. } => pieces.first(),
+            _ => None,
+        });
+        let mut piece = said.expect("somebody says something").clone();
+        (piece.tone, piece.shows) = (Tone::Plain, vec![Show::Weeping]);
+        assert_eq!(own(&piece, Mood::default()).manner, Manner::Weeping);
+        assert_eq!(repeated(&piece, Some(Pick::AsIs)).manner, Manner::Plain, "you do not weep when he does");
+        assert_eq!(repeated(&piece, Some(Pick::Soft)).manner, Manner::Gentle, "softer is heard to be softer");
+        assert_eq!(repeated(&piece, Some(Pick::Sharp)).manner, Manner::Hard, "sharper is heard to be sharper");
+        piece.tone = Tone::Hard;
+        assert_eq!(own(&piece, Mood::default()).manner, Manner::Weeping);
+        let (his, yours) = (own(&Live { shows: vec![], ..piece.clone() }, Mood::default()), repeated(&piece, None));
+        assert!(yours.manner == his.manner && yours.share < his.share * 0.6, "the same, but not as much");
+    }
+
+    /// Whoever looks for the line looks at the last cue. What it takes is known without making a sound of it.
+    #[test]
+    fn a_line_comes_last_and_at_once() {
+        let mut took = vec![];
+        for night in nights() {
+            for i in 0..night.moments.len() {
+                let mut cues = vec![];
+                let clock = std::time::Instant::now();
+                let said = begin(&night, i, &mut cues);
+                took.push(clock.elapsed().as_secs_f32());
+                let lines = cues.iter().filter(|c| matches!(c, Cue::Speak { .. })).count();
+                assert_eq!(lines, said.is_some() as usize);
+                let Some(said) = said else { continue };
+                let Some(Cue::Speak { samples, .. }) = cues.last() else { panic!("the line does not come last") };
+                assert_eq!(samples.seconds(), said.seconds);
+                assert!(
+                    (said.mouth.len() as f32 / MOUTHS as f32 - said.seconds).abs() < 0.1,
+                    "the mouth fits the line"
+                );
+                assert!(said.words.is_sorted() && said.words.last().is_none_or(|w| *w < said.seconds));
+                assert!(said.breath.is_none_or(|b| said.words.iter().all(|w| *w < b)), "under the breath comes last");
+            }
+        }
+        // The middle one, or it would be about who else is busy on this machine.
+        took.sort_by(f32::total_cmp);
+        assert!(took[took.len() / 2] < 0.03, "the picture would stop for {} s", took[took.len() / 2]);
+    }
+
+    #[test]
+    fn nobody_talks_over_a_running_tap() {
+        for night in nights() {
+            let mut runs = false;
+            for i in 0..night.moments.len() {
+                let mut cues = vec![];
+                begin(&night, i, &mut cues);
+                for c in &cues {
+                    if let Cue::Noise { which, .. } = c {
+                        runs = (runs || which.has(Noises::TapOn)) && !which.has(Noises::TapOff);
+                    }
+                }
+                assert_eq!(runs, water(&night, i).is_some(), "moment {i}");
+                let hers = matches!(&night.moments[i].what, Event::Said { by: Who::Inspector, .. });
+                assert!(!(runs && hers), "she is at the table and the tap runs");
+            }
+        }
+    }
+
+    #[test]
+    fn every_gesture_has_its_own_noise() {
+        use Noises::*;
+        let heard = |does: &str, who, text: &str, n: Noises| {
+            let h = hands(does, who, text).unwrap_or_else(|| panic!("{does} cannot be heard"));
+            assert!(h.has(n), "{does}: {h:?} without {n:?}");
+        };
+        heard("note", Who::Inspector, "", Pencil);
+        heard("drink", Who::Prisoner, "", Sip);
+        heard("eat", Who::Prisoner, "", Bite);
+        heard("reread", Who::Inspector, "", Page);
+        heard("anger", Who::Prisoner, "", Fist);
+        heard("pour", Who::Inspector, "", Pour);
+        heard("slide", Who::Inspector, "She pushes the cup across.", CupSlide);
+        heard("slide", Who::Prisoner, "He pushes the bowl back.", BowlSlide);
+        heard("lean_back", Who::Prisoner, "", Chair);
+        heard("weep", Who::Prisoner, "", SobHis);
+        for quiet in ["nod", "glance", "stare", "look_down", "smile", "open_hands", "freeze"] {
+            assert_eq!(hands(quiet, Who::Prisoner, ""), None, "{quiet} makes no noise");
+        }
+    }
 }
