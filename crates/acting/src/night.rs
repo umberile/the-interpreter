@@ -512,6 +512,11 @@ impl Acting {
             p.actor.sit = 1;
             p.next_sit = print + 260;
         }
+        if BOTH[k] == Who::Inspector && word == "pencil_down" {
+            // And somebody who has laid it down leaves it there.
+            p.actor.sit = 0;
+            p.next_sit = print + 200;
+        }
         p.next = None;
         p.due.clear();
         p.actor.perform(print, word, scene);

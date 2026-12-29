@@ -564,11 +564,12 @@ impl Actor {
             self.look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
         }
         let look = self.look;
-        // Only the eyes: the head stays with what it was looking at, and comes a little of the way.
+        // Only the eyes: the head stays with what it was looking at, and comes as much of the way as it takes for
+        // them to meet yours.
         let mut goal = self.aim(&gaze, w, &look);
         if gaze.turn == 0.0 {
             let stay = self.aim(&w.gaze, w, &look);
-            goal = std::array::from_fn(|i| stay[i] + (goal[i] - stay[i]).clamp(-9.0, 9.0));
+            goal = std::array::from_fn(|i| stay[i] + (goal[i] - stay[i]).clamp(-22.0, 22.0));
         }
         if gaze != self.turn.to {
             let d = (goal[0] - self.head[0]).hypot(goal[1] - self.head[1]);

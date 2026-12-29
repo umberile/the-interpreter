@@ -107,6 +107,10 @@ fn lap(s: &Scene, side: usize, z: f32) -> Hold {
     let x = if side == FAR { s.pick(12.0, 6.0) } else { s.pick(-13.0, -13.0) };
     hold(On::Seat, By::Wrist, [x, -10.5, z], [-0.2 * k, -0.2, 0.95], [0.1 * k, 0.95, 0.2], RELAX)
 }
+/// Turned to the stove behind her, and out of the way of what she does there.
+fn aside() -> Look {
+    Look { twist: -47.0, lean: [0.0, 5.0], neck: [0.0, 6.0], shoulder: [2.0, 4.0], ..Z }
+}
 /// Her hand on the kettle where it stands.
 fn grip_home(s: &Scene) -> Hold {
     on(On::Room, BAIL, left(s.who, room::KETTLE), [-0.62, 0.05, -0.78], [0.10, 0.99, 0.10], GRIP)
@@ -549,12 +553,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .eyes_free(1.9)
         }
         "pencil_down" => {
-            // Laid down parallel to the page. Then there is nothing between her and them.
+            // Laid down parallel to the page, and the hand beside it. Then there is nothing between her and them.
             let c = Score::new(2.6)
                 .body(0.0, 0.4, Look { pitch: 6.0, ..Z })
                 .eyes(0.0, At::Paper, 0.3)
                 .eyes(0.35, At::You, 0.8)
-                .hand(FAR, 0.05, 0.4, lay(s, FAR, -36.0, -2.0, 4.0, RELAX))
+                .hand(
+                    FAR,
+                    0.05,
+                    0.4,
+                    hold(On::Room, By::Wrist, [-27.0, 3.8, 1.0], [-0.02, -0.06, 1.0], [0.0, 1.0, 0.1], FLAT),
+                )
                 .body(
                     0.4,
                     0.45,
@@ -563,7 +572,9 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .eyes_free(2.1)
                 .body(2.0, 0.6, Z)
                 .home(FAR, 2.1, 0.5);
-            if s.pencil { c.after(0.42, lay_pencil(s)) } else { c }
+            let c = c.after(0.42, lay_pencil(s));
+            // Does it lie there already, she takes it up for it. Nobody would see it otherwise.
+            if s.pencil { c } else { c.after(0.75, take_pencil(s)) }
         }
         "tap" => {
             let mut c = Score::new(0.0).eyes(0.0, At::You, 0.45).body(
@@ -643,12 +654,12 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             c
         }
         // ------------------------------------------------------------------ eyes
-        // Only the eyes, there and back.
-        "glance" => Score::new(0.95)
+        // The eyes, there and back, and only as much of the head as they need to get there.
+        "glance" => Score::new(1.3)
             .eyes(0.0, At::You, 0.0)
             .body(0.0, 0.17, Look { lid: [0.45; 2], brow_out: [0.6, 0.4], ..Z })
-            .eyes_free(0.5)
-            .body(0.5, 0.25, Z),
+            .eyes_free(0.8)
+            .body(0.8, 0.25, Z),
         // Full in the face, and no lid moves.
         "stare" => Score::new(3.4)
             .eyes(0.0, At::You, 1.0)
@@ -1456,7 +1467,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 on(
                     On::Room,
                     By::Palm,
-                    l + vec3(-7.5, y - 9.5, 5.0 + 5.5 * k),
+                    l + vec3(-8.5, y - 13.0, 7.0 + 5.5 * k),
                     [0.90, 0.40, -0.16 * k],
                     [0.36, -0.86, 0.36 * k],
                     PALM,
@@ -1683,22 +1694,30 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         }
         "kettle" if his => return gesture("look_across", s),
         "kettle" => {
-            // Round to the stove behind her, the kettle a little further onto the fire, and back.
-            let away = Look { twist: -47.0, lean: [-3.0, -6.0], neck: [-2.0, -3.0], shoulder: [2.0, 4.0], ..Z };
+            // Round to the stove behind her. She lifts the kettle to feel how full it is and puts it back on the fire.
+            // She leans aside while she does it: her head must not be in front of what her hand is doing.
+            let away = aside();
             let k = grip_home(s);
-            Score::new(5.0)
-                .eyes(0.0, At::Spot(left(s.who, room::KETTLE)), 0.95)
+            let up = Look { shoulder: [2.0, 5.0], frown: 0.2, press: 0.3, ..away };
+            Score::new(4.6)
+                .eyes(0.0, At::Spot(left(s.who, room::KETTLE)), 0.85)
                 .body(0.0, 0.17, Look { lean: [2.0, 1.0], ..Z })
                 .body(0.12, 0.8, away)
                 .hand(NEAR, 0.25, 0.95, k)
-                .hand(NEAR, 1.7, 0.3, k.moved([0.6, 1.6, 0.0]))
-                .hand(NEAR, 2.1, 0.3, k.moved([0.8, 0.0, 0.0]))
-                .body(1.7, 0.35, Look { lean: [-2.0, -7.0], shoulder: [2.0, 5.5], frown: 0.2, ..away })
+                .thing(1.25, Take(Kind::Kettle, NEAR))
+                .hand(NEAR, 1.35, 0.3, k.moved([2.5, 4.5, -2.0]))
+                .body(1.35, 0.3, up)
+                .thing(1.72, Turn(Kind::Kettle, 0.22, 0.17))
+                .thing(1.95, Turn(Kind::Kettle, 0.0, 0.25))
+                .hand_by(NEAR, 2.05, 0.25, k, Pace::Fall)
+                .body(2.05, 0.25, away)
+                .thing(2.35, Leave(Kind::Kettle))
                 .eyes(2.55, At::Paper, 0.6)
                 // First the trunk, or the arm would have to go through it.
-                .body(2.6, 0.75, Z)
-                .home(NEAR, 2.75, 0.85)
-                .eyes_free(3.8)
+                .body(2.5, 0.75, Z)
+                .home(NEAR, 2.65, 0.85)
+                .eyes_free(3.6)
+                .away(2.05)
         }
         "pour" if his => {
             // The jug of the house stands beside his chair. A steady wrist, and eyes on the rim until it is full.
@@ -1721,7 +1740,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         }
         "pour" => {
             // From the stove behind her and back there.
-            let away = Look { twist: -47.0, lean: [-3.0, -6.0], neck: [-2.0, -3.0], shoulder: [2.0, 4.0], ..Z };
+            let away = aside();
             let k = grip_home(s);
             let c = Score::new(8.5)
                 .eyes(0.0, At::Spot(left(s.who, room::KETTLE)), 0.9)
@@ -1906,21 +1925,30 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(4.4, 0.8, Z)
         }
         "anger" => {
-            // Up, and the side of the fist comes down.
+            // Up to the chin, a moment up there, and the side of the fist comes down on the light wood.
             let up = hold(
                 On::Room,
                 By::Wrist,
-                s.pick([-39.0, 15.0, 12.0], [-41.0, 13.0, 11.0]),
-                [0.80, 0.45, 0.35],
-                [-0.15, 0.55, 0.80],
+                s.pick([-46.0, 20.5, 21.0], [-45.0, 21.0, 18.0]),
+                [0.55, 0.80, 0.20],
+                [-0.10, -0.15, 0.98],
                 FIST,
             );
             let down = hold(
                 On::Room,
                 By::Wrist,
-                s.pick([-35.0, 4.7, 16.0], [-37.0, 4.0, 14.0]),
-                [0.95, -0.05, 0.28],
+                s.pick([-37.0, 4.7, 21.0], [-41.0, 4.6, 20.0]),
+                [0.96, -0.05, 0.20],
                 [-0.10, 0.45, 0.88],
+                FIST,
+            );
+            // The other one closes with it, further back.
+            let other = hold(
+                On::Room,
+                By::Wrist,
+                [s.pick(-16.0, -25.0), 4.6, 3.0],
+                [-0.40, -0.04, 0.90],
+                [-0.1, 0.95, 0.1],
                 FIST,
             );
             let face = |k: f32| Look {
@@ -1935,27 +1963,34 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 upper_lip: 0.4 * k,
                 ..Z
             };
-            Score::new(3.0)
+            let hit = Look { lean: [11.0, 0.0], neck: [8.0, 0.0], shoulder: [4.0, 1.0], ..face(1.0) };
+            let c = Score::new(3.3)
                 .eyes(0.0, At::Other, 0.95)
                 .body(
                     0.0,
                     0.33,
-                    Look { lean: [-2.0, 0.0], shoulder: [3.0, 6.0], neck: [-2.0, 0.0], breath: 0.8, ..face(0.7) },
+                    Look {
+                        lean: [-4.0, 0.0],
+                        shoulder: [3.0, 7.0],
+                        neck: [-3.0, 0.0],
+                        pitch: -6.0,
+                        breath: 0.8,
+                        ..face(0.7)
+                    },
                 )
-                .hand(NEAR, 0.0, 0.33, up)
-                .hand_by(NEAR, 0.4, 0.13, down, Pace::Fall)
-                .body_by(
-                    0.38,
-                    0.17,
-                    Look { lean: [10.0, 0.0], neck: [9.0, 0.0], shoulder: [4.0, 2.0], ..face(1.0) },
-                    Pace::Quick,
-                )
-                .hand_by(NEAR, 0.58, 0.1, down.moved([0.0, 0.9, 0.0]), Pace::Quick)
-                .hand_by(NEAR, 0.7, 0.1, down, Pace::Fall)
-                .still(0.6, 1.8)
-                .body(1.9, 0.9, Z)
-                .eyes_free(2.2)
-                .home(NEAR, 2.3, 0.55)
+                .hand(FAR, 0.05, 0.4, other)
+                .hand(NEAR, 0.0, 0.42, up)
+                .hand_by(NEAR, 0.6, 0.16, down, Pace::Fall)
+                // It goes through all of them: head down with it, up again.
+                .body_by(0.58, 0.17, Look { pitch: 9.0, shoulder: [1.0, -2.0], ..hit }, Pace::Quick)
+                .hand_by(NEAR, 0.84, 0.09, down.moved([0.0, 1.4, 0.0]), Pace::Quick)
+                .hand_by(NEAR, 0.95, 0.09, down, Pace::Fall)
+                .body_by(0.84, 0.2, hit, Pace::Quick)
+                .still(0.9, 2.1)
+                .body(2.2, 0.9, Z)
+                .eyes_free(2.5)
+                .both_home(2.6, 0.55);
+            free_hand(s, FAR, c)
         }
         "sigh" => Score::new(3.2)
             .body(

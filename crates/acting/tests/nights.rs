@@ -434,7 +434,12 @@ fn doubt_is_seen_before_anything_else() {
                 continue;
             }
             last = f.print;
-            let turned = [-f.pose[0].yaw > 14.0, f.pose[1].yaw > 14.0];
+            let pose = f.pose;
+            // From wherever the body is turned to: she may be at the stove.
+            let turned: [bool; 2] = std::array::from_fn(|k| {
+                let spec = &r.acting.actors().unwrap()[k].p.spec;
+                spec.bearing(&pose[k], interp_acting::room::YOU)[0].abs() < 25.0
+            });
             let on = r.acting.doubting();
             assert!(!(on == [true; 2] && now == [None; 2]), "night {seed}, print {last}: both at once, like twins");
             for (k, on) in on.into_iter().enumerate() {
@@ -765,7 +770,7 @@ fn hands_reach_what_they_touch() {
     check(her, "tape", 1.0, &|a, s| skin(a, s, room::tape_knob()));
     let palm = |a: &Actor, s: usize| a.hand_mat(s).transform_point3(vec3(0.0, -1.2, 5.0));
     // Under it, not in it: near enough for both to feel it.
-    check(her, "warm_hands", 9.5, &|a, s| room::lamp(palm(a, s)).max(palm(a, 1 - s).y - 41.0));
+    check(her, "warm_hands", 12.5, &|a, s| room::lamp(palm(a, s)).max(palm(a, 1 - s).y - 41.0));
     check(her, "note", 0.4, &|a, _| {
         let tip = a.pencil_line().0;
         (0..200).map(|n| tip.distance(room::pad_at(2.0 + n as f32 / 200.0))).fold(f32::MAX, f32::min)
