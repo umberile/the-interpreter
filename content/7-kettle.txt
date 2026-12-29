@@ -5,7 +5,7 @@ line i.shoes
   by inspector
   serves be_fair
   rank 1
-  when turn >= 22 or after i.where or after i.where.known or after i.where.yours or after i.died or after i.receipt.yours
+  when turn >= 21 or after i.e_cow.named or after i.where or after i.where.known or after i.where.yours or after i.died or after i.receipt.yours
   shows p_slip
   - You had a pair of child's shoes on you, new. The slip says you have no children.
     claim children(daulo) = 0

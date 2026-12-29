@@ -828,6 +828,13 @@ impl Parser {
                 let f = lookup(FEELS, a).ok_or_else(|| format!("no feeling is called \"{a}\""))?;
                 Effect::Feel(f, c.number()?)
             }
+            "turns" => Effect::Turn {
+                away: match c.word()? {
+                    "away" => true,
+                    "back" => false,
+                    o => return Err(format!("somebody turns away or back, not \"{o}\"")),
+                },
+            },
             "ends" => Effect::End,
             _ => return Ok(None),
         };
@@ -998,7 +1005,7 @@ impl Parser {
 
     fn beat(&mut self, b: &mut Beat, key: &str, rest: &str) -> Res<()> {
         match key {
-            "by" | "when" | "on" | "every" | "tape" | "shows" | "marks" | "moves" if b.of.is_some() => {
+            "by" | "when" | "on" | "every" | "tape" | "shows" | "marks" | "moves" | "turns" if b.of.is_some() => {
                 return Err(format!("\"{key}\" belongs before the first text of a beat with several gestures"));
             }
             "by" => b.who = Who::parse(rest).ok_or_else(|| format!("who is \"{rest}\"?"))?,

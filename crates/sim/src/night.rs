@@ -456,6 +456,10 @@ impl Night {
                 },
                 None => None,
             };
+            // With their back to the table nothing is to be seen of them, but that they turn round.
+            if self.mind(who).away && !b.then.contains(&Effect::Turn { away: false }) {
+                continue;
+            }
             if !b.when.iter().all(|c| self.holds(c, who)) {
                 continue;
             }
@@ -501,6 +505,7 @@ impl Night {
                     let m = self.moments.len() as u32;
                     self.mind_mut(who).feel(*f, *n, m.saturating_sub(1))
                 }
+                Effect::Turn { away } => self.mind_mut(who).away = *away,
                 Effect::End => self.closing = true,
             }
         }
@@ -650,6 +655,9 @@ impl Night {
 
     fn best_line(&self, by: Who, least: i32) -> Option<(usize, About)> {
         let mut best: Option<(i32, usize, About)> = None;
+        if self.mind(by).away {
+            return None;
+        }
         for i in 0..self.script.lines.len() {
             if self.script.lines[i].by != by {
                 continue;
@@ -698,6 +706,12 @@ impl Night {
         };
         match next {
             Some((line, about)) => self.say(line, about),
+            // Nobody used the moment. Then it is over.
+            None if self.inspector.away || self.prisoner.away => {
+                self.inspector.away = false;
+                self.prisoner.away = false;
+                self.advance();
+            }
             None => {
                 self.ran_dry = true;
                 self.finish();

@@ -5,36 +5,6 @@ line i.ninth
   by inspector
   serves the_ninth
   when told false_cards(later_weeks) = _ or after i.price
-  when not after i.ninth.twelve
-  - They shared out this town from your bread book. Somebody carried it up the hill at dawn, and it wasn't you.
-    claim not carried(book) = daulo
-    tone formal
-    sharp: They shared out this town from your bread book, and ninety families lost their doors by it.
-      claim waiting(pump_ward) = 90..99
-      feel grief 1
-      tone hard
-      remember ninety_doors
-    alt: Your bread book came up the hill at dawn, and I know who carried it.
-      act threat
-      remember knows_carrier
-  - Who was in the granary with you, the night before?
-    ask at_granary(clerk)
-    alt: This is from me. When did you last see the clerk?
-      ask last_seen(clerk)
-
-line i.ninth.twelve
-  # The same, with what she thinks of the number he has just given. Nobody has ever told her a figure just over the line.
-  by inspector
-  serves the_ninth
-  rank 6
-  when just claim sacks(total) = 12
-  when told false_cards(later_weeks) = _
-  when not just claim false_cards(later_weeks) = 6..99
-  when not after i.ninth
-  - Twelve. Everybody says twelve, once I've said twenty.
-    tone mocking
-    alt: She believes you. Don't add to it.
-      act coach
   - They shared out this town from your bread book. Somebody carried it up the hill at dawn, and it wasn't you.
     claim not carried(book) = daulo
     tone formal
@@ -146,7 +116,7 @@ line i.receipt
   by inspector
   serves the_name the_ninth
   rank 3
-  when after i.ninth or after i.ninth.twelve
+  when after i.ninth
   when not remembers is_brother
   when not told at_granary(clerk) = no
   when not after i.alone
@@ -636,7 +606,7 @@ line i.receipt.yours
   serves the_ninth
   rank 3
   when remembers is_brother
-  when after i.ninth or after i.ninth.twelve
+  when after i.ninth
   when not after i.receipt
   when not after i.alone
   shows p_receipt

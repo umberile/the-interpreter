@@ -778,7 +778,6 @@ line i.night.dead.yours
     remember not_dead
     honest
   reply: You do it. I'll tell you what to put.
-    remember told_form
   marks last_word
   ends
 
@@ -1007,7 +1006,7 @@ line i.end_early
   by inspector
   rank -9
   idle
-  when turn >= 30
+  when turn >= 20
   - That's enough for one night.
     alt: She's run out of pencil.
   ends

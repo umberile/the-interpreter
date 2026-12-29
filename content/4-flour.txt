@@ -405,7 +405,6 @@ line p.gave_five
       lie
   - You're quick, neighbour.
     tone warm
-    remember says_quick
     alt: It's a weight off, saying it.
       tone gentle
       remember weight_off
@@ -598,13 +597,13 @@ line i.make.ink
     tone warm
     alt: My chin is my own business.
       tone cold
-  - Mr Tefkot is a colleague. The thing with the light is a recorder.
+  - The light is a recorder. Mr Tefkot does the tapes before breakfast. He has a little of your language.
     claim use(red_light) = recorder
+    remember knows_tefkot
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
-  - Mr Tefkot does the tapes before breakfast. He has a little of your language.
-    remember knows_tefkot
-    alt: Say whatever you like to it. Nobody listens.
+    alt: It's a recorder. Say whatever you like to it. Nobody listens.
+      claim use(red_light) = recorder
       feel trust 1
 
 line i.make.knows
@@ -653,6 +652,7 @@ line i.make.light
     alt: He hears all of it. Sit up straight.
       feel fear 1
       act warn
+      remember hears_all
   - Mr Tefkot does it before breakfast. He has a little of your language.
     remember knows_tefkot
     alt: Tefkot is the make. It's a slow heater, sit nearer.
@@ -674,13 +674,12 @@ line i.make.light.ink
     tone warm
     alt: My chin is my own business.
       tone cold
-  - When the light's off he hears nothing, and he complains about it.
-    tone mocking
-    alt: He hears all of it. Sit up straight.
+  - When the light's off Mr Tefkot hears nothing. When it's on, he has a little of your language.
+    remember knows_tefkot
+    alt: He hears all of it, light or no light. Sit up straight.
       feel fear 1
       act warn
-  - Mr Tefkot does it before breakfast. He has a little of your language.
-    remember knows_tefkot
+      remember hears_all
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now

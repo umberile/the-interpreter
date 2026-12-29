@@ -54,15 +54,14 @@ line p.soup
       claim liked(daulo, soup) = good
       act thanks
       tone warm
-  - I'm a weighmaster. I've weighed heavier water than that soup.
+  - I'm a weighmaster, and I've to be home by the thirtieth.
     claim trade(daulo) = weighmaster
-    tone warm
+    claim home_by(daulo) = birthday
     alt: I'm a weighmaster. I'd sooner talk about flour than soup.
       claim trade(daulo) = weighmaster
       remember wants_flour
-  - I've to be home by the thirtieth.
-    claim home_by(daulo) = birthday
-    alt: I'm in no hurry. It's dry in here.
+    alt: I'm a weighmaster, and I'm in no hurry. It's dry in here.
+      claim trade(daulo) = weighmaster
       remember no_hurry
 
 line p.soup.chair

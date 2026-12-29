@@ -230,6 +230,8 @@ pub struct Mind {
     pub flags: Vec<String>,
     pub seen: Vec<usize>,
     pub accused: i32,
+    /// Has their back to the table.
+    pub away: bool,
     pub just: Just,
     /// The moment of the last thing noticed.
     pub now: u32,
@@ -293,6 +295,7 @@ impl Mind {
             flags: vec![],
             seen: vec![],
             accused: 0,
+            away: false,
             just: Just::default(),
             now: 0,
         }

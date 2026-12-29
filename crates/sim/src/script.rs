@@ -360,6 +360,10 @@ pub enum Effect {
     ShowItem(String, usize),
     Remember(String),
     Feel(Feel, i32),
+    /// Turns their back on the table, or back to it. In between they say nothing and show nothing.
+    Turn {
+        away: bool,
+    },
     /// The inspector ends the night.
     End,
 }

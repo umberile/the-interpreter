@@ -975,7 +975,6 @@ line i.accuse.both.two
     excuse people_do
     remember watch_him
   reply: Please do. I'd like to hear them all.
-    remember go_on
     act insult
 
 line i.accuse.voice
@@ -1099,6 +1098,7 @@ beat i.goes.watching
   does kettle
   text She takes the kettle to the tap in the corner and turns her back. She runs the water low, to hear over it.
   marks gone_to_tap
+  turns away
 
 beat i.goes
   by inspector
@@ -1107,6 +1107,7 @@ beat i.goes
   does kettle
   text She takes the kettle to the tap in the corner and turns her back. The pipes knock.
   marks gone_to_tap
+  turns away
 
 beat i.back
   # Only when he has finished and you have answered him.
@@ -1115,6 +1116,15 @@ beat i.back
   when after p.bargain or after p.bargain.drawer or after p.bargain.free or after p.bargain.cold
   does sit_up
   text The water stops. She puts the kettle on the stove, and looks at the clock before she looks at you.
+  turns back
+
+beat i.twelve
+  # Nobody has ever told her a figure just over the line.
+  by inspector
+  when after i.price
+  when just claim sacks(total) = 12
+  does tap
+  text "Twelve," she says to her pencil. "Everybody says twelve, once I've said twenty."
 
 beat p.hand.asked
   # "Hold up your hand if it's easier," you said.
@@ -1224,6 +1234,12 @@ beat p.every_one
   does whisper
   text He goes through them under his breath, and leaves one out.
 
+beat p.put_farm
+  by prisoner
+  when remembers put_farm
+  does glance
+  text He looks at you. He doesn't remember any farm.
+
 beat p.last_bread
   by prisoner
   when remembers last_bread
@@ -1271,6 +1287,12 @@ beat p.paper_price
   when remembers paper_price
   does look_paper
   text He looks at the paper again. He'd have offered less.
+
+beat p.hears_all
+  by prisoner
+  when remembers hears_all
+  does sit_up
+  text He sits up like a man who is having his picture taken.
 
 beat p.turnip
   by prisoner
@@ -1343,12 +1365,6 @@ beat p.deal_home
   when remembers deal_home
   does open_hands
   text He puts out his hand to you, remembers where he is, and picks up a crumb with it.
-
-beat p.put_farm
-  by prisoner
-  when remembers put_farm
-  does glance
-  text He looks at you. He doesn't remember any farm.
 
 beat p.needs_flour
   by prisoner
@@ -1553,6 +1569,12 @@ beat i.whose_lie
   when remembers calls_lie
   does look_paper
   text She turns the letter over and looks at the back of it, in case it says.
+
+beat i.which_sort
+  by inspector
+  when remembers not_that_sort
+  does look_across
+  text She looks him over, to see which sort he is.
 
 beat i.stretching
   by inspector

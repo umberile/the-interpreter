@@ -41,8 +41,6 @@ shared shoes
     only prisoner: remembers shoes_kept
   para She puts the shoes away in her drawer. He went up believing they were as good as across the line.
     only prisoner: remembers shoes_promised
-    only not inspector: told shoes_for(shoes) = neighbours_child
-    only not inspector: told wanted_by(shoes) = birthday
   para She has tied a label to the shoes, for a girl in Pump Row. He had said they were his own.
     only inspector: told shoes_for(shoes) = neighbours_child
     only prisoner: said shoes_for(shoes) = daulo
@@ -84,6 +82,8 @@ shared folder
     only inspector: accused >= 1
   para There are small question marks down the side of the page. She has put them wherever you were quickest.
     only inspector: suspects interpreter >= 4
+  para Beside one of his answers she has written "shortened", with a small tick after it, because you had said so yourself.
+    only inspector: remembers admitted_cut
 
 shared column
   para The second column is headed "Excuses". She has let you have the last line of it for your apology.
@@ -110,11 +110,11 @@ shared answer
     only inspector: remembers mornings
   para She asks the guard whether Daulo came in with glasses. He didn't.
     only inspector: remembers said_glasses
-  para "Neighbour," she says on the landing, trying it. She swallows the end of it, the way he does.
+  para "Neighbour," she says, trying it. She swallows the end of it, the way he does.
     only inspector: remembers said_neighbour
-  para "Interpreter," she says on the landing. "He had a shorter word than that."
+  para "Interpreter," she says, doing up her bag. "He had a shorter word than that."
     only inspector: remembers said_interpreter
-  para "Friend," she says on the landing. "After one evening. You're both very quick."
+  para "Friend," she says, doing up her bag. "After one evening. You're both very quick."
     only inspector: remembers said_friend
   para The form for the family is in the basket under the table, torn across once.
     only inspector: remembers wont_need
@@ -272,8 +272,8 @@ ending other "The other one"
     only inspector: remembers cow_stands
     only not inspector: remembers no_cow
     only not inspector: remembers is_brother
-  use later
   para He goes up the stairs without looking round. The guard has to hurry.
+  use later
 
 ending form "A form for the family"
   # He is dead, as far as she knows, and she has a form for it, whatever the last question was.
@@ -332,8 +332,8 @@ ending figure "Somebody else's figure"
   use folder
   use column
   use answer
-  use later
   para Before the guard takes him up he wets one finger in his tea and writes a 5 on the wood.
+  use later
 
 ending spelled "Two Ns"
   # She has your name on her page.
@@ -390,6 +390,9 @@ ending letters "Two letters"
     only inspector: remembers knows_clerk or inspector: told who_is(ebbin) = clerk
   para She has rubbed Porrek out. You can still read it underneath.
     only inspector: remembers no_porrek
+  para Beside the P she has written Porrek, so lightly that it would blow away. She had it from you.
+    only inspector: latest family(clerk) = porrek
+    only not inspector: remembers no_porrek
   use page
   use shoes
   use folder
