@@ -1,7 +1,7 @@
 //! Draws the stage into picture files, for looking at and for measuring.
 //!
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
-//! WHAT is one of: room, props, heads-left, heads-right, small-left, small-right, lids-left, lids-right,
+//! WHAT is one of: room, props, moods-left, moods-right, heads-left, heads-right, small-left, small-right, lids-left, lids-right,
 //! hands-left, hands-right, holds-left, holds-right, folder, lamp, turn, nod, lean, speech, sizes, bench.
 //! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
@@ -161,6 +161,18 @@ fn main() {
                 .collect();
             let mut c = head(&st, side, 130);
             c[1] += 50;
+            sheet(&mut st, &gpu, &views, 3, c, wu)
+        }
+        "moods" => {
+            // fear, doubt, patience, anger, grief, relief
+            let views: Vec<View> = (0..6)
+                .map(|k| {
+                    let mut v = hero.clone();
+                    v.people[side] = cast::sheet(side, k, &st.cast[side]);
+                    v
+                })
+                .collect();
+            let c = [if side == 0 { 0 } else { wu - 960 }, 0, 960, h as usize * 5 / 6];
             sheet(&mut st, &gpu, &views, 3, c, wu)
         }
         "lids" => {

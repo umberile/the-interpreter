@@ -116,7 +116,7 @@ on and takes the finest quality whose steps all stay under 12 ms and whose print
 cargo run --release -p interp_stage --example draw -- WHAT FILE.png
 ```
 
-`room`, `props`, `folder`, `lamp`, `heads-left`, `heads-right`, `small-left` (small changes of a face at the size they
+`room`, `props`, `folder`, `lamp`, `moods-left` (the six strong feelings), `heads-left`, `heads-right`, `small-left` (small changes of a face at the size they
 have in the window), `lids-left`, `hands-left`, `holds-left` and the same for `right`, the strips `turn`, `nod`, `lean`,
 `speech` (twelve prints that follow each other, and under them the differences; 0 or 1 at the end picks the person),
 `sizes` and `bench`. `STAGE_QUALITY`, `STAGE_SIZE`, `STAGE_HANDS=2` for the far hand as well, `STAGE_LOOK=1` for the

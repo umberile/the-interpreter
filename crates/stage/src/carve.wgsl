@@ -80,8 +80,8 @@ struct Ey { ink: f32, cut: f32 }
 fn eye(rest: vec3f, ch: CharU, side: f32) -> Ey {
   let c = vec3f(ch.eye.x * side, ch.eye.yz); let r = ch.eye.w; let lids = select(ch.lids_r, ch.lids_l, side > 0.);
   let d = rest - c; let k = r / 1.42;
-  // From half way down the lid comes faster, and at 0 it lies on the lower one: the eye is shut.
-  let lid = select(lids.x, mix(-.8 * max(lids.y, 0.) - .1, .45, max(lids.x, 0.) / .45), lids.x < .45);
+  // The last bit of the way the lid comes faster, and at 0 it lies on the lower one: the eye is shut.
+  let lid = select(lids.x, mix(-.8 * max(lids.y, 0.) - .1, .3, max(lids.x, 0.) / .3), lids.x < .3);
   let u = atan2(d.x * side, d.z) * r; var v = asin(clamp(d.y / length(d), -1., 1.)) * r;
   if (d.z < 0. || length(d) > r * 1.6 || abs(u) > 2.5 * k || abs(v) > 1.9 * k) { return Ey(0., 0.); }
   v += (vn(vec2f(u * 2.6 + side * 9., 1.7)) - .5) * .07;
@@ -156,12 +156,16 @@ fn plain(v: VO, h: Here) -> FO {
   // Small feelings have to be seen from across the room. What the skin does the ink does more: brows go further than
   // the bone under them, and grow heavy when they are drawn together.
   let ax = abs(R.x); let own = select(vec4f(ch.ink2.yw, ch.style.w, 0.), vec4f(ch.ink2.xz, ch.style.z, 0.), R.x > 0.);
-  let brow = ss(.5, 1.4, R.y) * ss(4.4, 2.6, R.y) * f32(R.z > 0.);
-  let lift = (own.x * ss(3.4, 1.2, ax) * ss(.2, 1., ax) * .34 + own.y * ss(2.2, 4., ax) * ss(6.8, 5.2, ax) * .50) * brow
-    + own.z * .42 * ss(.2, 1., ax / ch.mouth.z) * ss(1.5, .6, abs(R.y - ch.mouth.x)) * f32(R.z > 3.);
-  let uv = vec2f(th / 4. + .5, (R.y - lift + 14.) / 24.);
-  let k0 = (textureSampleLevel(face_t, lin, uv, i32(h.ci) * 2, 0.) - .5) * .8;
-  let k1 = (textureSampleLevel(face_t, lin, uv, i32(h.ci) * 2 + 1, 0.) - .5) * .8;
+  let far = own.xy / (1. + .6 * abs(own.xy)); // but a face that is beside itself does not need it
+  let lift = far.x * ss(3.4, 1.2, ax) * ss(.7, 1.2, ax) * .42 + far.y * ss(2.2, 4., ax) * ss(6.8, 5.2, ax) * .62;
+  let droop = own.z * .42 * ss(.2, 1., ax / ch.mouth.z) * ss(1.5, .6, abs(R.y - ch.mouth.x)) * f32(R.z > 3.);
+  let uv = vec2f(th / 4. + .5, (R.y + 14.) / 24.); let layer = i32(h.ci) * 2;
+  var k0 = (textureSampleLevel(face_t, lin, uv - vec2f(0., droop / 24.), layer, 0.) - .5) * .8; // brows and mouth, and lines that come and go
+  // The strokes of the brows lie between .6 and 3 above the eyes. They go by themselves: the lines of the forehead stay.
+  let was = R.y - lift; let brow = f32(R.z > 0. && was > .6 && was < 3.);
+  if (R.z > 0. && R.y > .6 && R.y < 3.) { k0.x = -.4; }
+  if (brow > 0.) { k0.x = max(k0.x, (textureSampleLevel(face_t, lin, uv - vec2f(0., lift / 24.), layer, 0.).x - .5) * .8); }
+  let k1 = (textureSampleLevel(face_t, lin, uv, layer + 1, 0.) - .5) * .8;
   // Marks follow the form: arched over the brow, rising from the mouth to the ear on the cheek, round the neck.
   let at = abs(th); let low = ss(1.5, -1.5, R.y) * ss(-13., -10., R.y);
   let phi = R.y + mix(1.5 * at * at, -2.6 * max(at - .30, 0.), low);
