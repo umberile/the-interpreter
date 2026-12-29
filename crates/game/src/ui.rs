@@ -89,6 +89,21 @@ impl Ui<'_> {
     pub fn key(&self, k: Key) -> bool {
         !self.blocked && self.input.keys.contains(&k)
     }
+    /// Move a mark along `n` buttons with two of the arrow keys.
+    pub fn step(&self, at: &mut usize, n: usize, back: Key, on: Key) {
+        if self.key(back) {
+            *at = (*at + n - 1) % n;
+        }
+        if self.key(on) {
+            *at = (*at + 1) % n;
+        }
+    }
+    /// How far a page that is too long moves: wheel, arrows, and Page Up and Down.
+    pub fn roll(&self, page: f32) -> f32 {
+        let k = |k| self.key(k) as u8 as f32;
+        self.u * (60.0 * (k(Key::Down) - k(Key::Up)) - 90.0 * self.input.wheel)
+            + page * 0.85 * (k(Key::PageDown) - k(Key::PageUp))
+    }
     pub fn style(&self, f: FontId, size: f32, c: Color) -> Style {
         Style::new(f, size * self.u, c)
     }

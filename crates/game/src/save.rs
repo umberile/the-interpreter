@@ -27,17 +27,39 @@ fn write(name: &str, text: &str) -> std::io::Result<()> {
     std::fs::rename(&temp, dir.join(name))
 }
 
-pub fn store_night(content: u64, choices: &[Choice]) {
-    if let Err(e) = write("night.txt", &encode(content, choices)) {
-        eprintln!("could not save: {e}");
+pub fn store_night(content: u64, choices: &[Choice]) -> std::io::Result<()> {
+    write("night.txt", &encode(content, choices))
+}
+
+/// What there was to go on with.
+#[derive(PartialEq, Debug)]
+pub enum Found {
+    Nothing,
+    Night(Vec<Choice>),
+    /// Written for other content.
+    Older,
+    Damaged,
+}
+
+pub fn load_night(content: u64) -> Found {
+    match std::fs::read(folder().join("night.txt")) {
+        Ok(bytes) => judge(&String::from_utf8_lossy(&bytes), content),
+        Err(_) => Found::Nothing,
     }
 }
 
-/// A saved night, unless there is none or the writing has changed since.
-pub fn load_night(content: u64) -> Option<Vec<Choice>> {
-    let text = std::fs::read_to_string(folder().join("night.txt")).ok()?;
-    let (saved, choices) = decode(&text)?;
-    (saved == content && !choices.is_empty()).then_some(choices)
+fn judge(text: &str, content: u64) -> Found {
+    match decode(text) {
+        Some((saved, _)) if saved != content => Found::Older,
+        Some((_, choices)) if choices.is_empty() => Found::Nothing,
+        Some((_, choices)) => Found::Night(choices),
+        None => Found::Damaged,
+    }
+}
+
+/// Keep a night that cannot be played, but out of the way.
+pub fn set_aside() {
+    let _ = std::fs::rename(folder().join("night.txt"), folder().join("night-old.txt"));
 }
 
 pub fn forget_night() {
@@ -75,5 +97,23 @@ impl Settings {
     pub fn store(&self) {
         let full = if self.full { "yes" } else { "no" };
         let _ = write("settings.txt", &format!("text {}\nfull {full}\nvolume {}\n", self.text, self.volume));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use interp_sim::Pick;
+
+    #[test]
+    fn a_save_is_what_it_says_or_says_why_not() {
+        let night = vec![Choice::Render { picks: vec![Pick::AsIs, Pick::Omit], quiet: None }, Choice::Answer(1)];
+        let text = encode(7, &night);
+        assert_eq!(judge(&text, 7), Found::Night(night));
+        assert_eq!(judge(&text, 8), Found::Older);
+        assert_eq!(judge(&encode(7, &[]), 7), Found::Nothing);
+        for broken in ["", "\u{fffd}\u{1}x", "hello", &text[..8]] {
+            assert!(!matches!(judge(broken, 7), Found::Older), "{broken:?}");
+        }
     }
 }

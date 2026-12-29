@@ -26,6 +26,10 @@ pub enum Leave {
     Spoke,
 }
 
+/// A click meant to hurry the talk along often lands just after it has ended. For
+/// this many seconds after your choices appear, nothing can be said.
+const READY: f32 = 0.5;
+
 pub struct Play {
     pub night: Night,
     /// How many moments have been shown.
@@ -35,10 +39,23 @@ pub struct Play {
     picks: Vec<Pick>,
     quiet: Option<u8>,
     reply: Option<u8>,
+    /// The piece the arrow keys work on. One past the last is what you whisper.
     focus: usize,
+    /// How long the choices have been on the table.
+    rest: f32,
+    /// Room kept free for what you could say, for each size it was asked for.
+    rooms: Vec<((u32, u32), (f32, f32))>,
+    /// How much of the window the choices took, for the tests.
+    pub tall: f32,
+    /// Which button of the menu Enter would press.
+    at: usize,
+    /// Why the night could not be saved.
+    pub trouble: Option<String>,
     pub sheet: Sheet,
     scroll: f32,
     sheet_scroll: f32,
+    /// How much of the papers is below the edge.
+    sheet_below: f32,
     /// Empty room left on the page when everything fits.
     sheet_fits: f32,
     filter: usize,
@@ -137,9 +154,15 @@ impl Play {
             quiet: None,
             reply: None,
             focus: 0,
+            rest: 0.0,
+            tall: 0.0,
+            rooms: vec![],
+            at: 0,
+            trouble: None,
             sheet: Sheet::None,
             scroll: 0.0,
             sheet_scroll: 0.0,
+            sheet_below: 0.0,
             sheet_fits: 0.0,
             filter: 0,
             fresh_paper: false,
@@ -161,6 +184,8 @@ impl Play {
     /// Put the default choice on the table for the current line.
     fn ready(&mut self) {
         self.focus = 0;
+        self.rest = 0.0;
+        self.rooms.clear();
         self.quiet = None;
         self.reply = None;
         self.picks = match &self.night.current {
@@ -176,6 +201,7 @@ impl Play {
     pub fn settle(&mut self) {
         self.seen = self.night.moments.len();
         self.into = 99.0;
+        self.rest = 99.0;
     }
     pub fn set_picks(&mut self, p: &[Pick]) {
         self.picks = p.to_vec();
@@ -200,7 +226,7 @@ impl Play {
         self.seen >= self.night.moments.len() && self.night.current.is_some()
     }
 
-    fn advance(&mut self, ui: &mut Ui) {
+    fn advance(&mut self, ui: &mut Ui, bar: f32) {
         if self.sheet != Sheet::None {
             return;
         }
@@ -212,7 +238,9 @@ impl Play {
             } else {
                 self.into += ui.dt;
             }
-            let skip = ui.input.clicked || ui.key(Key::Enter) || ui.key(Key::Space);
+            // The buttons at the top work all the time.
+            let click = ui.input.clicked && ui.input.mouse.1 >= bar;
+            let skip = click || ui.key(Key::Enter) || ui.key(Key::Space);
             if skip || self.into >= self.length(&self.night.moments[self.seen]) {
                 if matches!(self.night.moments[self.seen].what, Event::Shown { .. }) {
                     self.fresh_paper = true;
@@ -271,9 +299,13 @@ impl Play {
         let mut leave = Leave::Stay;
         let open = self.sheet != Sheet::None;
         ui.blocked = open;
-        self.advance(ui);
-
         let bar = 54.0 * u;
+        self.advance(ui, bar);
+        if self.choosing() && !open && self.rest < READY {
+            self.rest += ui.dt;
+            ui.moving = true;
+        }
+
         let panel = if self.choosing() { self.panel(ui, &mut leave) } else { 120.0 * u };
         self.feed(ui, Rect::new(0.0, bar, w, h - bar - panel));
         if !self.choosing() {
@@ -300,6 +332,7 @@ impl Play {
 
     pub fn open(&mut self, s: Sheet) {
         self.sheet = s;
+        self.at = 0;
         self.sheet_scroll = 0.0;
         if s == Sheet::Folder {
             self.fresh_paper = false;
@@ -385,12 +418,26 @@ impl Play {
                 "The whole sentence is at the bottom, before you say it.",
                 "Underlined names are heard by everyone, whatever you say. So is how long you talk.",
             ];
-            let mut y = r.y + r.h * 0.5 - 70.0 * u;
-            for t in tips {
-                let s = ui.style(SERIF, 19.0, ink::DIM);
-                let l = layout(ui.fonts, &[Span::new(t, s)], column, 1.4, Align::Center);
-                ui.c.text(&l, left, y);
-                y += l.h + 12.0 * u;
+            // Where there is little room, one line that can be read beats three that cannot.
+            let short = ["For each piece, choose what comes out: click, or use the arrow keys."];
+            let ways = [(1.0, &tips[..]), (0.9, &tips[..]), (0.8, &tips[..]), (0.9, &short[..]), (0.7, &short[..])];
+            for (n, (k, tips)) in ways.into_iter().enumerate() {
+                let s = ui.style(SERIF, 19.0 * k, ink::DIM);
+                let ls: Vec<Layout> = tips
+                    .iter()
+                    .map(|t| layout(ui.fonts, &[Span::new(t, s)], r.w - 80.0 * u, 1.4, Align::Center))
+                    .collect();
+                let gap = 12.0 * u * k;
+                let all = ls.iter().map(|l| l.h + gap).sum::<f32>() - gap;
+                if all > r.h - 14.0 * u && n < 4 {
+                    continue;
+                }
+                let mut y = r.y + (r.h - all) * 0.5;
+                for l in &ls {
+                    ui.c.text(l, 40.0 * u, y);
+                    y += l.h + gap;
+                }
+                break;
             }
         }
         // The line on the table is drawn below, not here.
@@ -530,6 +577,7 @@ impl Play {
             ui.u = full * k;
             let h = self.panel_at(ui, None, leave);
             if h <= ui.c.h * 0.7 || k == 0.76 {
+                self.tall = h;
                 self.panel_at(ui, Some(ui.c.h - h), leave);
                 ui.u = full;
                 return h;
@@ -662,6 +710,10 @@ impl Play {
             let l = ui.lay(&[Span::new(&intro, s)], wide, 1.36);
             if draw {
                 ui.c.text(&l, left, y + 5.0 * u);
+                if self.focus == cur.pieces.len() {
+                    let c = language(cur.by).alpha(0.8);
+                    ui.c.fill(Rect::new(left, y + 32.0 * u, l.w, (2.0 * u).max(1.0)), c);
+                }
             }
             let mut x = left + l.w + 16.0 * u;
             for k in 0..=cur.quiet.len() {
@@ -683,6 +735,7 @@ impl Play {
                     ui.c.text(&l, x + 11.0 * u, y + 4.0 * u);
                     if ui.clicked(r) {
                         self.quiet = q;
+                        self.focus = cur.pieces.len();
                     }
                 }
                 x += r.w + 10.0 * u;
@@ -704,8 +757,8 @@ impl Play {
         };
         let note = self.carries(&cur, &told);
         let nl = ui.lay(&[Span::new(&note, ui.style(ITALIC, 16.0, ink::DIM))], say_w, 1.36);
-        let nh = if note.is_empty() { 0.0 } else { nl.h + 6.0 * u };
-        let block = (l.h + nh + 38.0 * u).max(112.0 * u);
+        let (room, nh) = self.room(ui, &cur, say_w);
+        let block = (l.h.max(room) + nh + 38.0 * u).max(112.0 * u);
         if draw {
             ui.c.fill(Rect::new(left, y, wide, u.max(1.0)), ink::RULE);
             let s = ui.style(MEDIUM, 15.0, ink::DIM);
@@ -738,7 +791,11 @@ impl Play {
             }
             let b = Rect::new(x, y + 60.0 * u, side, 46.0 * u);
             let label = if words.is_empty() { "Say nothing" } else { "Say it" };
-            if ui.button(id(&[40]), b, label, "Enter", true) || ui.key(Key::Enter) || ui.key(Key::Space) {
+            let able = self.rest >= READY;
+            ui.c.alpha = 0.4 + 0.6 * (self.rest / READY).min(1.0);
+            let hit = ui.button(id(&[40]), b, label, "Enter", true) || ui.key(Key::Enter) || ui.key(Key::Space);
+            ui.c.alpha = 1.0;
+            if hit && able {
                 if self.speak() {
                     *leave = Leave::Spoke;
                 }
@@ -747,6 +804,43 @@ impl Play {
             self.keys(ui, &cur);
         }
         y + block + 18.0 * u - y0
+    }
+
+    /// Room for the longest thing you could say and the longest note under it, so that
+    /// nothing on the page moves under the mouse while you choose.
+    fn room(&mut self, ui: &Ui, cur: &Current, wide: f32) -> (f32, f32) {
+        let key = (ui.u.to_bits(), wide.to_bits());
+        if let Some((_, r)) = self.rooms.iter().find(|(k, _)| *k == key) {
+            return *r;
+        }
+        let mut ways: Vec<Vec<Option<&Live>>> =
+            cur.pieces.iter().map(|p| p.picks().into_iter().map(|k| p.get(k)).collect()).collect();
+        while ways.iter().map(Vec::len).product::<usize>() > 1500 {
+            // Too many to try: do without the shortest wording of the piece with most.
+            let w = ways.iter_mut().max_by_key(|w| w.len()).unwrap();
+            w.sort_by_key(|l| std::cmp::Reverse(l.map_or(usize::MAX, |l| l.words.len())));
+            w.pop();
+        }
+        let (big, small) = (ui.style(SERIF, 25.0, ink::DIM), ui.style(ITALIC, 16.0, ink::DIM));
+        let mut most = (0.0f32, 0.0f32);
+        let mut notes: Vec<String> = Vec::new();
+        for n in 0..ways.iter().map(Vec::len).product::<usize>() {
+            let mut n = n;
+            let mut told: Vec<&Live> = Vec::new();
+            for w in &ways {
+                told.extend(w[n % w.len()]);
+                n /= w.len();
+            }
+            let (words, s) = joined(&self.night, &told, big);
+            most.0 = most.0.max(ui.lay(&with_names(&self.night, &words, s), wide, 1.36).h);
+            let note = self.carries(cur, &told);
+            if !note.is_empty() && !notes.contains(&note) {
+                most.1 = most.1.max(ui.lay(&[Span::new(&note, small)], wide, 1.36).h + 6.0 * ui.u);
+                notes.push(note);
+            }
+        }
+        self.rooms.push((key, most));
+        most
     }
 
     /// Names cross the table whatever you do. Say which, when it matters.
@@ -776,11 +870,18 @@ impl Play {
 
     fn keys(&mut self, ui: &mut Ui, cur: &Current) {
         let n = cur.pieces.len();
-        if ui.key(Key::Left) {
-            self.focus = (self.focus + n - 1) % n;
-        }
-        if ui.key(Key::Right) {
-            self.focus = (self.focus + 1) % n;
+        ui.step(&mut self.focus, n + !cur.quiet.is_empty() as usize, Key::Left, Key::Right);
+        if self.focus >= n {
+            // Under your breath: nothing, or one of these.
+            let mut at = self.quiet.map_or(0, |q| q as usize + 1);
+            ui.step(&mut at, cur.quiet.len() + 1, Key::Up, Key::Down);
+            for i in 0..=cur.quiet.len().min(8) {
+                if ui.key(Key::Char((b'1' + i as u8) as char)) {
+                    at = i;
+                }
+            }
+            self.quiet = at.checked_sub(1).map(|q| q as u8);
+            return;
         }
         let picks = cur.pieces[self.focus].picks();
         let at = picks.iter().position(|p| *p == self.picks[self.focus]).unwrap_or(0);
@@ -856,7 +957,7 @@ impl Play {
                 self.reply = Some(self.reply.map_or(n - 1, |r| (r + n - 1) % n));
             }
             let b = Rect::new(left + wide - 300.0 * u, y - 50.0 * u, 300.0 * u, 46.0 * u);
-            let ready = self.reply.is_some();
+            let ready = self.reply.is_some() && self.rest >= READY;
             ui.c.alpha = if ready { 1.0 } else { 0.4 };
             let hit = ui.button(id(&[41]), b, "Say it", "Enter", ready);
             ui.c.alpha = 1.0;
@@ -901,28 +1002,36 @@ impl Play {
                 ui.c.outline(r, ink::RULE, 8.0 * u, u.max(1.0));
                 let s = ui.style(SERIF, 26.0, ink::BONE);
                 ui.text_center("The night waits", s, r.x, r.y + 24.0 * u, r.w);
-                let mut y = r.y + 82.0 * u;
-                let b = |y: f32| Rect::new(r.x + 50.0 * u, y, r.w - 100.0 * u, 48.0 * u);
-                close |= ui.button(id(&[60]), b(y), "Go on", "Esc", true);
-                y += 60.0 * u;
-                if ui.button(id(&[61]), b(y), "Leave for now", "", false) {
-                    leave = Leave::Title;
+                ui.step(&mut self.at, 4, Key::Up, Key::Down);
+                let enter = ui.key(Key::Enter) || ui.key(Key::Space);
+                let names =
+                    [(60, "Go on", "Esc"), (61, "Leave for now", ""), (64, "Settings", ""), (62, "Quit the game", "")];
+                for (k, (i, name, hint)) in names.into_iter().enumerate() {
+                    let b = Rect::new(r.x + 50.0 * u, r.y + (82.0 + 60.0 * k as f32) * u, r.w - 100.0 * u, 48.0 * u);
+                    let on = self.at == k;
+                    let hint = if on && k > 0 { "Enter" } else { hint };
+                    if ui.button(id(&[i]), b, name, hint, on) || (on && enter) {
+                        match k {
+                            0 => close = true,
+                            1 => leave = Leave::Title,
+                            2 => leave = Leave::Settings,
+                            _ => leave = Leave::Quit,
+                        }
+                    }
                 }
-                y += 60.0 * u;
-                if ui.button(id(&[64]), b(y), "Settings", "", false) {
-                    leave = Leave::Settings;
-                }
-                y += 60.0 * u;
-                if ui.button(id(&[62]), b(y), "Quit the game", "", false) {
-                    leave = Leave::Quit;
-                }
-                let s = ui.style(ITALIC, 15.0, ink::DIM);
-                ui.text_center("The night is saved after everything you say.", s, r.x, r.bottom() - 38.0 * u, r.w);
+                let (note, c) = match &self.trouble {
+                    None => ("The night is saved after everything you say.".to_string(), ink::DIM),
+                    Some(why) => (format!("The night could not be saved. {why}"), Color::hex(0xf0937f)),
+                };
+                let s = ui.style(ITALIC, 15.0, c);
+                ui.text_center(&note, s, r.x + 16.0 * u, r.bottom() - 54.0 * u, r.w - 32.0 * u);
             }
             Sheet::None => {}
         }
         if close {
             self.sheet = Sheet::None;
+            // The second half of a double click must not say anything.
+            self.rest = 0.0;
         }
         leave
     }
@@ -934,15 +1043,15 @@ impl Play {
             v.dedup();
             v
         };
-        self.sheet_scroll = (self.sheet_scroll - ui.input.wheel * 90.0 * u).max(0.0);
+        self.sheet_scroll = (self.sheet_scroll + ui.roll(r.h)).clamp(0.0, self.sheet_below);
         ui.c.push_clip(r);
         let mut y = r.y - self.sheet_scroll;
         for i in items {
             y += slip(ui, &self.night, i, r.x, Some(y), r.w) + 24.0 * u;
         }
         ui.c.pop_clip();
-        let spare = (y + self.sheet_scroll - r.y - r.h).max(0.0);
-        self.sheet_scroll = self.sheet_scroll.min(spare);
+        self.sheet_below = (y + self.sheet_scroll - r.y - r.h).max(0.0);
+        self.sheet_scroll = self.sheet_scroll.min(self.sheet_below);
     }
 
     /// What was really said, and what you told each of them. Returns true to close.
@@ -985,10 +1094,7 @@ impl Play {
         ui.text("close", s, close.x, close.y, 60.0 * u);
         let closing = ui.clicked(close);
 
-        self.sheet_scroll += ui.input.wheel * 100.0 * u;
-        self.sheet_scroll += ui.key(Key::PageUp) as u8 as f32 * inner.h * 0.85;
-        self.sheet_scroll -= ui.key(Key::PageDown) as u8 as f32 * inner.h * 0.85;
-        self.sheet_scroll = self.sheet_scroll.max(0.0);
+        self.sheet_scroll = (self.sheet_scroll - ui.roll(inner.h)).max(0.0);
 
         ui.c.push_clip(inner);
         // Short enough to fit: begin at the top of the page.
@@ -1075,6 +1181,7 @@ impl Play {
             let s = ui.style(TYPED, 14.0, ink::TYPE.alpha(0.6));
             ui.text(&clock_text(said.clock), s, inner.x, y + 10.0 * u, time);
             let who = match (by, said_to) {
+                (Who::Prisoner, Who::Interpreter) => "he, to me",
                 (Who::Prisoner, _) => "he",
                 (_, Who::Interpreter) => "she, to me",
                 _ => "she",
