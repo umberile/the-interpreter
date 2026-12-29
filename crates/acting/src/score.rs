@@ -66,7 +66,8 @@ pub enum At {
     Nowhere,
 }
 
-/// Eyes, and how much of the way the head goes with them: 0 a sidelong look, 1 full face.
+/// Eyes, and how much of the way the head goes with them: 0 only the eyes, however far they get, a little a
+/// sidelong look, 1 full face.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Gaze {
     pub at: At,

@@ -557,8 +557,13 @@ impl Actor {
         let d = look.less(&self.look);
         look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
         self.look = look;
+        // Only the eyes: the head stays with what it was looking at, and comes a little of the way.
+        let mut goal = self.aim(&gaze, w, &look);
+        if gaze.turn == 0.0 {
+            let stay = self.aim(&w.gaze, w, &look);
+            goal = std::array::from_fn(|i| stay[i] + (goal[i] - stay[i]).clamp(-9.0, 9.0));
+        }
         if gaze != self.turn.to {
-            let goal = self.aim(&gaze, w, &look);
             let d = (goal[0] - self.head[0]).hypot(goal[1] - self.head[1]);
             // A big turn of the eyes takes a blink with it.
             if d > 24.0 && !still && self.blink.is_none() {
@@ -574,7 +579,6 @@ impl Actor {
             self.turn =
                 Turn { to: gaze, from: self.head, start: print, prints: ((2.5 + d / 11.0) * slow).round().max(2.0) };
         }
-        let goal = self.aim(&gaze, w, &look);
         let u = (print - self.turn.start) as f32 / self.turn.prints;
         let head = if u < 1.0 {
             let e = curve(Pace::Soft, u * 0.75 + 0.25 * u * (2.0 - u));

@@ -14,6 +14,9 @@ use interp_stage::rig::arm_joints;
 pub const STRIDE: f32 = 12.0;
 /// And the furthest it turns, in radians.
 const TWIRL: f32 = 1.0;
+/// The same for the end of a hand and for an elbow, in centimetres.
+const TIP: f32 = 19.0;
+const ELBOW: f32 = 19.0;
 /// How far soft hands press into each other, and how far when one is laid on the other.
 pub const PRESS: f32 = 0.7;
 pub const GRASP: f32 = 2.2;
@@ -326,6 +329,12 @@ pub fn step(
             break;
         }
     }
+    // Between a hand and the wood it is the other hand that gives.
+    for s in 0..2 {
+        if !limbs[s].passing(&goals[s]) {
+            next[s].at.y -= (solid.lowest(&p.sticks(&next[s], s)) + 0.1).min(0.0);
+        }
+    }
     for s in 0..2 {
         let mut d = next[s].at - limbs[s].hand.at;
         if d.length() > STRIDE && limbs[s].key != 0 {
@@ -337,9 +346,25 @@ pub fn step(
         if over > TWIRL && limbs[s].key != 0 {
             next[s].turn = limbs[s].hand.turn.slerp(next[s].turn, TWIRL / over).normalize();
         }
-        let lies = limbs[s].way.is_none() && d.length() < 0.6;
-        let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow, lies);
-        let at_elbow = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir))[1];
+        // Fingers and an elbow go further than the wrist does. Where that is too far for an eye, all of it goes less.
+        let was = limbs[s].hand;
+        let long = p.spec.hand.mcp[1].z + 8.0;
+        let mut at_elbow = Vec3::ZERO;
+        for _ in 0..6 {
+            let lies = limbs[s].way.is_none() && (next[s].at - was.at).length() < 0.6;
+            let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow, lies);
+            at_elbow = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir))[1];
+            let tip = |h: &Hand| h.at + h.turn * vec3(0.0, 0.0, long);
+            let over = limbs[s].elbow.map_or(0.0, |e| (at_elbow - e).length() / ELBOW);
+            let over = over.max((tip(&next[s]) - tip(&was)).length() / TIP);
+            if over <= 1.0 || limbs[s].key == 0 {
+                break;
+            }
+            let k = (0.96 / over).max(0.6);
+            next[s].at = was.at.lerp(next[s].at, k);
+            next[s].turn = was.turn.slerp(next[s].turn, k).normalize();
+        }
+        d = next[s].at - was.at;
         limbs[s].elbow = Some(at_elbow);
         limbs[s].speed = d;
         limbs[s].hand = next[s];

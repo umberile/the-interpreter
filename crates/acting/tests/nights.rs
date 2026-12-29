@@ -122,6 +122,81 @@ fn hands_go_through_nothing_and_nothing_jumps() {
     assert!(sum.2 * 1000 < sum.0 * 3, "{} of {} prints have a hand in the body", sum.2, sum.0);
 }
 
+/// A word by itself, from every way of sitting. What the nights above may do for a print in a thousand when one thing
+/// is cut short by another, nobody may do here.
+#[test]
+fn every_word_alone_is_clean_from_every_seat() {
+    let mut wrong = vec![];
+    for who in [Who::Prisoner, Who::Inspector] {
+        for word in GESTURES {
+            for seat in 0..interp_acting::sit::sits(who).len() {
+                let w = calm(who);
+                let mut a = Actor::new(who, 11, seat, &w);
+                for n in 0..12 {
+                    a.step(n, &w);
+                }
+                let s = Scene { number: Some(4), ..a.scene(2.0) };
+                let score = gesture(word, &s).unwrap();
+                let end = 12 + (score.len * 12.0) as i64 + 8;
+                a.play(12, Rank::Deed, score);
+                let mut worst: [(f32, i64); 8] = [(0.0, 0); 8];
+                let mut before = a.pose;
+                for n in 12..end {
+                    a.step(n, &w);
+                    let m = measure(&a, Some(&before));
+                    before = a.pose;
+                    let two = |v: [f32; 2]| v[0].max(v[1]);
+                    let now = [
+                        m.hands,
+                        (0..2).filter(|s| !m.beside[*s]).map(|s| m.table[s]).fold(0.0, f32::max),
+                        (0..2).filter(|s| m.beside[*s]).map(|s| m.table[s]).fold(0.0, f32::max),
+                        two(m.body),
+                        two(m.tip),
+                        two(m.elbow),
+                        two(m.bend),
+                        two(m.short),
+                    ];
+                    for (o, x) in worst.iter_mut().zip(now) {
+                        if x > o.0 {
+                            *o = (x, n - 12);
+                        }
+                    }
+                }
+                let names = [
+                    "hand in hand",
+                    "in the table",
+                    "in the edge",
+                    "in the body",
+                    "fingertip",
+                    "elbow",
+                    "wrist bent",
+                    "too short",
+                ];
+                for ((name, most), (x, n)) in names.iter().zip(CLEAN).zip(worst) {
+                    if x > most {
+                        wrong.push(format!("{who:?} {word} from seat {seat}: {name} {x:.1} at print {n}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} things\n{}", wrong.len(), wrong.join("\n"));
+}
+/// Centimetres and degrees. Hands that lie in each other are soft, and one that slips between belly and board brushes
+/// the edge. The two and a bit in the body is one print of a sleeve in a coat.
+const CLEAN: [f32; 8] = [2.8, 1.0, 2.9, 2.3, 21.0, 20.0, 86.0, 0.5];
+/// Somebody who sits there and has nothing to do.
+fn calm(who: Who) -> Wish {
+    Wish {
+        base: mood(who, Mood::Patience),
+        gaze: Gaze { at: At::Other, turn: 0.8 },
+        mouth: None,
+        alarm: 0.1,
+        other: glam::vec3(if who == Who::Prisoner { 20.0 } else { -20.0 }, 28.0, 0.0),
+        paper: glam::Vec3::ZERO,
+    }
+}
+
 #[test]
 fn faces_change_no_faster_than_a_print_can_carry() {
     let far = |a: &Pose, b: &Pose| {
@@ -529,6 +604,38 @@ fn a_table_is_laid_the_same_way_for_those_who_come_late() {
     assert_eq!((late.room.minutes, late.room.recording), (last.clock, last.tape));
 }
 
+/// What comes out of the kettle ends in the cup, from every seat.
+#[test]
+fn nobody_pours_beside_the_cup() {
+    use interp_acting::{room, things::Kind};
+    for who in [Who::Prisoner, Who::Inspector] {
+        for seat in 0..interp_acting::sit::sits(who).len() {
+            let w = calm(who);
+            let mut a = Actor::new(who, 3, seat, &w);
+            for n in 0..10 {
+                a.step(n, &w);
+            }
+            let s = a.scene(2.0);
+            a.perform(10, "pour", &s);
+            let mut pouring = 0;
+            for n in 10..130 {
+                a.step(n, &w);
+                let Some(k) = a.things().into_iter().find(|t| t.kind == Kind::Kettle) else { continue };
+                // Tipped so far that the spout points down.
+                if k.at.y_axis.y > 0.66 {
+                    continue;
+                }
+                pouring += 1;
+                let d = k.at.transform_point3(room::SPOUT) - room::cup(who);
+                let (r, h) = room::cup_size(who);
+                assert!(d.x.hypot(d.z) < r, "{who:?} from seat {seat} pours {:.1} beside the middle", d.x.hypot(d.z));
+                assert!(d.y > h - 0.5 && d.y < h + 6.0, "{who:?} from seat {seat} pours from {:.1} above", d.y - h);
+            }
+            assert!(pouring >= 12, "{who:?} from seat {seat} pours for {pouring} prints");
+        }
+    }
+}
+
 /// Fingers get to what they are there for.
 #[test]
 fn hands_reach_what_they_touch() {
@@ -591,7 +698,8 @@ fn hands_reach_what_they_touch() {
     let her = Who::Inspector;
     check(her, "tape", 1.0, &|a, s| skin(a, s, room::tape_knob()));
     let palm = |a: &Actor, s: usize| a.hand_mat(s).transform_point3(vec3(0.0, -1.2, 5.0));
-    check(her, "warm_hands", 3.0, &|a, s| room::lamp(palm(a, s)));
+    // Under it, not in it: near enough for both to feel it.
+    check(her, "warm_hands", 9.5, &|a, s| room::lamp(palm(a, s)).max(palm(a, 1 - s).y - 41.0));
     check(her, "note", 0.4, &|a, _| {
         let tip = a.pencil_line().0;
         (0..200).map(|n| tip.distance(room::pad_at(2.0 + n as f32 / 200.0))).fold(f32::MAX, f32::min)

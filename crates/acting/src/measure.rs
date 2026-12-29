@@ -11,6 +11,8 @@ use interp_stage::chr::Pose;
 pub struct Sizes {
     /// How deep a hand is in the table, in the body, in the other hand: centimetres.
     pub table: [f32; 2],
+    /// The wrist is beside the table and not over it: on its way into the lap or out of it.
+    pub beside: [bool; 2],
     pub body: [f32; 2],
     pub hands: f32,
     /// How far the furthest fingertip and the wrist went since the last print.
@@ -45,6 +47,7 @@ pub fn measure(a: &Actor, before: Option<&Pose>) -> Sizes {
         o.table[s] = (-solid.lowest(&st[s])).max(0.0);
         o.body[s] = (-solid.deepest(&st[s]).0).max(0.0);
         let j = p.spec.arm(&a.pose, k);
+        o.beside[s] = interp_stage::table::over(p.spec.root.transform_point3(j[2])) < 2.0;
         o.short[s] = (j[2] - a.pose.arm[k].wrist).length();
         let f = a.pose.arm[k].fingers.normalize();
         o.bend[s] = (j[2] - j[1]).normalize().dot(f).clamp(-1.0, 1.0).acos().to_degrees();

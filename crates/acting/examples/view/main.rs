@@ -70,7 +70,9 @@ fn run(who: Who, word: &str, sit: usize) -> (f32, Vec<(Pose, Vec<Thing>)>) {
         let d = if how == "you" { vec3(4.5 * k, 0.0, 15.0) } else { vec3(3.0 * k, 0.0, 7.0) };
         s.push = Push { what, from: Some(from), to: Mat4::from_translation(d) * from, under: None, stays: false };
     }
-    let score = gesture(word, &s).unwrap_or_else(|| panic!("no gesture {word}"));
+    // `doubt` is no word for the content files: it is what a face does by itself.
+    let score = if word == "doubt" { Some(interp_acting::night::suspicion(who, 1.0)) } else { gesture(word, &s) };
+    let score = score.unwrap_or_else(|| panic!("no gesture {word}"));
     let len = score.len;
     a.play(12, Rank::Deed, score);
     let mut v = vec![];

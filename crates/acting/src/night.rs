@@ -1039,9 +1039,20 @@ fn puzzled() -> Score {
 }
 /// Was that all? Was that what was said? Everything stops, the head comes up and round to you, one brow goes up
 /// and stays there for as long as it takes to be seen. Then they go on, and some of it stays.
-fn suspicion(who: Who, k: f32) -> Score {
+pub fn suspicion(who: Who, k: f32) -> Score {
     let d = mood(who, Mood::Doubt).less(&mood(who, Mood::Patience));
-    let d = Look { press: d.press.max(0.3), jaw: 0.0, ..d };
+    // The side towards the lamp is the one that is seen: there the brow goes up, and the eye under it is open.
+    let d = Look {
+        press: d.press.max(0.3),
+        jaw: 0.0,
+        brow_in: [0.4, -1.1],
+        frown: 0.1,
+        brow_out: [1.9, -0.8],
+        lid: [0.35, -0.35],
+        lower: [0.0, -0.3],
+        corner: [-0.9, 0.3],
+        ..d
+    };
     let full = BEAT as f32 / PRINTS;
     Score::new(3.4)
         .fixed()
