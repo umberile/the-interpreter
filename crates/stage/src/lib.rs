@@ -13,6 +13,7 @@ pub mod props;
 pub mod rib;
 pub mod rig;
 pub mod sdf;
+pub mod table;
 
 use glam::{Mat4, Vec3};
 use interp_gfx::Gpu;

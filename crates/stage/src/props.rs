@@ -219,17 +219,18 @@ pub fn casters(g: &mut Geo, reel: f32) {
     );
 }
 
+/// The table top, with a place cut out for each of them, and its edge at the back.
+pub fn board(g: &mut Geo) {
+    let id = Mat4::IDENTITY;
+    for q in crate::table::TOP {
+        g.quad(&id, q, q.map(|p| [p.z, p.x]), TABLE, 80);
+    }
+    g.boxm(&id, v(2.0, -1.6, -34.2), v(27.0, 1.5, 0.3), DARK, 81);
+}
 /// Things that only receive light, or are lit from inside.
 pub fn scenery(g: &mut Geo, lamp: Vec3, minutes: f32) {
     let id = Mat4::IDENTITY;
-    g.quad(
-        &id,
-        [v(-160., 0., 60.), v(160., 0., 60.), v(160., 0., -34.), v(-160., 0., -34.)],
-        [[60., -160.], [60., 160.], [-34., 160.], [-34., -160.]],
-        TABLE,
-        80,
-    );
-    g.boxm(&id, v(0., -1.6, -34.2), v(160., 1.5, 0.3), DARK, 81);
+    board(g);
     let wz = -120.0;
     g.quad(
         &id,
@@ -369,14 +370,7 @@ pub fn scenery(g: &mut Geo, lamp: Vec3, minutes: f32) {
 pub fn backdrop(g: &mut Geo) {
     let id = Mat4::IDENTITY;
     let wz = -120.0;
-    g.quad(
-        &id,
-        [v(-160., 0., 60.), v(160., 0., 60.), v(160., 0., -34.), v(-160., 0., -34.)],
-        [[60., -160.], [60., 160.], [-34., 160.], [-34., -160.]],
-        TABLE,
-        80,
-    );
-    g.boxm(&id, v(0., -1.6, -34.2), v(160., 1.5, 0.3), DARK, 81);
+    board(g);
     g.quad(
         &id,
         [v(-320., -140., wz), v(320., -140., wz), v(320., 190., wz), v(-320., 190., wz)],

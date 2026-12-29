@@ -7,6 +7,7 @@ use interp_sim::Who;
 use interp_stage::chr::Pose;
 use interp_stage::head;
 use interp_stage::rig::{Stick, arm_joints};
+use interp_stage::table;
 use std::f32::consts::{PI, TAU};
 
 /// The solid parts of one person, for one pose of the trunk and head.
@@ -17,13 +18,6 @@ pub struct Solid<'a> {
     spine: Mat4,
     skull: Mat4,
 }
-
-/// Between the belly and the edge of the table there is room for hands to go down, and under the top there
-/// are the knees.
-pub fn in_lap(q: Vec3) -> bool {
-    q.x.abs() < LAP.x && (q.z < LAP.z || (q.y < -2.5 && q.z < 42.0))
-}
-pub const LAP: Vec3 = vec3(22.0, 0.0, 21.0);
 
 impl<'a> Solid<'a> {
     pub fn new(p: &'a Person, pose: &Pose) -> Solid<'a> {
@@ -61,8 +55,16 @@ impl<'a> Solid<'a> {
         let d = (self.p.spec.sculpt)(r);
         if self.p.who == Who::Inspector { d.min(head::inspector_hair(r)) } else { d }
     }
+    /// How far from the table and what lies on it. In front of the belly there is room for hands to go down
+    /// beside the wood, and under it.
     pub fn table(&self, q: Vec3) -> f32 {
-        if in_lap(q) { 99.0 } else { self.p.above(q) }
+        let w = self.p.spec.root.transform_point3(q);
+        if q.y > -table::THICK * 0.5 && table::over(w) > 0.0 { q.y - room::floor(w) } else { table::wood(w) }
+    }
+    /// How much too low a place is for a forearm: it lies over the wood or stays clear of the edge.
+    fn low(&self, q: Vec3) -> f32 {
+        let w = self.p.spec.root.transform_point3(q);
+        (3.2 - if table::over(w) > 0.0 { q.y } else { table::wood(w) }).max(0.0)
     }
     pub fn body(&self, q: Vec3) -> f32 {
         self.trunk(q).min(self.head(q)).min(self.cup(q)).min(room::lamp(self.p.spec.root.transform_point3(q)))
@@ -85,6 +87,24 @@ impl<'a> Solid<'a> {
             }
         }
         if worst.0 < 0.0 { (worst.0, self.out(worst.1)) } else { (worst.0, Vec3::ZERO) }
+    }
+    /// The deepest any of these sticks goes into the board (negative) and the shortest way out: up, down or over
+    /// the edge.
+    pub fn stuck(&self, sticks: &[Stick]) -> (f32, Vec3) {
+        let mut worst = (99.0f32, Vec3::ZERO);
+        for s in sticks {
+            for t in [0.0, 0.5, 1.0] {
+                let q = s.a.lerp(s.b, t);
+                let d = self.table(q) - (s.ra + (s.rb - s.ra) * t);
+                if d < worst.0 {
+                    worst = (d, q);
+                }
+            }
+        }
+        let e = 0.3;
+        let f = |d: Vec3| self.table(worst.1 + d) - self.table(worst.1 - d);
+        let out = vec3(f(Vec3::X * e), f(Vec3::Y * e), f(Vec3::Z * e));
+        (worst.0, out.normalize_or(Vec3::Y))
     }
     pub fn lowest(&self, sticks: &[Stick]) -> f32 {
         sticks.iter().map(|s| (self.table(s.a) - s.ra).min(self.table(s.b) - s.rb)).fold(99.0, f32::min)
@@ -146,10 +166,7 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
         // Nobody lifts an elbow over their shoulder without a reason.
         c += (e.y - shoulder.y + 3.0).max(0.0) * 0.07;
         for (k, much) in [(0.0, 0.08), (0.4, 0.14), (0.75, 0.16)] {
-            let q = e.lerp(w, k);
-            if !in_lap(q) {
-                c += (3.2 - q.y).max(0.0) * much;
-            }
+            c += solid.low(e.lerp(w, k)) * much;
         }
         c
     };

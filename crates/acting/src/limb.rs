@@ -4,7 +4,9 @@
 use crate::body::{BEND, Solid, between, ease, elbow, relief, turned};
 use crate::hold::*;
 use crate::score::{Pace, curve};
+use crate::shape::RELAX;
 use glam::{Quat, Vec3, vec3};
+use interp_sim::Who;
 use interp_stage::chr::Pose;
 use interp_stage::rig::arm_joints;
 
@@ -33,6 +35,8 @@ pub struct Limb {
     pub elbow: Option<Vec3>,
     speed: Vec3,
     way: Option<Way>,
+    /// Places it has to go through first, where the straight way is through wood or a body.
+    via: Vec<Hand>,
     relief: Option<Quat>,
     /// What it was last told to do.
     pub key: u64,
@@ -66,21 +70,61 @@ fn along(w: &Way, goal: &Hand, n: f32) -> Hand {
             *a *= 1.0 - open * [0.9, 0.7, 0.6][k];
         }
     }
-    let mut at = w.from.at.lerp(goal.at, e) + w.lift * arc + glide;
-    // Into the lap: back over the edge of the table first, then down. And out again the other way round.
-    let (a, b) = (w.from.at.y, goal.at.y);
-    let c = e.clamp(0.0, 1.0);
-    let (early, late) = (1.0 - (1.0 - c).powi(4), c.powi(4));
-    let level = |k: f32, y: f32| {
-        let q = w.from.at.lerp(goal.at, k) + glide;
-        vec3(q.x, y + 2.0 * arc, q.z)
-    };
-    if b < -1.0 && a > -1.0 {
-        at = level(1.0 - (1.0 - c).powi(2), a + (b - a) * late);
-    } else if a < -1.0 && b > -1.0 {
-        at = level(c.powi(2), a + (b - a) * early);
-    }
+    let at = w.from.at.lerp(goal.at, e) + w.lift * arc + glide;
     Hand { at, turn: w.from.turn.slerp(goal.turn, turn).normalize(), pose }
+}
+
+/// Between the belly and the edge of the table, fingers down, on the way into the lap or out of it. Beside her the
+/// recorder leaves less room.
+pub fn edge(who: Who, side: usize) -> Hold {
+    let k = if side == 0 { 1.0 } else { -1.0 };
+    let x = match (who, side) {
+        (Who::Inspector, 0) => 5.0,
+        (Who::Inspector, _) => -16.5,
+        (_, 0) => 16.5,
+        _ => -17.5,
+    };
+    hold(On::Seat, By::Wrist, [x, 5.0, 10.0], [-0.18 * k, -0.96, 0.14], [0.05 * k, 0.12, 0.99], RELAX)
+}
+/// The same, once it is below the board.
+pub fn below(who: Who, side: usize) -> Hold {
+    let k = if side == 0 { 1.0 } else { -1.0 };
+    edge(who, side).moved([0.0, -15.0, 0.5]).turned([-0.2 * k, -0.75, 0.63], [0.05 * k, 0.6, 0.78])
+}
+/// Beside the shoulder, on the way to something behind the chair.
+fn aside(side: usize) -> Hold {
+    let k = if side == 0 { 1.0 } else { -1.0 };
+    hold(On::Seat, By::Wrist, [29.0 * k, 17.0, 3.0], [0.55 * k, 0.45, 0.70], [-0.2 * k, 0.8, -0.5], RELAX)
+}
+/// Where a hand has to pass on its way from one place to another.
+fn round(p: &Person, pose: &Pose, side: usize, from: &Hand, to: &Hand) -> Vec<Hand> {
+    let at = |h: Hold| p.resolve(&h, side, pose);
+    let (edge, below, aside) = (at(edge(p.who, side)), at(below(p.who, side)), at(aside(side)));
+    let far = |a: &Hand, b: &Hand| (a.at - b.at).length() > 6.0;
+    let mut v = vec![];
+    match (from.at.y < -1.5, to.at.y < -1.5) {
+        (true, false) => {
+            // Under the board it goes back first, and beside it straight up.
+            if from.at.z > below.at.z + 3.0 {
+                v.push(below);
+            }
+            if from.at.y < -7.0 && far(&edge, to) {
+                v.push(edge);
+            }
+        }
+        (false, true) => {
+            if far(from, &edge) {
+                v.push(edge);
+            }
+            if far(&below, to) {
+                v.push(below);
+            }
+        }
+        (true, true) => {}
+        _ if (from.at.z < -12.0) != (to.at.z < -12.0) && far(from, &aside) && far(&aside, to) => v.push(aside),
+        _ => {}
+    }
+    v
 }
 
 /// How bad it would be to be here: into the body, the table, the other hand.
@@ -94,11 +138,11 @@ fn trouble(p: &Person, solid: &Solid, h: &Hand, side: usize, other: &Hand, slack
 
 impl Limb {
     pub fn new(hand: Hand) -> Limb {
-        Limb { hand, elbow: None, speed: Vec3::ZERO, way: None, relief: None, key: 0 }
+        Limb { hand, elbow: None, speed: Vec3::ZERO, way: None, via: vec![], relief: None, key: 0 }
     }
     /// On its way into the lap or out of it, or there: the table does not stop it.
     fn passing(&self, goal: &Hand) -> bool {
-        goal.at.y < -1.0 || self.way.as_ref().is_some_and(|w| w.from.at.y < -1.0)
+        goal.at.y < -1.0 || self.way.as_ref().is_some_and(|w| w.from.at.y < -1.0) || self.hand.at.y < -1.0
     }
     pub fn moving(&self) -> bool {
         self.way.is_some()
@@ -130,17 +174,40 @@ pub fn step(
         goals[s] = turned(p, &goals[s], s, orders[s].hold.by, limbs[s].relief.unwrap());
     }
     // --- new ways
+    let end = goals;
     for s in 0..2 {
-        if limbs[s].key == orders[s].key {
+        let from = limbs[s].hand;
+        let first = limbs[s].key != orders[s].key;
+        if first {
+            limbs[s].via = round(p, pose, s, &from, &goals[s]);
+        } else if !limbs[s].via.is_empty() && limbs[s].there(print) >= 1.0 {
+            limbs[s].via.remove(0);
+        } else {
+            if let Some(v) = limbs[s].via.first() {
+                goals[s] = *v;
+            }
             continue;
         }
-        let from = limbs[s].hand;
+        let last = limbs[s].via.is_empty();
+        goals[s] = limbs[s].via.first().copied().unwrap_or(end[s]);
         let d = (goals[s].at - from.at).length() + from.turn.angle_between(goals[s].turn) * 9.0;
-        let prints = orders[s].prints.unwrap_or(3.0 + (d / 8.0).min(4.0)).max(d / STRIDE * 1.4).max(1.0).round();
-        let mut way =
-            Way { from, speed: limbs[s].speed, start: print - 1, prints, pace: orders[s].pace, lift: Vec3::ZERO };
+        let least = d / STRIDE;
+        let prints = match (first, last) {
+            (true, true) => orders[s].prints.unwrap_or(3.0 + (d / 8.0).min(4.0)).max(least * 1.4),
+            // It does not stop at the places in between.
+            (_, false) => least * 1.15,
+            _ => (least * 1.6).max(3.0),
+        };
+        let pace = match (first, last) {
+            (true, true) => orders[s].pace,
+            (true, false) => Pace::Even,
+            (false, false) => Pace::Even,
+            _ => Pace::Late,
+        };
+        let prints = prints.max(1.0).round();
+        let mut way = Way { from, speed: limbs[s].speed, start: print - 1, prints, pace, lift: Vec3::ZERO };
         let lap = goals[s].at.y < -1.0 || from.at.y < -1.0;
-        if (goals[s].at - from.at).length() > 6.0 {
+        if (goals[s].at - from.at).length() > 6.0 && first && last {
             // Look for a way that touches nothing: a little higher, then higher and further out.
             let base = 0.8 + 0.07 * (goals[s].at - from.at).length();
             let out = if own(p.who, s) == 0 { 1.0 } else { -1.0 };
@@ -179,7 +246,9 @@ pub fn step(
         if let Some(w) = &limbs[s].way {
             let n = (print - w.start) as f32;
             if n >= w.prints {
-                limbs[s].way = None;
+                if limbs[s].via.is_empty() {
+                    limbs[s].way = None;
+                }
             } else {
                 next[s] = along(w, &goals[s], n);
                 // Fingers hang behind a hand that goes up and point ahead of one that comes down.
@@ -216,8 +285,16 @@ pub fn step(
                 next[s].at += n * (-PRESS - d + 0.05).min(3.0);
                 moved = true;
             }
+            if limbs[s].passing(&goals[s]) {
+                let (d, n) = solid.stuck(&st);
+                if d < -0.4 {
+                    next[s].at += n * (0.05 - 0.4 - d).min(3.0);
+                    moved = true;
+                }
+                continue;
+            }
             let low = solid.lowest(&st);
-            if low < -0.05 && !limbs[s].passing(&goals[s]) {
+            if low < -0.05 {
                 next[s].at.y -= low;
                 moved = true;
             }

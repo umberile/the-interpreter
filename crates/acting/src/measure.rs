@@ -42,10 +42,7 @@ pub fn measure(a: &Actor, before: Option<&Pose>) -> Sizes {
     o.hands = (-between(&st[0], &st[1]).0).max(0.0);
     for s in 0..2 {
         let k = own(p.who, s);
-        // Over the edge of the table fingers may go down in front of a palm that is past it.
-        let palm = st[s][0].a;
-        let lap = palm.y < 3.0 && palm.z < 25.0 && palm.x.abs() < crate::body::LAP.x;
-        o.table[s] = if lap || palm.y < -2.5 { 0.0 } else { (-solid.lowest(&st[s])).max(0.0) };
+        o.table[s] = (-solid.lowest(&st[s])).max(0.0);
         o.body[s] = (-solid.deepest(&st[s]).0).max(0.0);
         let j = p.spec.arm(&a.pose, k);
         o.short[s] = (j[2] - a.pose.arm[k].wrist).length();

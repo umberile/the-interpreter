@@ -62,6 +62,11 @@ impl Hold {
         self.pose = pose;
         self
     }
+    /// The same place, the hand another way round.
+    pub fn turned(mut self, fingers: [f32; 3], back: [f32; 3]) -> Hold {
+        (self.fingers, self.back) = (Vec3::from(fingers), Vec3::from(back));
+        self
+    }
     /// Turn the hand: degrees about its own x (fingers up), y (sideways) and z (rolled over).
     pub fn tipped(mut self, up: f32, side: f32, roll: f32) -> Hold {
         let z = self.fingers.normalize();
