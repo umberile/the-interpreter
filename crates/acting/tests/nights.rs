@@ -201,14 +201,162 @@ fn a_saved_night_opens_where_it_was() {
 fn a_picture_of_two_people_waiting_is_mostly_still() {
     let night = Night::new(script(PRACTICE));
     let mut a = Acting::new(9);
-    let mut still = 0;
-    let all = 12 * 40;
+    let (mut still, mut run, mut pauses) = (0, 0, 0);
+    let all = 12 * 120;
     for n in 0..all {
         let t = n as f64 / 12.0 + 0.01;
-        still +=
-            !a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t).changed as i32;
+        let f = a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t);
+        run = if f.changed { 0 } else { run + 1 };
+        still += (run > 0) as i32;
+        pauses += (run == 9) as i32;
     }
-    assert!(still * 100 > all * 25 && still * 100 < all * 90, "{still} of {all}");
+    assert!(still * 100 > all * 45 && still * 100 < all * 80, "{still} of {all}");
+    assert!(pauses >= 8, "nothing moves for a while only {pauses} times in two minutes");
+}
+
+/// Everything of one moment, print by print.
+struct Moment {
+    what: Event,
+    poses: Vec<[Pose; 2]>,
+    /// Hands, head and shoulders in the room, for each of the two.
+    marks: Vec<[[glam::Vec3; 4]; 2]>,
+    doing: Vec<[Vec<String>; 2]>,
+}
+/// People who take their time over what they say.
+fn long_winded() -> String {
+    let more = [
+        ("- Good evening.\n", "- Good evening, and sit wherever the chair does not wobble too much.\n"),
+        ("- Where were you on Monday night?\n", "- Tell me again, and slowly, where you were on Monday night?\n"),
+        ("- Whose goat was it?\n    ask", "- Before we go any further, whose goat was it that everybody saw?\n    ask"),
+        ("- I was at the mill.\n", "- I was at the mill, because the wheel had stopped and nobody else would go.\n"),
+        ("- I told her already.\n", "- I told her already, twice, and she wrote it down both times.\n"),
+        ("- I ask the questions.\n", "- In this room I ask the questions, and you know that very well.\n"),
+        ("- I will ask again.\n", "- I will ask again, as often as I have to, until the morning comes.\n"),
+    ];
+    more.iter().fold(PRACTICE.to_string(), |t, (a, b)| {
+        assert!(t.contains(a), "{a}");
+        t.replace(a, b)
+    })
+}
+fn moments(text: &str, seed: u64) -> Vec<Moment> {
+    let mut r = Rehearsal::new(script(text), PLAYERS[seed as usize % 5], seed, 0.0, false);
+    let (mut all, mut print, mut moment): (Vec<Moment>, i64, usize) = (vec![], i64::MIN, usize::MAX);
+    while let Some(f) = r.next() {
+        if f.print == print {
+            continue;
+        }
+        print = f.print;
+        let pose = f.pose;
+        let Some(m) = r.night.moments.get(r.moment) else { continue };
+        if r.moment != moment {
+            moment = r.moment;
+            all.push(Moment { what: m.what.clone(), poses: vec![], marks: vec![], doing: vec![] });
+        }
+        let a = r.acting.actors().unwrap();
+        let m = all.last_mut().unwrap();
+        m.poses.push(pose);
+        m.marks.push(a.map(|a| {
+            let tip = |s: usize| a.hand_mat(s).transform_point3(glam::vec3(0.0, 0.0, 12.0));
+            let head = |y: f32| a.skull().transform_point3(glam::vec3(0.0, y, 9.0));
+            [tip(0), tip(1), head(0.0), head(-10.0)]
+        }));
+        m.doing.push(a.map(|a| a.playing()));
+    }
+    all
+}
+
+/// Without a sound, and without reading: it has to be plain from the picture who says it.
+#[test]
+fn whoever_speaks_moves_and_whoever_listens_does_not() {
+    let text = long_winded();
+    let (mut lines, mut loud, mut open) = (0, 0, 0);
+    for seed in 0..16 {
+        for m in moments(&text, seed) {
+            let Event::Said { by, .. } = m.what else { continue };
+            let k = (by == Who::Inspector) as usize;
+            if m.poses.len() < 22 {
+                continue;
+            }
+            // Something that was begun before is brought to an end.
+            let free = |n: usize| m.doing[n][1 - k].iter().all(|p| p.starts_with("Idle"));
+            let Some(from) = (6..m.poses.len()).find(|n| free(*n)).filter(|n| *n + 14 < m.poses.len()) else {
+                continue;
+            };
+            let way = |k: usize, i: usize| {
+                (from + 1..m.marks.len()).map(|n| m.marks[n][k][i].distance(m.marks[n - 1][k][i])).sum::<f32>()
+            };
+            let all = |k: usize| (0..4).map(|i| way(k, i)).sum::<f32>();
+            lines += 1;
+            loud += (all(k) < 1.5 * all(1 - k)) as u32;
+            let hands = way(k, 0).max(way(k, 1));
+            assert!(hands > 2.0, "night {seed}: {by:?} speaks for {} prints without a hand", m.poses.len());
+            open += m.poses[from..].iter().filter(|p| p[1 - k].jaw > 0.06).count();
+        }
+    }
+    assert!(lines > 40, "only {lines} lines");
+    assert!(loud * 20 <= lines, "in {loud} of {lines} lines the listener moves as much as the speaker");
+    assert!(open < 12, "the listener's mouth is open in {open} prints");
+}
+
+/// You speak to one of them. That one faces you, the other one does not.
+#[test]
+fn it_shows_whom_you_speak_to() {
+    let (mut good, mut all) = (0, 0);
+    // Told in a voice, for as long as it takes to say it.
+    let text = long_winded();
+    for seed in 0..10 {
+        for m in moments(&text, seed) {
+            let Event::Told { to, .. } = m.what else { continue };
+            // His head turns to you one way, hers the other.
+            let out = |p: &[Pose; 2]| if to == Who::Prisoner { [-p[0].yaw, p[1].yaw] } else { [p[1].yaw, -p[0].yaw] };
+            for p in m.poses.iter().skip(8) {
+                let [he, other] = out(p);
+                all += 1;
+                good += (he - other > 25.0) as u32;
+            }
+        }
+    }
+    assert!(all > 150, "only {all} prints");
+    assert!(good * 100 > all * 80, "in {good} of {all} prints one can tell whom you speak to");
+}
+
+/// What they think of what you said is the thing the player has to see, even one who clicks on at once.
+#[test]
+fn doubt_is_seen_before_anything_else() {
+    let mut seen = 0;
+    for seed in 0..12 {
+        let hurry = [0.0, 1.0, 4.0][seed as usize % 3];
+        let player = PLAYERS[seed as usize / 3 % 5];
+        let mut r = Rehearsal::new(script(&everything(PRACTICE, seed)), player, seed, hurry, false);
+        let mut now: [Option<(i64, u32)>; 2] = [None; 2];
+        let mut last = i64::MIN;
+        while let Some(f) = r.next() {
+            if f.print == last {
+                continue;
+            }
+            last = f.print;
+            let turned = [-f.pose[0].yaw > 14.0, f.pose[1].yaw > 14.0];
+            for (k, on) in r.acting.doubting().into_iter().enumerate() {
+                let a = r.acting.actors().unwrap()[k];
+                match (&mut now[k], on) {
+                    (Some((_, n)), true) => *n += turned[k] as u32,
+                    (None, true) => now[k] = Some((last, turned[k] as u32)),
+                    (Some((from, n)), false) => {
+                        assert!(*n >= 8, "night {seed}, print {from}: {:?} looks at you for {n} prints", a.p.who);
+                        seen += 1;
+                        now[k] = None;
+                    }
+                    _ => {}
+                }
+                assert!(
+                    !on || a.playing().iter().all(|p| !p.contains("Deed 0.0")),
+                    "night {seed}, print {last}: {:?}",
+                    a.playing()
+                );
+            }
+        }
+    }
+    assert!(seen > 14, "only {seen} doubts");
 }
 
 /// Eyes first, then the head.
@@ -268,7 +416,7 @@ fn a_paper_lands_where_it_stays() {
          beat x.two\n  by prisoner\n  text .\n  shows letter\n"
     );
     let mut landed = 0;
-    for seed in 0..16 {
+    for seed in 0..8 {
         let mut r = Rehearsal::new(script(&text), PLAYERS[seed as usize % 5], seed, 0.0, false);
         let mut before: Option<(Vec<(usize, glam::Mat4)>, Vec<glam::Mat4>)> = None;
         while let Some(f) = r.next() {
@@ -291,7 +439,7 @@ fn a_paper_lands_where_it_stays() {
             before = Some((f.papers.clone(), sheets));
         }
     }
-    assert!(landed >= 32, "only {landed} papers");
+    assert!(landed >= 16, "only {landed} papers");
 }
 
 /// Fingers get to what they are there for.

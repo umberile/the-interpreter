@@ -49,6 +49,8 @@ pub struct Cue<T> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum At {
     Other,
+    /// Their face, but the way actors do it: a little to your side of it, so that you see the face of who looks.
+    Past,
     You,
     /// Your mouth, while you translate.
     Mouth,
@@ -90,6 +92,8 @@ pub struct Score {
     pub away: Option<f32>,
     /// Covers the mouth or fills it: nobody speaks like that.
     pub veiled: bool,
+    /// Its eyes come before anybody else's, and the head is quick to follow.
+    pub fixed: bool,
 }
 
 impl Score {
@@ -144,6 +148,10 @@ impl Score {
     }
     pub fn veiled(mut self) -> Score {
         self.veiled = true;
+        self
+    }
+    pub fn fixed(mut self) -> Score {
+        self.fixed = true;
         self
     }
     /// Everything later, to make room for something before it.

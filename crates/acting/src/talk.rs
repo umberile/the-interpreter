@@ -45,6 +45,9 @@ pub struct Plan {
     pub seconds: f32,
 }
 
+/// The longest anybody speaks without a stress, in seconds.
+const GAP: f32 = 1.35;
+
 /// How long a line takes when nobody hears it.
 pub fn silent(pieces: &[&Live]) -> f32 {
     0.35 + pieces.iter().map(|p| p.beats as f32 * 0.075 + 0.18).sum::<f32>()
@@ -90,6 +93,25 @@ pub fn plan(pieces: &[&Live], speech: Option<&Speech>, is_name: impl Fn(&str) ->
                 }
             }
         }
+        // Nobody says more than a second and a half without coming down on something.
+        let from = n - words.len();
+        let mut k0 = begin;
+        let own: Vec<f32> = o.stress.iter().filter(|s| s.piece == k).map(|s| s.at).collect();
+        let stop = o.words[from..n].last().map(|w| w + 0.3).unwrap_or(begin);
+        for next in own.into_iter().chain([stop]) {
+            while next - k0 > GAP {
+                let aim = k0 + ((next - k0) * 0.5).min(GAP * 0.85);
+                let near = |a: &&f32, b: &&f32| (*a - aim).abs().total_cmp(&(*b - aim).abs());
+                let Some(w) = o.words[from..n].iter().min_by(near).copied() else { break };
+                if w - k0 < 0.4 || next - w < 0.4 {
+                    break;
+                }
+                o.stress.push(Stress { at: w, weight: 0.35, piece: k });
+                k0 = w;
+            }
+            k0 = next;
+        }
+        o.stress.sort_by(|a, b| a.at.total_cmp(&b.at));
         t += 3.0 / all.max(1.0) * (seconds - 0.1);
         let end = given.map(|g| g.get(n).copied().unwrap_or(seconds)).unwrap_or(t);
         o.pieces.push((begin, end.min(seconds)));
@@ -127,6 +149,8 @@ pub fn mouth(s: Option<&Speech>, p: &Plan, t: f32, dt: f32, was: f32) -> Option<
 
 /// The face and the body of a tone, for as long as it lasts.
 fn manner(who: Who, tone: Tone) -> Look {
+    // Who speaks comes forward a little, out of the way they sit.
+    let out = Look { lean: [2.5, 0.0], neck: [2.0, 0.0], pitch: -4.0, ..Z };
     let l = match tone {
         Tone::Plain => Look { brow_out: [0.08; 2], ..Z },
         Tone::Gentle => Look {
@@ -227,7 +251,7 @@ fn manner(who: Who, tone: Tone) -> Look {
         },
     };
     // She lets less of it out.
-    Z.plus(&l, if who == Who::Inspector { 0.72 } else { 1.0 })
+    out.plus(&l, if who == Who::Inspector { 0.72 } else { 1.0 })
 }
 
 fn showing(s: Show) -> Look {
@@ -280,38 +304,55 @@ struct Beat {
 
 fn beat(side: usize, kind: usize, big: f32, d: &mut Dice) -> Beat {
     let k = if side == 0 { 1.0 } else { -1.0 };
-    let (x, y, z) = (d.within(12.5, 16.0), d.within(8.5, 11.0), d.within(17.0, 20.5));
+    let (x, y, z) = (d.within(12.0, 15.0), d.within(8.5, 10.5), d.within(17.0, 20.5));
+    // Places as seen from the chest, directions as seen from your chair: x to the other one, z to you. A hand that
+    // points at you is five knuckles in the dark. Across the picture it is a hand.
+    let turn = |v: [f32; 3]| [0.695 * v[0] - 0.719 * v[2], v[1], 0.719 * v[0] + 0.695 * v[2]];
     let h = |x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p| {
-        hold(On::Chest, By::Wrist, [x * k, y, z], [f[0] * k, f[1], f[2]], [b[0] * k, b[1], b[2]], p)
+        hold(On::Chest, By::Wrist, [x * k, y, z], turn(f), turn(b), p)
     };
     let drop = 4.0 * big;
     match kind {
         // Palm up: here it is, take it.
         0 => Beat {
-            up: h(x, y + drop, z, [-0.10, 0.30, 0.95], [0.45, -0.85, 0.25], OFFER),
-            down: h(x + 1.0, y, z + 2.0, [-0.05, 0.02, 1.0], [0.35, -0.93, 0.10], OFFER),
+            up: h(x, y + drop, z, [0.85, 0.42, 0.10], [0.30, -0.80, -0.50], OFFER),
+            down: h(x + 0.5, y, z + 1.5, [0.95, 0.12, 0.20], [0.10, -0.86, -0.48], OFFER),
         },
         // The edge of the hand: this, and this.
         1 => Beat {
-            up: h(x, y + drop, z, [-0.30, 0.42, 0.86], [0.95, 0.10, 0.28], RELAX),
-            down: h(x, y - 1.0, z + 1.5, [-0.30, 0.02, 0.95], [0.95, 0.05, 0.30], FLAT),
+            up: h(x, y + drop, z, [0.80, 0.52, 0.20], [-0.35, 0.45, 0.82], RELAX),
+            down: h(x, y - 1.0, z + 1.0, [0.96, 0.05, 0.22], [-0.18, 0.40, 0.88], FLAT),
         },
         // Between two fingers: exactly so.
         2 => Beat {
-            up: h(x, y + 1.5 + drop, z, [-0.40, 0.55, 0.75], [0.35, 0.72, -0.55], PINCH),
-            down: h(x - 1.0, y + 1.5, z + 1.5, [-0.45, 0.15, 0.88], [0.25, 0.95, -0.10], PINCH),
+            up: h(x, y + 1.5 + drop, z, [0.68, 0.70, 0.15], [-0.55, 0.45, 0.70], PINCH),
+            down: h(x, y + 0.5, z + 1.0, [0.90, 0.30, 0.25], [-0.30, 0.72, 0.62], PINCH),
         },
-        // Thrown away over the shoulder of the table.
+        // Thrown away, over the table.
         3 => Beat {
-            up: h(x - 2.0, y + drop, z, [-0.55, 0.45, 0.70], [0.40, 0.65, 0.60], RELAX),
-            down: h(x + 5.0, y + 1.0, z + 1.0, [0.45, 0.20, 0.87], [0.10, -0.90, 0.35], OPEN),
+            up: h(x - 1.0, y + drop, z - 1.0, [0.62, 0.60, 0.40], [-0.40, 0.60, 0.68], RELAX),
+            down: h(x + 1.5, y + 1.0, z + 3.0, [0.88, 0.30, -0.15], [0.25, -0.75, -0.60], OPEN),
         },
         // Loose, the back of the hand up: and then, and then.
         _ => Beat {
-            up: h(x, y + drop, z, [-0.35, 0.35, 0.87], [0.25, 0.90, -0.30], RELAX),
-            down: h(x + 0.5, y - 0.5, z + 2.0, [-0.30, -0.12, 0.94], [0.20, 0.97, 0.05], DRAPE),
+            up: h(x, y + drop, z, [0.82, 0.48, 0.20], [-0.45, 0.80, 0.38], RELAX),
+            down: h(x + 0.3, y - 0.5, z + 1.5, [0.96, -0.08, 0.25], [0.02, 0.94, 0.34], DRAPE),
         },
     }
+}
+
+/// The small one, for those who keep their hands to themselves: the hand that is free lifts from where it lies, and
+/// comes down on the stress. With a pencil in it, it is the pencil that says so.
+fn tick(who: Who, sit: &Sit, side: usize, high: f32) -> Beat {
+    let h = sit.hands[side];
+    if sit.pencil && side == 0 {
+        // From the way it writes, the point off the paper and towards whoever is meant.
+        let at = |x: f32, y: f32, up: f32| h.moved([x, y, 0.0]).tipped(up, 0.0, 0.0);
+        return Beat { up: at(1.0, high * 1.7, 14.0), down: at(2.0, 1.6, 2.0) };
+    }
+    let out = if who == Who::Inspector { 1.5 } else { 1.0 };
+    let up = h.moved([out, high + 0.8, 0.5]).tipped(20.0, 0.0, 0.0).with(RELAX);
+    Beat { up, down: h.moved([out + 0.8, 1.3, 1.0]).tipped(3.0, 0.0, 0.0).with(FLAT) }
 }
 
 /// How much of the hands there is in a tone, and which of the kinds above.
@@ -363,10 +404,17 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         // --- the head
         let open = !matches!(live.tone, Tone::Hard | Tone::Cold | Tone::Bitter) && !live.shows.contains(&Show::Anger);
         for (i, s) in hits.iter().enumerate() {
-            let w = s.weight * if his { 1.15 } else { 0.85 };
+            let w = (s.weight + 0.25) * if his { 1.1 } else { 0.95 };
             flip = !flip;
             let side = if flip { 1.0 } else { -1.0 };
-            let mut l = Look { pitch: 6.0 * w, neck: [2.0 * w, 0.0], roll: side * d.within(0.5, 2.6) * w, ..Z };
+            let mut l = Look {
+                pitch: 7.5 * w,
+                neck: [3.0 * w, 0.0],
+                roll: side * d.within(0.5, 2.6) * w,
+                lean: [1.3 * w, 0.0],
+                shoulder: [0.4 * w, 1.6 * w],
+                ..Z
+            };
             if open {
                 let b = 0.55 * w;
                 l.brow_out = [b; 2];
@@ -422,41 +470,37 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
             free = b.max(s + 0.5) + 0.2;
             continue;
         }
-        let often = if his { often * (1.0 - 0.75 * close) } else { 0.0 };
-        if !his {
-            // She does not use them. When it is hard, one finger does, on the wood.
-            let hard = live.tone == Tone::Hard || live.shows.contains(&Show::Anger);
-            if hard && !hits.is_empty() && a >= free - 0.1 {
-                let q = [-23.0, 0.45, 15.0];
-                let tap = hold(On::Room, By::Index, q, [0.80, -0.45, 0.35], [-0.3, 0.85, 0.4], POINT);
-                let t = (hits[0].at - 0.4).max(free);
-                c = c.hand(1, t, 0.3, tap.moved([0.0, 3.0, 0.0]));
-                for h in hits.iter().filter(|h| h.at - 0.08 >= t + 0.3) {
-                    c = c.hand_by(1, h.at - 0.08, 0.1, tap, Pace::Fall).hand(
-                        1,
-                        h.at + 0.1,
-                        0.22,
-                        tap.moved([0.0, 2.2, 0.0]),
-                    );
-                }
-                c = c.hand(1, b - 0.05, 0.15, tap).home(1, b + 0.25, 0.45);
-                free = b + 0.7;
-            } else if !hits.is_empty() && !sit.pencil && d.chance(0.3) {
-                // Fingers lift from the other hand and lie down again.
-                let s = hits[d.below(hits.len())];
-                let side = sit.over.unwrap_or(1);
-                if s.at - 0.15 >= free {
-                    let h = sit.hands[side];
-                    c = c
-                        .hand(side, s.at - 0.15, 0.17, h.moved([0.0, 0.7, 0.0]).tipped(16.0, 0.0, 0.0))
-                        .hand_by(side, s.at + 0.1, 0.25, h, Pace::Late)
-                        .home(side, s.at + 0.5, 0.2);
-                    free = s.at + 0.7;
-                }
-            }
+        if hits.is_empty() || b - a < 0.45 {
             continue;
         }
-        if hits.is_empty() || b - a < 0.55 || !d.chance(often) {
+        let often = if his { often * (1.0 - 0.75 * close) } else { 0.0 };
+        if !d.chance(often) || b - a < 0.55 {
+            // Small and exact, but there: whoever speaks can be seen to speak.
+            let side = if sit.pencil { 0 } else { sit.over.unwrap_or(1) };
+            let high = match live.tone {
+                Tone::Cold | Tone::Formal | Tone::Afraid => 3.0,
+                Tone::Hard => 5.6,
+                _ => 4.2,
+            };
+            let m = tick(who, sit, side, high * if his { 0.9 } else { 1.0 });
+            let start = (hits[0].at - 0.34).max(free).max(0.0);
+            c = c.hand(side, start, 0.3, m.up);
+            let mut end = start + 0.3;
+            for (i, h) in hits.iter().filter(|h| h.at - 0.07 >= start + 0.25).enumerate() {
+                let by = [d.within(-0.4, 0.8), 0.0, d.within(-0.5, 0.5)];
+                c = c.hand_by(side, h.at - 0.07, 0.13, m.down.moved(by), Pace::Quick);
+                end = h.at + 0.3;
+                let next = hits.iter().map(|n| n.at).find(|n| *n > h.at + 0.55);
+                if let Some(n) = next.filter(|n| *n - 0.42 > h.at + 0.1) {
+                    // Not always all the way up again.
+                    let much = if i % 2 == 0 { 0.7 } else { 1.0 };
+                    let up = m.up.moved([by[0], (m.down.at.y - m.up.at.y) * (1.0 - much), by[2]]);
+                    c = c.hand(side, n - 0.40, 0.3, up);
+                }
+            }
+            let stay = end.max(b - 0.15);
+            c = c.home(side, stay, 0.45);
+            free = stay + 0.1;
             continue;
         }
         let mut kind = kinds[d.below(kinds.len())];
@@ -465,8 +509,8 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         }
         last = kind;
         let both = live.tone == Tone::Pleading || (big >= 1.0 && close < 0.4 && d.chance(0.3));
-        // The upper hand is the free one. Otherwise the one nearer to you says more.
-        let one = sit.over.unwrap_or(if d.chance(0.65) { 1 } else { 0 });
+        // The upper hand is the free one. Otherwise mostly the one that has the lamp and the lit table behind it.
+        let one = sit.over.unwrap_or(if d.chance(0.25) { 1 } else { 0 });
         let sides: &[usize] = if both {
             &[0, 1]
         } else if one == 0 {

@@ -265,7 +265,7 @@ pub fn step(
     // --- no wrist is bent further than wrists go, not even on the way
     for s in 0..2 {
         for _ in 0..2 {
-            let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow);
+            let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow, false);
             let j = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir));
             let over = ease((j[2] - j[1]).normalize(), next[s].turn * Vec3::Z, BEND + 12.0);
             if over == Quat::IDENTITY {
@@ -337,7 +337,8 @@ pub fn step(
         if over > TWIRL && limbs[s].key != 0 {
             next[s].turn = limbs[s].hand.turn.slerp(next[s].turn, TWIRL / over).normalize();
         }
-        let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow);
+        let lies = limbs[s].way.is_none() && d.length() < 0.6;
+        let dir = elbow(p, solid, shoulder[s], &next[s], s, limbs[s].elbow, lies);
         let at_elbow = arm_joints(p.spec.upper, p.spec.fore, shoulder[s], &p.arm(&next[s], dir))[1];
         limbs[s].elbow = Some(at_elbow);
         limbs[s].speed = d;

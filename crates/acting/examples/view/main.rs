@@ -4,6 +4,8 @@
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
 //! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
 //! `view moods OUT.png`  the six states
+//! `view sits OUT.png him|her`  the seven ways to sit
+//! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! Set `LINO_MESH=1.8` for quicker sculpting, `CELL` for the width of a cell and `CUT=l,r,b,t` for another view.
 
@@ -18,6 +20,7 @@ use interp_acting::measure;
 use interp_acting::rehearse::*;
 use interp_acting::room;
 use interp_acting::score::*;
+use interp_acting::talk;
 use interp_acting::things::{Kind, Thing};
 use interp_sim::*;
 use interp_stage::chr::Pose;
@@ -328,6 +331,66 @@ fn main() {
         cells.push(v.draw(poses, &p.1, 1427.0, 0.4, c));
     };
     match arg[0].as_str() {
+        "sits" => {
+            cols = 4;
+            for sit in 0..7 {
+                let w = wish(who);
+                let mut a = Actor::new(who, 7, sit, &w);
+                for n in 0..14 {
+                    a.step(n, &w);
+                }
+                one(&(a.pose, a.things()));
+            }
+        }
+        "tones" => {
+            let all = [
+                Tone::Plain,
+                Tone::Gentle,
+                Tone::Cold,
+                Tone::Hard,
+                Tone::Pleading,
+                Tone::Bitter,
+                Tone::Warm,
+                Tone::Afraid,
+                Tone::Mocking,
+                Tone::Formal,
+            ];
+            for tone in all {
+                if arg.len() > 3 && !arg[3..].contains(&format!("{tone:?}").to_lowercase()) {
+                    continue;
+                }
+                let live = Live {
+                    words: "It rained all morning, and the bread was late again. I waited, like everybody else.".into(),
+                    means: vec![],
+                    tone,
+                    shows: vec![],
+                    feels: vec![],
+                    yes: None,
+                    names: vec![],
+                    beats: 66,
+                    honest: true,
+                    flags: vec![],
+                };
+                let w = Wish { gaze: Gaze { at: At::Past, turn: 0.3 }, ..wish(who) };
+                let mut a = Actor::new(who, 7, sit, &w);
+                for n in 0..12 {
+                    a.step(n, &w);
+                }
+                let plan = talk::plan(&[&live], None, |_| false);
+                let mut d = interp_acting::dice::Dice::new(num("SEED", 3.0) as u64);
+                let score = talk::talk(who, &[&live], &plan, &a.sits[sit], num("CLOSE", 0.1), &mut d);
+                a.play(12, Rank::Talk, score);
+                let (n, mut was) = ((plan.seconds * PRINTS) as i64, 0.0);
+                for i in 0..n {
+                    let m = talk::mouth(None, &plan, i as f32 / PRINTS, 1.0 / PRINTS, was);
+                    was = m.map(|m| m.open).unwrap_or(0.0);
+                    a.step(12 + i, &Wish { mouth: m, ..w });
+                    if (i * 8) / n != ((i + 1) * 8) / n {
+                        one(&(a.pose, a.things()));
+                    }
+                }
+            }
+        }
         "gestures" => {
             for word in &arg[3..] {
                 let (len, all) = run(who, word, sit);

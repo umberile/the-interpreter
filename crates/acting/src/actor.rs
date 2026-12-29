@@ -119,6 +119,8 @@ pub struct Actor {
     blink: Option<i64>,
     next_blink: i64,
     breath: f32,
+    /// How much of it is in the chest.
+    air: f32,
     pub pencil: bool,
     held: Vec<Held>,
     brought: Vec<(Kind, Mat4)>,
@@ -236,6 +238,7 @@ impl Actor {
             blink: None,
             next_blink: 20,
             breath: 0.0,
+            air: 0.0,
             held: vec![],
             brought: vec![],
             amounts: vec![],
@@ -318,6 +321,18 @@ impl Actor {
     pub fn speak_up(&mut self, print: i64) {
         self.put_away(print, true);
     }
+    /// Whatever is being done stops where it is, unless something would fall.
+    pub fn pause(&mut self, print: i64) {
+        let holding = !self.held.is_empty();
+        for p in self.plays.iter_mut().filter(|p| p.rank != Rank::Talk && p.gone.is_none()) {
+            if !(holding && !p.score.things.is_empty()) {
+                p.gone = Some(print - 1);
+            }
+        }
+        if !holding {
+            self.waiting = None;
+        }
+    }
     /// Let go of everything of this kind.
     pub fn stop(&mut self, print: i64, rank: Rank) {
         for p in self.plays.iter_mut().filter(|p| p.rank == rank && p.gone.is_none()) {
@@ -355,6 +370,7 @@ impl Actor {
     fn point(&self, at: At, w: &Wish) -> Vec3 {
         match at {
             At::Other => w.other,
+            At::Past => w.other + vec3(0.0, 0.0, 15.0),
             At::You => room::YOU,
             At::Mouth => room::YOUR_MOUTH,
             At::Spot(p) => self.p.flip(p),
@@ -475,14 +491,24 @@ impl Actor {
         let still = self.plays.iter().any(|p| p.score.still.is_some_and(|(a, b)| p.t(print) >= a && p.t(print) <= b));
         if !still {
             // Fewer and longer breaths when calm.
-            self.breath = (self.breath + (0.021 + 0.022 * w.alarm)).fract();
+            self.breath = (self.breath + (0.015 + 0.022 * w.alarm)).fract();
         }
-        // Six drawings for a breath, each held: in quickly, out slowly, and a rest.
-        let air = [0.35, 0.8, 1.0, 0.7, 0.4, 0.15, 0.0, 0.0, 0.0][(self.breath * 9.0) as usize % 9];
+        // Three drawings for a breath, each held: full, going out, and a long rest in which nothing moves. Both
+        // people change theirs in the same prints, twice a second at most, so that there are pauses between.
+        if print % 6 == 0 {
+            self.air = match self.breath {
+                b if b < 0.30 => 1.0,
+                b if b < 0.45 => 0.45,
+                _ => 0.0,
+            };
+        }
+        let air = self.air;
         let mut want = w.base;
-        want.breath += air * (0.75 + 0.35 * w.alarm) - 0.3;
+        // In steps, or a slow fright would draw every breath anew.
+        let deep = (w.alarm * 4.0).round() / 4.0;
+        want.breath += air * (0.75 + 0.35 * deep) - 0.3;
         for s in 0..2 {
-            want.shoulder[s] += air * (0.5 + 0.9 * w.alarm);
+            want.shoulder[s] += air * (0.5 + 0.9 * deep);
         }
         for p in &self.plays {
             want = want.plus(&p.score.body_at(p.t(print)), p.share(print));
@@ -506,12 +532,13 @@ impl Actor {
         let mut top = None;
         for p in self.plays.iter().filter(|p| p.gone.is_none()) {
             if let Some(g) = p.score.eyes_at(p.t(print)) {
-                if top.is_none_or(|t| t < (p.rank, p.id)) {
-                    top = Some((p.rank, p.id));
+                if top.is_none_or(|t| t < (p.score.fixed, p.rank, p.id)) {
+                    top = Some((p.score.fixed, p.rank, p.id));
                     gaze = g;
                 }
             }
         }
+        let fixed = top.is_some_and(|t| t.0);
         // Who writes needs room between the belly and the paper.
         if self.pencil {
             want.lean[0] = want.lean[0].min(10.0);
@@ -528,7 +555,13 @@ impl Actor {
             if d > 24.0 && !still && self.blink.is_none() {
                 self.blink = Some(print);
             }
-            let slow = if w.alarm > 0.5 { 0.8 } else { 1.0 };
+            let slow = if fixed {
+                0.62
+            } else if w.alarm > 0.5 {
+                0.8
+            } else {
+                1.0
+            };
             self.turn =
                 Turn { to: gaze, from: self.head, start: print, prints: ((2.5 + d / 11.0) * slow).round().max(2.0) };
         }
@@ -556,7 +589,7 @@ impl Actor {
         face.yaw += self.head[0];
         // A head that is bowed any further is only hair.
         // And who speaks lets the mouth be seen.
-        let bow = if who == Who::Inspector { [17.0, 11.0] } else { [23.0, 13.0] }[w.mouth.is_some() as usize];
+        let bow = if who == Who::Inspector { [17.0, 8.0] } else { [23.0, 10.0] }[w.mouth.is_some() as usize];
         self.bow += (bow - self.bow).clamp(-2.5, 2.5);
         let bow = self.bow;
         face.pitch = (face.pitch + self.head[1]).clamp(-22.0, bow);
@@ -566,15 +599,15 @@ impl Actor {
             self.blink = Some(print);
         }
         if let Some(b) = self.blink {
-            let shut = [0.55, 1.0, 0.45][((print - b) as usize).min(2)];
+            // One drawing with the eyes shut, held for two prints.
             for s in 0..2 {
-                face.lid[s] += (-0.5 - face.lid[s]) * shut;
-                face.lower[s] *= 1.0 + 0.15 * shut;
+                face.lid[s] = -0.5;
+                face.lower[s] *= 1.15;
             }
-            if print - b >= 2 {
+            if print > b {
                 self.blink = None;
                 let calm = 1.0 - w.alarm.clamp(0.0, 1.0);
-                let wait = self.dice.within(0.9 + 1.6 * calm, 2.4 + 3.8 * calm);
+                let wait = self.dice.within(0.9 + 2.1 * calm, 2.4 + 4.2 * calm);
                 // Now and then two in a row.
                 let wait = if self.dice.chance(0.12 + 0.2 * w.alarm) { 0.35 } else { wait };
                 self.next_blink = print + (wait * PRINTS) as i64;
@@ -589,7 +622,7 @@ impl Actor {
         pose.gaze = [b[0].clamp(-21.0, 21.0), b[1].clamp(-20.0, 20.0)];
         // Eyes rest on something. They do not follow every breath.
         let was = self.pose.gaze;
-        if (pose.gaze[0] - was[0]).abs() < 1.2 && (pose.gaze[1] - was[1]).abs() < 1.2 {
+        if (pose.gaze[0] - was[0]).abs() < 1.8 && (pose.gaze[1] - was[1]).abs() < 1.8 {
             pose.gaze = was;
         }
         let low = (-pose.gaze[1] / 20.0).max(0.0) * 0.22;

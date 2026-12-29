@@ -102,7 +102,7 @@ pub fn sits(who: Who) -> Vec<Sit> {
         v.push(s("ready to write", write, near, None, [0.0, 0.0], true));
         v.push(s(
             "the pencil off the page",
-            hold(Room, By::Pencil, [pad[0] - 1.5, 5.5, pad[2] - 1.0], [0.80, -0.40, 0.25], [0.45, 0.70, -0.50], PENCIL),
+            write.moved([1.0, 3.2, -0.5]).tipped(8.0, 0.0, 0.0),
             w([-44.0, 3.6, 13.0], [0.95, -0.10, 0.25], [-0.02, 0.97, 0.22], REST),
             None,
             [0.0, 0.0],

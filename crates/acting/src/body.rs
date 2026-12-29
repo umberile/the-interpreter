@@ -133,8 +133,9 @@ const REACH: f32 = 13.0;
 pub const BEND: f32 = 56.0;
 
 /// The way to the elbow: natural (down, out and back), not through the trunk or the table, not bending the
-/// wrist more than a wrist bends, and close to where it was (a place, in character space).
-pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, was: Option<Vec3>) -> Vec3 {
+/// wrist more than a wrist bends, and close to where it was (a place, in character space). The elbow of a hand
+/// that `lies` somewhere lies too, unless something is in its way.
+pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, was: Option<Vec3>, lies: bool) -> Vec3 {
     let (u, f) = (p.spec.upper, p.spec.fore);
     let mut d = h.at - shoulder;
     let max = (u + f) * 0.995;
@@ -155,18 +156,21 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
     }));
     let base = (wish - dn * wish.dot(dn)).normalize_or(Vec3::NEG_Y);
     let fz = h.turn * Vec3::Z;
-    let cost = |dir: Vec3, t: f32| {
+    // Nobody needs to know exactly how bad a place is that is worse than `most`: the trunk takes the longest.
+    let cost = |dir: Vec3, t: f32, most: f32| {
         let e = shoulder + dn * ca + dir * hgt;
         let bend = (w - e).normalize().dot(fz).clamp(-1.0, 1.0).acos();
         let mut c = (bend - 0.6).max(0.0) * 2.0 + t.abs() * 0.3;
-        // The elbow may sink into the coat, where nobody sees it. The forearm in front of it may not.
-        for (k, deep) in [(0.35, 0.05), (0.65, 0.3)] {
-            c += (3.2 - solid.trunk(e.lerp(w, k))).max(0.0) * deep;
-        }
         // Nobody lifts an elbow over their shoulder without a reason.
         c += (e.y - shoulder.y + 3.0).max(0.0) * 0.07;
         for (k, much) in [(0.0, 0.08), (0.4, 0.14), (0.75, 0.16)] {
             c += solid.low(e.lerp(w, k)) * much;
+        }
+        // The elbow may sink into the coat, where nobody sees it. The forearm in front of it may not.
+        for (k, deep) in [(0.65, 0.3), (0.35, 0.05)] {
+            if c < most {
+                c += (3.2 - solid.trunk(e.lerp(w, k))).max(0.0) * deep;
+            }
         }
         c
     };
@@ -182,13 +186,16 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
         let t = k as f32 * PI / 26.0;
         // Of two that are as good, the one it is already near.
         let stay = from.map(|f| ((t - f + 3.0 * PI).rem_euclid(TAU) - PI).abs() * 0.12).unwrap_or(0.0);
-        let c = cost(Quat::from_axis_angle(dn, t) * base, t) + stay;
+        let c = cost(Quat::from_axis_angle(dn, t) * base, t, best.0 - stay) + stay;
         if c < best.0 {
             best = (c, t);
         }
     }
     let (Some(f), Some(was)) = (from, was) else { return Quat::from_axis_angle(dn, best.1) * base };
     let mut by = ((best.1 - f + 3.0 * PI).rem_euclid(TAU) - PI).clamp(-SWING, SWING);
+    if lies && cost(Quat::from_axis_angle(dn, f) * base, 0.0, f32::MAX) < best.0 + 0.45 {
+        by = 0.0;
+    }
     // Not further than an eye follows, on top of where the hand takes it anyway.
     for _ in 0..4 {
         let dir = Quat::from_axis_angle(dn, f + by) * base;
@@ -205,7 +212,7 @@ pub fn relief(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, 
     let mut turn = Quat::IDENTITY;
     for _ in 0..3 {
         let g = turned(p, h, side, by, turn);
-        let dir = elbow(p, solid, shoulder, &g, side, None);
+        let dir = elbow(p, solid, shoulder, &g, side, None, false);
         let j = arm_joints(p.spec.upper, p.spec.fore, shoulder, &p.arm(&g, dir));
         let over = ease((j[2] - j[1]).normalize(), g.turn * Vec3::Z, BEND);
         if over == Quat::IDENTITY {
