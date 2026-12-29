@@ -1,10 +1,12 @@
 //! The pages around a night: the title, the introduction, the settings and the endings. All of them are
 //! pages of the same printed book.
 
-use crate::play::capital;
+use crate::play::{capital, joined, on_paper, pronoun};
 use crate::save::{Look, Settings};
 use crate::ui::*;
 use interp_gfx::*;
+use interp_sim::trace::clock_text;
+use interp_sim::*;
 
 /// One thing on a page: a laid out text, what it is, and how far it stands from the one before.
 struct Block {
@@ -29,15 +31,24 @@ const LEADING: f32 = 1.36;
 const DROP: usize = 3;
 
 impl Pages {
+    /// How wide the type is set.
+    fn column(ui: &Ui) -> f32 {
+        (700.0 * ui.u).min(ui.c.w - (60.0 + 96.0) * ui.fit)
+    }
+
     /// Break a title and its paragraphs into pages that fit the window.
     pub fn set(ui: &Ui, title: &str, paras: &[&str]) -> Pages {
+        Pages::with(ui, title, paras, 0.0)
+    }
+    /// The same with more room at the foot.
+    fn with(ui: &Ui, title: &str, paras: &[&str], more: f32) -> Pages {
         let (w, h, f, u) = (ui.c.w, ui.c.h, ui.fit, ui.u);
-        let col = (700.0 * u).min(w - (60.0 + 96.0) * f);
+        let col = Pages::column(ui);
         let sheet_w = col + 96.0 * f + 40.0 * f.min(u);
         let tall = h - 48.0 * f;
         let sheet = Rect::new((w - sheet_w) * 0.5, 24.0 * f, sheet_w, tall);
         let inner = Rect::new((w - col) * 0.5, sheet.y + 48.0 * f, col, tall - 96.0 * f);
-        let buttons = 58.0 * u.min(1.3 * f);
+        let buttons = 58.0 * u.min(1.3 * f) + more;
 
         let head = ui.style(FELL, 44.0, ink::TYPE);
         let head = layout(ui.fonts, &[Span::new(title, head)], col, 1.15, Align::Center);
@@ -136,31 +147,356 @@ impl Pages {
     }
 }
 
-/// Turning pages. Returns true when the last one has been read and turned.
-pub fn turn(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize) -> bool {
+/// What was done with the page of a book.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Turned {
+    Stay,
+    /// Back from the first page.
+    Back,
+    /// On from the last one.
+    On,
+}
+
+/// The buttons at the foot of a page, the keys and the wheel that do the same. `out` is whether one can go
+/// back from the first page, and `last` is what stands on the button of the last one.
+fn leaf(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize, out: bool, last: &str) -> Turned {
     let size = ui.u;
     ui.u = ui.small();
     let u = ui.u;
     let h = at.h.min(46.0 * u);
     let wide = 230.0 * u;
+    let first = *page == 0;
     let on = Rect::new(at.right() - wide, at.bottom() - h, wide, h);
-    let on = if *page == 0 { Rect { x: at.x + (at.w - wide) * 0.5, ..on } } else { on };
-    let last = *page + 1 >= pages;
+    let on = if first && !out { Rect { x: at.x + (at.w - wide) * 0.5, ..on } } else { on };
+    let is_last = *page + 1 >= pages;
     let back = Rect::new(at.x, on.y, 130.0 * u, h);
-    let back = *page > 0 && ui.button(id(&[106]), back, "Back", "", false);
-    let mut done = false;
-    if !last {
-        if ui.button(id(&[105]), on, "Turn the page", "Enter", true) || ui.go() || ui.key(Key::Right) {
+    let back = (!first || out) && ui.button(id(&[106]), back, "Back", if first { "Esc" } else { "" }, false);
+    let back = back || ui.key(Key::Left) || ui.key(Key::PageUp) || ui.input.wheel >= 0.5;
+    let mut done = Turned::Stay;
+    if !is_last {
+        let on = ui.button(id(&[105]), on, "Turn the page", "Enter", true) || ui.go();
+        if on || ui.key(Key::Right) || ui.key(Key::PageDown) || ui.input.wheel <= -0.5 {
             *page += 1;
         }
-    } else {
-        done = ui.button(id(&[103]), on, "Sit down", "Enter", true) || ui.go();
+    } else if ui.button(id(&[103]), on, last, "Enter", true) || ui.go() {
+        done = Turned::On;
     }
-    if (back || ui.key(Key::Left)) && *page > 0 {
+    if back && !first {
         *page -= 1;
+    } else if first && out && (back && ui.input.wheel < 0.5 || ui.key(Key::Escape)) {
+        done = Turned::Back;
     }
     ui.u = size;
     done
+}
+
+/// Turning pages. Returns true when the last one has been read and turned.
+pub fn turn(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize) -> bool {
+    leaf(ui, at, page, pages, false, "Sit down") == Turned::On
+}
+
+/// The introduction. `waiting` is the time on the clock of a night that was left and not finished: whoever
+/// begins another loses it, and has to know that before.
+#[allow(dead_code, reason = "the window is changed after this")]
+pub fn introduction(ui: &mut Ui, title: &str, paras: &[&str], page: &mut usize, waiting: Option<i32>) -> Turned {
+    let note = waiting.map(|t| {
+        let t = format!("You left a night at {}. It is gone as soon as you say something in this one.", clock_text(t));
+        layout(ui.fonts, &[Span::new(&t, ui.style(ITALIC, 18.0, ink::WRONG))], Pages::column(ui), 1.3, Align::Center)
+    });
+    let room = note.as_ref().map_or(0.0, |l| l.h + 4.0 * ui.u);
+    let pages = Pages::with(ui, title, paras, room);
+    *page = (*page).min(pages.len() - 1);
+    let foot = pages.draw(ui, *page);
+    if let Some(l) = note.filter(|_| *page + 1 == pages.len()) {
+        ui.c.text(&l, foot.x, foot.y);
+    }
+    leaf(ui, Rect { y: foot.y + room, h: foot.h - room, ..foot }, page, pages.len(), true, "Sit down")
+}
+
+/// How a night came to its end: what you did with what was said, and where it turned.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Account {
+    /// Pieces: passed on as they were, changed, left out, and made up.
+    pub same: usize,
+    pub changed: usize,
+    pub left_out: usize,
+    pub added: usize,
+    /// How much of what you said was to be heard by one of them only.
+    pub whispers: usize,
+    pub turned: Option<Turning>,
+}
+
+/// The last thing you said after which the night was going to end as it did.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Turning {
+    /// How many times you had spoken before.
+    pub before: usize,
+    pub clock: i32,
+    /// Whom you told it, and whether it was your own answer.
+    pub to: Who,
+    pub own: bool,
+    pub words: String,
+    /// It ended as it would have if every word had been passed on as it was. Only this could have changed that.
+    pub could: bool,
+}
+
+impl Account {
+    /// It plays the night to its end some sixty times: a twentieth of a second. Once is enough.
+    pub fn of(night: &Night) -> Account {
+        let mut out = Account { same: 0, changed: 0, left_out: 0, added: 0, whispers: 0, turned: None };
+        let script = night.script();
+        for m in &night.moments {
+            let Event::Told { of, picks, quiet, .. } = &m.what else { continue };
+            let Event::Said { line, .. } = &night.moments[*of as usize].what else { continue };
+            for (piece, pick) in script.lines[*line].pieces.iter().zip(picks) {
+                match (piece.text.is_some(), pick) {
+                    (true, Pick::AsIs) => out.same += 1,
+                    (true, Pick::Omit) => out.left_out += 1,
+                    (true, _) => out.changed += 1,
+                    (false, Pick::Omit) => {}
+                    (false, _) => out.added += 1,
+                }
+            }
+            out.whispers += quiet.is_some() as usize;
+        }
+        out.turned = turning(night);
+        out
+    }
+
+    /// The first of it in words.
+    pub fn words(&self) -> String {
+        let all = self.same + self.changed + self.left_out;
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        let mut t = match (self.changed, self.left_out) {
+            (0, 0) => format!("They said {all} thing{} to each other, and you passed on all of it as it was.", s(all)),
+            (0, l) if l == all => format!("They said {all} thing{} to each other. You passed on none of it.", s(all)),
+            (c, l) => {
+                let same = if self.same == 0 { "none".into() } else { self.same.to_string() };
+                let mut parts = vec![format!("You passed on {same} of {all} things as they were")];
+                parts.extend((c > 0).then(|| format!("changed {c}")));
+                parts.extend((l > 0).then(|| format!("left out {l}")));
+                let last = parts.pop().unwrap();
+                format!("{} and {last}.", parts.join(", "))
+            }
+        };
+        let mut more = vec![];
+        more.extend((self.added > 0).then(|| format!("added {} nobody had said", self.added)));
+        more.extend((self.whispers > 0).then(|| {
+            let times = if self.whispers == 1 { "once".into() } else { format!("{} times", self.whispers) };
+            format!("whispered {times}")
+        }));
+        if !more.is_empty() {
+            t += &format!(" You {}.", more.join(" and "));
+        }
+        t
+    }
+}
+
+/// How it ends from here if every word is passed on as it is.
+fn ends(mut n: Night) -> Option<usize> {
+    while let Some(c) = n.faithful() {
+        if n.choose(&c).is_err() {
+            break;
+        }
+    }
+    n.ending
+}
+
+fn turning(night: &Night) -> Option<Turning> {
+    let script = std::sync::Arc::new(night.script().clone());
+    let mut n = Night::new(script);
+    let mut on_the_way = vec![];
+    let mut before = ends(n.clone());
+    let mut found = None;
+    for (i, c) in night.choices.iter().enumerate() {
+        on_the_way.push(n.clone());
+        n.choose(c).ok()?;
+        let after = ends(n.clone());
+        if after != before {
+            found = Some(i);
+        }
+        before = after;
+    }
+    // Nothing they were told turned it. Then it is the answer of your own that could have.
+    let could = found.is_none();
+    let found = found.or_else(|| {
+        let others = |(i, n): (usize, &Night)| {
+            let replies = n.current.as_ref()?.replies.len();
+            let other = (0..replies).filter(|r| {
+                let mut n = n.clone();
+                Choice::Answer(*r as u8) != night.choices[i]
+                    && n.choose(&Choice::Answer(*r as u8)).is_ok()
+                    && ends(n) != night.ending
+            });
+            Some((other.count(), std::cmp::Reverse(i))).filter(|o| o.0 > 0)
+        };
+        on_the_way.iter().enumerate().filter_map(others).max().map(|o| o.1.0)
+    })?;
+    let at = on_the_way[found].moments.len();
+    let m = &night.moments[at];
+    let (to, own, words) = match &m.what {
+        Event::Told { to, pieces, .. } => (*to, false, joined(&pieces.iter().collect::<Vec<_>>())),
+        Event::Voice { to, words, .. } => (*to, true, words.words.clone()),
+        _ => return None,
+    };
+    Some(Turning { before: found, clock: m.clock, to, own, words, could })
+}
+
+/// What somebody wants to do when a night is over.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum After {
+    Stay,
+    /// From the beginning.
+    Again,
+    /// Back to when you had spoken so many times.
+    Moment(usize),
+    Notebook,
+    Leave,
+}
+
+/// How a night ends, and on the last page what you had to do with it and what can be done now. There nothing
+/// is chosen until somebody chooses: the hand that hurried them along may still be on the key.
+#[allow(dead_code, reason = "the window is changed after this")]
+pub fn ending(ui: &mut Ui, night: &Night, account: &Account, page: &mut usize, cursor: &mut Cursor) -> After {
+    let title = night.ending.and_then(|e| night.script().endings.get(e)).map_or("", |e| e.title.as_str());
+    let pages = Pages::set(ui, title, &night.ending_text());
+    let all = pages.len() + 1;
+    *page = (*page).min(all - 1);
+    let notebook = ui.key(Key::Char('n'));
+    let leave = ui.key(Key::Escape);
+    let mut after = After::Stay;
+    if *page < pages.len() {
+        let foot = pages.draw(ui, *page);
+        leaf(ui, foot, page, all, false, "");
+        *cursor = Cursor::nowhere();
+    } else {
+        after = reckoning(ui, account, page, cursor);
+    }
+    match () {
+        _ if after != After::Stay => after,
+        _ if notebook => After::Notebook,
+        _ if leave => After::Leave,
+        _ => After::Stay,
+    }
+}
+
+fn reckoning(ui: &mut Ui, account: &Account, page: &mut usize, cursor: &mut Cursor) -> After {
+    let body = |ui: &Ui, k: f32, t: &str, f: FontId, c: Color, w: f32| {
+        layout(ui.fonts, &[Span::new(t, ui.style(f, BODY * k, c))], w, LEADING, Align::Center)
+    };
+    let (w, h) = (ui.c.w, ui.c.h);
+    let col = Pages::column(ui);
+    let small = ui.small();
+    let mut texts = vec![];
+    let size = ui.u;
+    let row = 58.0 * small;
+    let mut buttons = vec![];
+    if let Some(t) = &account.turned {
+        buttons.push((113, format!("Go back to {}", clock_text(t.clock)), "", After::Moment(t.before)));
+    }
+    buttons.push((110, "The same night from the beginning".into(), "", After::Again));
+    buttons.push((111, "Read the notebook".into(), "N", After::Notebook));
+    buttons.push((112, "Leave".into(), "Esc", After::Leave));
+    let margin = 48.0 * ui.fit;
+    let feet = buttons.len() as f32 * row + 14.0 * small;
+    let mut tall = 0.0;
+    // Large letters give way before anything runs off the page.
+    for k in [1.0, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52] {
+        ui.u = size * k;
+        texts = vec![(body(ui, 1.0, &account.words(), FELL, ink::TYPE, col), 0.0)];
+        if let Some(t) = &account.turned {
+            let said = match (t.own, t.words.is_empty()) {
+                (true, _) => "you answered:".to_string(),
+                (_, true) => format!("you told {} nothing at all.", pronoun(t.to)),
+                _ => format!("you told {}:", pronoun(t.to)),
+            };
+            texts.push((body(ui, 1.0, &format!("At {} {said}", clock_text(t.clock)), FELL, ink::TYPE, col), 30.0));
+            if !t.words.is_empty() {
+                let words = format!("\u{201c}{}\u{201d}", t.words);
+                texts.push((body(ui, 1.25, &words, FELL_ITALIC, on_paper(t.to), col), 6.0));
+            }
+            let turned = if t.could {
+                "Another answer, and the night would have ended in another way."
+            } else {
+                "That is where the night turned."
+            };
+            texts.push((body(ui, 1.0, turned, FELL, ink::TYPE, col), 6.0));
+        }
+        tall = texts.iter().map(|(l, gap)| l.h + gap * ui.u).sum();
+        if tall + feet + 2.0 * margin + 80.0 * ui.u + 40.0 * ui.fit <= h {
+            break;
+        }
+    }
+    let k = ui.u;
+    let sheet_h = tall + feet + 2.0 * margin + 80.0 * k;
+    let sheet = Rect::new(
+        (w - col) * 0.5 - margin - 10.0 * ui.fit,
+        (h - sheet_h) * 0.5,
+        col + 2.0 * margin + 20.0 * ui.fit,
+        sheet_h,
+    );
+    let r = ui.page(sheet, 227);
+    ui.flourish(r.x + r.w * 0.5, r.y + 4.0 * k, 17.0 * k, ink::AMBER);
+    let mut y = r.y + 56.0 * k;
+    for (l, gap) in &texts {
+        y += gap * k;
+        ui.c.text(l, (w - col) * 0.5, y);
+        y += l.h;
+    }
+    ui.u = small;
+    let u = small;
+    let back = Rect::new(r.x, r.bottom() - 50.0 * u, 100.0 * u, 46.0 * u);
+    let back = ui.button(id(&[106]), back, "Back", "", false);
+    // Whoever has not pressed anything for a while may press the first one.
+    if ui.input.clicked || !ui.input.keys.is_empty() {
+        cursor.idle = 0.0;
+    }
+    cursor.idle += ui.dt;
+    if cursor.at == NOWHERE {
+        ui.moving = true;
+        if cursor.idle > 2.0 {
+            cursor.at = 0;
+        }
+    }
+    ui.begin_menu(*cursor);
+    let mut after = After::Stay;
+    let wide = (400.0 * u).min(r.w);
+    let mut y = r.bottom() - 50.0 * u - (buttons.len() - 1) as f32 * row;
+    for (n, label, hint, what) in buttons {
+        if ui.button(id(&[n]), Rect::new((w - wide) * 0.5, y, wide, 46.0 * u), &label, hint, false) {
+            after = what;
+        }
+        y += row;
+    }
+    *cursor = ui.end_menu();
+    ui.u = size;
+    if after == After::Stay && (back || ui.key(Key::PageUp) || ui.input.wheel >= 0.5) {
+        *page -= 1;
+    }
+    after
+}
+
+/// On the title page: in how many ways a night has ended so far, of how many. Nothing before the first.
+#[allow(dead_code, reason = "the window is changed after this")]
+pub fn ways(ui: &mut Ui, seen: usize, all: usize, y: f32) {
+    if seen == 0 || all == 0 {
+        return;
+    }
+    let u = ui.u;
+    let (d, step) = (9.0 * u, 20.0 * u);
+    let s = ui.style(SERIF, 15.0, ink::QUIET);
+    let l = ui.lay(&[Span::new(&format!("{seen} of {all} endings"), s)], 400.0 * u, 1.3);
+    let mut x = (ui.c.w - step * all as f32 - l.w - 6.0 * u) * 0.5;
+    for i in 0..all {
+        let r = Rect::new(x, y - d * 0.5, d, d);
+        if i < seen {
+            ui.c.cut(r, ink::AMBER, 0.8 * u, 5.0 * u, 500 + i as u32);
+        } else {
+            ui.frame(r, ink::QUIET, 1.4 * u, 500 + i as u32);
+        }
+        x += step;
+    }
+    ui.c.text(&l, x + 6.0 * u, y - l.h * 0.5);
 }
 
 /// The title page: a lamp, its light, and the name of the game. Returns where the buttons begin.
@@ -334,4 +670,122 @@ pub fn settings(ui: &mut Ui, set: &mut Settings, cursor: &mut Cursor, aloud: boo
     let done = ui.button(id(&[124]), done, "Done", "Esc", last) || last && ui.go() || ui.key(Key::Escape);
     cursor.settle(ui);
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use interp_sim::players::{self, Player};
+    use std::collections::HashMap;
+
+    const SIZES: [(f32, f32, i32); 7] = [
+        (960.0, 600.0, 170),
+        (960.0, 600.0, 100),
+        (1280.0, 720.0, 170),
+        (1920.0, 1080.0, 100),
+        (1920.0, 1080.0, 70),
+        (3440.0, 1440.0, 170),
+        (1080.0, 1400.0, 170),
+    ];
+
+    fn page<T>((w, h, text): (f32, f32, i32), dt: f32, keys: &[Key], draw: impl FnOnce(&mut Ui) -> T) -> (T, Canvas) {
+        let fonts = fonts();
+        let mut warm = HashMap::new();
+        let input = Input { mouse: (-9.0, -9.0), keys: keys.to_vec(), ..Default::default() };
+        let mut ui = Ui::new(w, h, &fonts, input, text, dt, &mut warm);
+        let out = draw(&mut ui);
+        for (_, r) in &ui.spots {
+            assert!(r.x >= -1.0 && r.right() <= w + 1.0 && r.y >= -1.0 && r.bottom() <= h + 1.0, "{r:?}, {w} by {h}");
+        }
+        (out, ui.c)
+    }
+
+    fn whole(c: &Canvas, what: &str, size: (f32, f32, i32)) {
+        let faults = crate::trial::faults(c);
+        assert!(faults.is_empty(), "{what}, {size:?}: {faults:#?}");
+    }
+
+    #[test]
+    fn the_first_pages_say_what_is_lost() {
+        let script = crate::trial::writing();
+        let paras: Vec<&str> = script.intro.iter().map(String::as_str).collect();
+        for size in SIZES {
+            for waiting in [None, Some(20 * 60 + 41)] {
+                let (mut n, mut said) = (0, false);
+                loop {
+                    let mut at = n;
+                    let draw = |ui: &mut Ui| introduction(ui, &script.title, &paras, &mut at, waiting);
+                    let (_, c) = page(size, 0.0, &[], draw);
+                    whole(&c, "the introduction", size);
+                    said |= c.written.iter().any(|t| t.words.contains("20.41"));
+                    assert!(c.written.iter().any(|t| t.words.starts_with("Back")), "there is a way back, {size:?}");
+                    let (t, _) =
+                        page(size, 0.0, &[Key::Enter], |ui| introduction(ui, &script.title, &paras, &mut at, waiting));
+                    if t == Turned::On {
+                        break;
+                    }
+                    assert_eq!(at, n + 1);
+                    n = at;
+                }
+                assert_eq!(said, waiting.is_some());
+                let mut at = 0;
+                let (t, _) =
+                    page(size, 0.0, &[Key::Escape], |ui| introduction(ui, &script.title, &paras, &mut at, None));
+                assert_eq!(t, Turned::Back);
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_night_says_what_you_did_and_waits() {
+        let script = crate::trial::writing();
+        let mut turned = 0;
+        for (who, seed) in [
+            (Player::Honest, 0),
+            (Player::Silent, 0),
+            (Player::Reckless, 1),
+            (Player::Random, 2),
+            (Player::Occasional, 3),
+        ] {
+            let night = players::play(&script, who, seed);
+            let account = Account::of(&night);
+            println!(
+                "{who:?}: {} {:?}",
+                account.words(),
+                account.turned.as_ref().map(|t| (t.before, t.clock, t.could))
+            );
+            if let Some(t) = &account.turned {
+                turned += 1;
+                // Everything up to there can be played again.
+                Night::replay(script.clone(), &night.choices[..t.before]).unwrap();
+                assert!(t.before < night.choices.len());
+            }
+            for size in SIZES {
+                let (mut at, mut cursor) = (0, Cursor::default());
+                // Whoever leans on Enter comes to the last page and stays there, with nothing done.
+                for _ in 0..60 {
+                    let keys = [Key::Enter];
+                    let (a, c) = page(size, 0.1, &keys, |ui| ending(ui, &night, &account, &mut at, &mut cursor));
+                    whole(&c, "the ending", size);
+                    assert_eq!(a, After::Stay);
+                }
+                assert_eq!(cursor.at, NOWHERE);
+                let last = at;
+                // Later the first button is there for Enter.
+                let mut step =
+                    |keys: &[Key]| page(size, 0.5, keys, |ui| ending(ui, &night, &account, &mut at, &mut cursor)).0;
+                for _ in 0..6 {
+                    assert_eq!(step(&[]), After::Stay);
+                }
+                let first = account.turned.as_ref().map_or(After::Again, |t| After::Moment(t.before));
+                assert_eq!(step(&[Key::Enter]), first);
+                step(&[Key::Up]);
+                assert_eq!(step(&[Key::Enter]), After::Leave);
+                assert_eq!(step(&[Key::Char('n')]), After::Notebook);
+                step(&[Key::PageUp]);
+                assert_eq!(at, last - 1, "and one can turn back");
+            }
+        }
+        assert!(turned >= 3, "only {turned} nights say where they turned");
+    }
 }
