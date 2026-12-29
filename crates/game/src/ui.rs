@@ -123,19 +123,15 @@ pub struct Cursor {
     mouse: (f32, f32),
 }
 
-/// On no button at all.
+/// On no button at all: Enter presses nothing until the keys or the mouse have gone to one.
 pub const NOWHERE: usize = usize::MAX;
 
 impl Cursor {
-    /// Enter presses nothing until the keys or the mouse have gone to a button.
-    pub fn nowhere() -> Cursor {
-        Cursor { at: NOWHERE, ..Default::default() }
-    }
-    /// Up and down through rows. Returns the one it is on.
+    /// Up and down through rows, as far as they go. Returns the one it is on.
     pub fn walk(&mut self, ui: &mut Ui, rows: usize) -> usize {
         let back = ui.key(Key::Up);
         let on = ui.key(Key::Down) || ui.key(Key::Tab);
-        self.at = (self.at.min(rows - 1) + on as usize + if back { rows - 1 } else { 0 }) % rows;
+        self.at = (self.at.min(rows - 1) + on as usize).saturating_sub(back as usize).min(rows - 1);
         ui.moving |= back || on;
         self.at
     }
@@ -289,15 +285,10 @@ impl<'a> Ui<'a> {
         let back = self.key(Key::Up) || self.key(Key::Left);
         let on = self.key(Key::Down) || self.key(Key::Right) || self.key(Key::Tab);
         if n > 0 && c.at == NOWHERE {
-            c.at = if on {
-                0
-            } else if back {
-                n - 1
-            } else {
-                NOWHERE
-            };
+            c.at = if on || back { 0 } else { NOWHERE };
         } else if n > 0 {
-            c.at = (c.at.min(n - 1) + if on { 1 } else { 0 } + if back { n - 1 } else { 0 }) % n;
+            // The end of the row is its end: nobody comes to the last button by going back from the first.
+            c.at = (c.at.min(n - 1) + on as usize).saturating_sub(back as usize).min(n - 1);
         }
         self.moving |= back || on;
         c.mouse = self.input.mouse;

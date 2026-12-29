@@ -1155,16 +1155,17 @@ impl Play {
         ui.u = ui.small();
         let (w, u) = (ui.c.w, ui.u);
         let (middle, bw) = (foot - 28.0 * u, 190.0 * u);
-        let mut x = (w - bw) * 0.5;
+        // The button is where it was on the turn before, whatever stands in front of it: in the middle, or a
+        // little further on in a window too narrow for the strokes and what they are.
+        let gap = 26.0 * u;
+        let before = self.clock_end + (14.0 + 118.0 + LENGTHS) * u + 1.5 * gap;
+        let x = ((w - bw) * 0.5).max(before);
         if cur.replies.is_empty() {
-            // Beside each other in the middle, and what the strokes are in front of them.
-            let gap = 26.0 * u;
-            x = (w - bw - LENGTHS * u - gap) * 0.5;
-            let free = x - gap * 0.5 - self.clock_end - 14.0 * u;
-            let l = self.about_lengths(ui, cur, free.min(250.0 * u), Align::Right);
-            ui.c.text(&l, x - gap * 0.5 - free.min(250.0 * u), middle - l.h * 0.5);
+            let x = x - gap - LENGTHS * u;
+            let free = (x - gap * 0.5 - self.clock_end - 14.0 * u).min(250.0 * u);
+            let l = self.about_lengths(ui, cur, free, Align::Right);
+            ui.c.text(&l, x - gap * 0.5 - free, middle - l.h * 0.5);
             self.lengths(ui, cur, x, middle);
-            x += LENGTHS * u + gap;
         }
         let b = Rect::new(x, middle - 21.0 * u, bw, 42.0 * u);
         if self.say_button(ui, cur, b) {

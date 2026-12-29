@@ -1,7 +1,7 @@
 //! The pages around a night: the title, the introduction, the settings and the endings. All of them are
 //! pages of the same printed book.
 
-use crate::play::{capital, in_words, joined, on_paper, pronoun};
+use crate::play::{MEANT, capital, in_words, joined, on_paper, pronoun};
 use crate::save::{Look, Settings};
 use crate::ui::*;
 use interp_gfx::*;
@@ -158,8 +158,9 @@ pub enum Turned {
 }
 
 /// The buttons at the foot of a page, the keys and the wheel that do the same. `out` is whether one can go
-/// back from the first page, and `last` is what stands on the button of the last one.
-fn leaf(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize, out: bool, last: &str) -> Turned {
+/// back from the first page, and `last` is what stands on the button of the last one. A press that was not
+/// `meant` for this page turns nothing.
+fn leaf(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize, out: bool, last: &str, meant: bool) -> Turned {
     let size = ui.u;
     ui.u = ui.small();
     let u = ui.u;
@@ -174,11 +175,11 @@ fn leaf(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize, out: bool, last: 
     let back = back || ui.key(Key::Left) || ui.key(Key::PageUp) || ui.input.wheel >= 0.5;
     let mut done = Turned::Stay;
     if !is_last {
-        let on = ui.button(id(&[105]), on, "Turn the page", "Enter", true) || ui.go();
-        if on || ui.key(Key::Right) || ui.key(Key::PageDown) || ui.input.wheel <= -0.5 {
+        let on = ui.button(id(&[105]), on, "Turn the page", "Enter", meant) || ui.go();
+        if on && meant || ui.key(Key::Right) || ui.key(Key::PageDown) || ui.input.wheel <= -0.5 {
             *page += 1;
         }
-    } else if ui.button(id(&[103]), on, last, "Enter", true) || ui.go() {
+    } else if (ui.button(id(&[103]), on, last, "Enter", meant) || ui.go()) && meant {
         done = Turned::On;
     }
     if back && !first {
@@ -204,7 +205,7 @@ pub fn introduction(ui: &mut Ui, title: &str, paras: &[&str], page: &mut usize, 
     if let Some(l) = note.filter(|_| *page + 1 == pages.len()) {
         ui.c.text(&l, foot.x, foot.y);
     }
-    leaf(ui, Rect { y: foot.y + room, h: foot.h - room, ..foot }, page, pages.len(), true, "Sit down")
+    leaf(ui, Rect { y: foot.y + room, h: foot.h - room, ..foot }, page, pages.len(), true, "Sit down", true)
 }
 
 /// How a night came to its end: what you did with what was said, and where it turned.
@@ -348,8 +349,9 @@ pub enum After {
     Leave,
 }
 
-/// How a night ends, and on the last page what you had to do with it and what can be done now. There nothing
-/// is chosen until somebody chooses: the hand that hurried them along may still be on the key.
+/// How a night ends, and on the last page what you had to do with it and what can be done now. The hand that
+/// hurried them along may still be on the key: a page turns only for somebody who has not pressed anything for
+/// a while, and on the last one nothing is chosen until somebody chooses.
 pub fn ending(ui: &mut Ui, night: &Night, account: &Account, page: &mut usize, cursor: &mut Cursor) -> After {
     let title = night.ending.and_then(|e| night.script().endings.get(e)).map_or("", |e| e.title.as_str());
     let pages = Pages::set(ui, title, &night.ending_text());
@@ -360,8 +362,13 @@ pub fn ending(ui: &mut Ui, night: &Night, account: &Account, page: &mut usize, c
     let mut after = After::Stay;
     if *page < pages.len() {
         let foot = pages.draw(ui, *page);
-        leaf(ui, foot, page, all, false, "");
-        *cursor = Cursor::nowhere();
+        let (here, meant) = (*page, cursor.idle >= MEANT);
+        leaf(ui, foot, page, all, false, "", meant);
+        let pressed = ui.input.clicked || ui.go();
+        cursor.at = NOWHERE;
+        cursor.idle = if pressed || *page != here { 0.0 } else { cursor.idle + ui.dt };
+        // Until a press can turn it, the button does not look as if it could.
+        ui.moving |= !meant || pressed;
     } else {
         after = reckoning(ui, account, page, cursor);
     }
@@ -777,14 +784,31 @@ mod tests {
             }
             for size in SIZES {
                 let (mut at, mut cursor) = (0, Cursor::default());
-                // Whoever leans on Enter comes to the last page and stays there, with nothing done.
-                for _ in 0..60 {
-                    let keys = [Key::Enter];
-                    let (a, c) = page(size, 0.1, &keys, |ui| ending(ui, &night, &account, &mut at, &mut cursor));
-                    whole(&c, "the ending", size);
-                    assert_eq!(a, After::Stay);
+                // Whoever leans on Enter stays on the page that says how it ended.
+                let lean = |at: &mut usize, cursor: &mut Cursor| {
+                    for _ in 0..60 {
+                        let keys = [Key::Enter];
+                        let (a, c) = page(size, 0.1, &keys, |ui| ending(ui, &night, &account, at, cursor));
+                        whole(&c, "the ending", size);
+                        assert_eq!(a, After::Stay);
+                    }
+                    assert_eq!(cursor.at, NOWHERE);
+                };
+                lean(&mut at, &mut cursor);
+                assert_eq!(at, 0, "nobody has read that page");
+                // Whoever reads comes to the last page, and leaning on Enter does nothing there either.
+                let pages = page(size, 0.0, &[], |ui| {
+                    let title = &script.endings[night.ending.unwrap()].title;
+                    Pages::set(ui, title, &night.ending_text()).len()
+                })
+                .0;
+                for n in 1..=pages {
+                    for keys in [&[][..], &[], &[Key::Enter], &[Key::Enter]] {
+                        page(size, 0.7, keys, |ui| ending(ui, &night, &account, &mut at, &mut cursor));
+                    }
+                    assert_eq!(at, n, "one press, one page");
                 }
-                assert_eq!(cursor.at, NOWHERE);
+                lean(&mut at, &mut cursor);
                 let last = at;
                 // Later the first button is there for Enter.
                 let mut step =
@@ -795,6 +819,8 @@ mod tests {
                 let first = account.turned.as_ref().map_or(After::Again, |t| After::Moment(t.before));
                 assert_eq!(step(&[Key::Enter]), first);
                 step(&[Key::Up]);
+                assert_eq!(step(&[Key::Enter]), first, "up from the first is not the last");
+                (0..5).for_each(|_| assert_eq!(step(&[Key::Down]), After::Stay));
                 assert_eq!(step(&[Key::Enter]), After::Leave);
                 assert_eq!(step(&[Key::Char('n')]), After::Notebook);
                 step(&[Key::PageUp]);

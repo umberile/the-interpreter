@@ -459,7 +459,7 @@ impl Game {
             _ if self.options || self.asking => Key::Escape,
             Screen::Play(p) if p.sheet != Sheet::None => Key::Escape,
             Screen::Play(p) if p.choosing() && !p.touched => Key::Down,
-            Screen::Ending(..) if self.cursor.at == NOWHERE && self.cursor.idle > 0.0 => Key::Down,
+            Screen::Ending(..) if self.cursor.at == NOWHERE && self.cursor.idle > 0.0 => Key::Right,
             _ => Key::Enter,
         }
     }
@@ -567,8 +567,8 @@ pub fn pictures(dir: &str) {
     };
     write_png(&dir.join("icon.png"), 256, 256, &crate::icon::draw(256)).expect("could not write a picture");
     let sizes = [("", 1920, 1080, 100), ("-middle", 1280, 720, 130), ("-small", 960, 600, 170)];
-    // Windows of an unusual shape, only where the room is behind the page.
-    let shapes = [("-wide", 2560, 1080, 100), ("-tall", 1080, 1400, 100)];
+    // A small screen, and windows of an unusual shape, only where the room is behind the page.
+    let shapes = [("-low", 1280, 720, 100), ("-wide", 2560, 1080, 100), ("-tall", 1080, 1400, 100)];
     let mut game = Game::new(Settings::default());
     game.keep = false;
     game.aloud = true;
@@ -680,7 +680,7 @@ pub fn pictures(dir: &str) {
         }
         // A paper as it is put down, and what can be opened over the night.
         game.settings.look = Look::Room;
-        for (size, w, h, text) in sizes {
+        for (size, w, h, text) in sizes.into_iter().chain([("-low", 1366, 768, 100)]) {
             let mut night = n.clone();
             for (at, item) in crate::trial::show_all(&mut night).into_iter().enumerate() {
                 let mut p = Play::new(night.clone());

@@ -356,7 +356,9 @@ impl Play {
             let about = self.about_lengths(ui, cur, side, Align::Left);
             ui.c.text(&about, x, y + 10.0 * u);
             self.lengths(ui, cur, x, y + 52.0 * u);
-            if self.say_button(ui, cur, Rect::new(x, y + 82.0 * u, side, 46.0 * u)) {
+            // At the foot of the window, where it is for answers as well, however much you say.
+            let foot = (y + block - 52.0 * u).min(ui.c.h - 70.0 * u).max(y + 82.0 * u);
+            if self.say_button(ui, cur, Rect::new(x, foot, side, 46.0 * u)) {
                 *leave = Leave::Spoke;
             }
         }
@@ -430,6 +432,7 @@ impl Play {
                 *leave = Leave::Spoke;
             }
         }
-        y + 22.0 * u
+        // The button is as far from the edge as it is for pieces.
+        y + 20.0 * u
     }
 }
