@@ -647,14 +647,13 @@ line i.make.light
   when not told ink_on(kastep) = chin
   rank 3
   when after p.make.knows or after p.make
-  - When the light's off he hears nothing, and he complains about it.
+  - When the light's off he hears nothing, and he complains about it. When it's on, he has a little of your language.
+    remember knows_tefkot
     tone mocking
-    alt: He hears all of it. Sit up straight.
+    alt: He hears all of it, light or no light. Sit up straight.
       feel fear 1
       act warn
       remember hears_all
-  - Mr Tefkot does it before breakfast. He has a little of your language.
-    remember knows_tefkot
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
@@ -674,8 +673,9 @@ line i.make.light.ink
     tone warm
     alt: My chin is my own business.
       tone cold
-  - When the light's off Mr Tefkot hears nothing. When it's on, he has a little of your language.
+  - When the light's off he hears nothing, and he complains about it. When it's on, he has a little of your language.
     remember knows_tefkot
+    tone mocking
     alt: He hears all of it, light or no light. Sit up straight.
       feel fear 1
       act warn
@@ -1195,7 +1195,7 @@ line p.next_door
     tone warm
     alt: They're for a girl on my street.
       claim shoes_for(shoes) = neighbours_child
-  - My plate's the open sort, like hers. It was raining, and that shop had an awning.
+  - My own door ends on a vowel. The plate has four screws, and I put them in myself.
     claim plate(daulo) = open_plate
     tone warm
     alt: There's a birthday on the thirtieth.

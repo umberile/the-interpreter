@@ -219,12 +219,18 @@ mute >= 3          lines in a row of which you passed on nothing at all
 passed < 1         lines so far of which you passed on anything
 turn >= 10         clock >= 23:00     tape on        wanting WANT
 just claim P       just act X         just name [N]  just asked [SLOT]   just voice
+just tone X        just excuse        just accused
 not COND           COND or COND
 ```
 
 `P` is a claim that may have gaps: `where(tam, _)`, `where(tam, monday) = _`.
 `just ...` is about the last thing they heard, and makes the line a reaction.
 So does `mute`: everybody at the table can hear when you say nothing.
+`just tone X` is how you put it: the tone of any piece you just passed on. It is what
+makes a harder or a softer wording felt by whoever it was said to. `just excuse` is an
+answer of yours that explained a mistake away, `just accused` is any answer of yours to
+an accusation. An answer that owns up has `act apology`, a rude one `act insult`, so that
+the three can be told apart: `just voice` with one of these, or with `just excuse`.
 In endings only, `inspector: COND` and `prisoner: COND` look into either head.
 
 For something that is told both ways in one night (he is dead, he is alive; this is
@@ -239,7 +245,18 @@ say so.
 ### What happens as a line is said
 
 `shows ITEM`, `tape on|off`, `marks FLAG` (the speaker remembers), `moves FEEL N`
-(the speaker's own feeling), `ends`.
+(the speaker's own feeling), `turns away|back`, `ends`. A beat can have all of these
+but the last.
+
+Whoever has turned away says nothing and shows nothing until a beat of theirs says
+`turns back`. The other has the table meanwhile. If the other doesn't use it either,
+it is over by itself.
+
+`remember` belongs to a text and is for whoever hears it: under a translated piece, the
+listener, under a `reply` whoever asked, under a `quiet` the speaker. An option that
+claims nothing should at least be remembered, and the flag then needs a beat, a line or
+a paragraph that uses it. **An option nobody ever answers is a button that does
+nothing.**
 
 ### Quoting the night
 
@@ -294,6 +311,24 @@ Shown after someone hears something. `every N` turns; without it, once. Several
 `text`s take turns. This is how a player sees doubt before it becomes a question,
 so **every kind of clash must show**.
 
+The first beat of a person that fits is the only one shown, in the order of the file.
+So the particular ones come first, and those that react to `just ...` before those that
+wait for a flag.
+
+If each text has a gesture of its own, write them in pairs. `by`, `when`, `on`, `every`
+and what the beat does stand before the first text and hold for all of them:
+
+```
+beat i.facts
+  by inspector
+  on clash facts fresh
+  every 3
+  does reread
+  text She turns back a page, reads it, and turns forward again.
+  does glance
+  text She looks at you a little longer than the answer took.
+```
+
 `does` says what the figure at the table plays. Give every beat one of these (the
 text may say more than the figure can show):
 
@@ -319,6 +354,29 @@ ending trusted "The mill"
 ```
 
 The highest rank whose conditions hold. One ending must have no conditions.
+
+Paragraphs that several endings need are written once, before the first ending that
+uses them. Of a group only the first paragraph that fits is shown, so the heaviest
+stands first:
+
+```
+shared page
+  para The page has him alone that night. He had told you there were two of them.
+    only inspector: told at_mill(odile) = no
+    only prisoner: said at_mill(odile) = yes
+  para There is a question mark next to the time.
+    only inspector: suspects interpreter >= 4
+
+ending trusted "The mill"
+  para She thanks you.
+  use page
+```
+
+This is where a lie that was believed is paid for: `inspector: told` or `latest` for
+what she took from you, `prisoner: said` for what he had really said.
+
+A line `to interpreter` that `ends` the night has `marks last_word`, so that nothing is
+seen after the answer but the ending.
 
 ## Style
 

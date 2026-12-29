@@ -1279,8 +1279,16 @@ beat p.ninety
 beat p.carrier
   by prisoner
   when remembers knows_carrier
+  when just asked at_granary(clerk)
   does glance
   text He looks at your coat, very quickly, to see whether you knew.
+
+beat p.awning
+  # What the whole town turned on, and why his name is on that side of it.
+  by prisoner
+  when just claim shared_by(town) = door_plate
+  does look_down
+  text He tells the bowl how his own door came to end on a vowel. It was raining, and that shop had an awning.
 
 beat p.paper_price
   by prisoner

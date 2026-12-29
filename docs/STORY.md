@@ -48,7 +48,7 @@ This is why Marrel was divided the way it was, and it has to sound as foolish in
 
 Before the war both countries kept a plate office in Marrel, two windows on the same street. A household paid three crowns, once, and got an enamel plate with its name for the door. You went to whichever window had the shorter queue. The Haskan window had a bench. The Veluan window had an awning. Each enameller used his own country's spelling, so the Haskan window shut the end of a name with a hard sound and the Veluan window left it open. PENNASH and PENNAO are one family. So are NUPETH and NUPEO. Two sisters on Mill Lane divided a house, bought their plates a week apart, and ended up with one of each.
 
-A plate therefore records where somebody stood in a queue, in some cases two generations ago. It says nothing about descent, belief, looks or which language is spoken in the kitchen. The game must make the player see this on the first night, from the mouths of the two people at the table (exchange 13). Daulo came down from the hills fifteen years ago and bought an open plate because it was raining. Kastep proposed sorting a town by it.
+A plate therefore records where somebody stood in a queue, in some cases two generations ago. It says nothing about descent, belief, looks or which language is spoken in the kitchen. The game must make the player see this on the first night, from the two people at the table (exchange 13, which the built night folds into the question about the ninth). Daulo came down from the hills fifteen years ago and bought an open plate because it was raining. Kastep proposed sorting a town by it.
 
 In what follows, "Haskan plate" and "Veluan plate" mean that and nothing more.
 
@@ -1468,6 +1468,29 @@ Each follows from what is believed when the signature is reached, or earlier if 
 - **F. A form for the family.** *`inspector: believes alive(clerk) = no`.* She has a form for it, and nobody to send it to. "You're from there. | How would you put it, if there were somebody?" You dictate your own brother's death notice, and she writes it down, and reads it back to you with the light on. Under "last seen" she writes a date, and it isn't one that anybody has mentioned tonight. *She didn't say why.* (It is 13 Tenth, the day of the seven o'clock soup.)
 
 If none of these holds, she reads the time off the wall, closes the folder and thanks you both. Night two then opens on her oldest unanswered question.
+
+### The night as it is built
+
+`content/` is shorter than the plan above and goes its own way in places. Where they differ, `content/` is right.
+
+- **Folded together.** Exchange 13 is no longer an exchange. She says how the town was shared out, and that ninety-odd families are waiting, in the breath before she asks who was in the granary. He tells the bowl about the rain and the awning, and nobody has to translate it. The question about who lives next door comes up over the shoes, if you ask it. What she thinks of twelve sacks she tells her pencil.
+- **The stove.** When she has said that she'll fill the kettle, she goes, and she stays at the tap with her back to the table until he has made his offer and you have answered him. She hears that something was said and not what.
+- **Owning up, explaining, cheek.** Whenever she asks you about something that doesn't fit, one answer owns up, one explains it away and, where it suits, one is rude. She writes an explanation down and leaves a line free under it. After the second she starts a column for you and asks what to put at the top. Whatever you say goes there, and is still there at the end. What you own up to she doesn't write down.
+- **How you put it.** A harder or colder wording than the one you were given is felt by whoever it was for, and a kinder one too. He remembers how you have been to him when he makes his offer: the warm one, the one about the drawer and the cold one are the same bargain.
+
+**What a lie leaves behind.** The title of the ending says what she believes about Ebbin. What stands under it depends on the rest:
+
+| On the last page | Because |
+|---|---|
+| What the page says and he never did: a brother or a clerk who was in on it, a place across the line, one man in the granary instead of two, his own letters on the receipt, no callers, sacks nobody counted, no hurry, an aunt | You put it there, and she believed it to the end |
+| The shoes: in the drawer when he thinks they are going, going when he thinks they aren't, labelled for a girl he didn't mention, a child he has never heard of | One of the two was told something else |
+| Him at the door: whistling down the cellar steps, asking for his coat, ten fingers for ten months, a form eight, a pat for the heater | He believes what you told him |
+| The folder, the column, question marks, a small tick | How often you were caught, how you answered, how much she doubts, and that you owned up |
+| On the stairs | What was agreed at the kettle, and whether you kept it |
+
+A night on which everything was passed on shows none of the first four. A player who says at once whose brother he is gets *Two Ns* only while she has no reason to look twice. If she has put a contradiction to them, or doubts them badly enough, she keeps the tape instead, and it is Mr Tefkot's ending with your surname on the label and a small 2 after it.
+
+An open end, for whoever writes night two: somebody told that they were ten months, or that the clerk is across the hall, or that the shoes are on their way, will find out.
 
 ## 7. Six tempting lies on night one
 

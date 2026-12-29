@@ -247,6 +247,8 @@ ending tefkot "Mr Tefkot, at six"
     only inspector: remembers told_first
   para On the label, under the date, she has written the word "no" and the time you said it.
     only inspector: remembers said_no
+  para Your surname is on the label too, with a small 2 after it.
+    only inspector: remembers is_brother
   use later
   para "He'll follow about half," she says when she comes out. "I'd like the other half from you before he's had it. Half past five."
 
