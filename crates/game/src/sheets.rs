@@ -83,8 +83,12 @@ impl Play {
             *leave = Leave::Quit;
         }
         self.cursor = ui.end_menu();
-        let s = ui.style(ITALIC, 15.0, ink::SOFT);
-        ui.text_center("The night is saved after everything you say.", s, r.x, r.y + 341.0 * u, r.w);
+        let (note, c) = match &self.trouble {
+            None => ("The night is saved after everything you say.".to_string(), ink::SOFT),
+            Some(why) => (format!("The night could not be saved. {why}"), ink::RED),
+        };
+        let s = ui.style(ITALIC, 15.0, c);
+        ui.text_center(&note, s, r.x, r.y + 341.0 * u, r.w);
         close
     }
 

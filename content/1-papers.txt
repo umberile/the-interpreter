@@ -1,0 +1,150 @@
+# SPOILERS. What is written down, and what each of them already carries in their head.
+#
+# The words under a paper are the words on it, exactly. Papers are in Haskan: the
+# inspector learns from them, you can read them, and the prisoner can only follow the
+# figures and the names. "known" says who starts the night having read it. A paper comes
+# on to the table when a line "shows" it, and from then on you can open it at any time.
+
+# ---------------------------------------------------------------- the folder, night one
+
+# Typed, on cheap paper, no signature. She gives it little weight: sure 30.
+# Two things in it are worth a second look on later nights, and nobody mentions them
+# tonight: the phrase "with a warm hand", and that it knew the day.
+paper p_letter "the unsigned letter" "somebody who does not sign"
+  known inspector
+  sure 30
+  - Marrel, 14 First. Postmark: Station ward, 15 First.
+  - The weighmaster D. Oraume drew relief flour on five ration cards for families that do not exist.
+    claim accused_of(daulo) = 5
+    claim false_cards(early_weeks) = 5
+    claim false_cards(later_weeks) = 5
+    lie
+  - Three persons to a card, every seventh day, Fourth to Tenth.
+    claim heads(false_card) = 3
+  - He sold it with a warm hand.
+  - He will cross by market pass on the 24th. A resident.
+
+# A printed form filled in by hand. The top third is folded under, and stays folded.
+paper p_receipt "the receipt for the bread book" "the duty desk"
+  known inspector
+  - One register, four wards, 38 pages.
+  - Due 06:00. Handed in 06:20, 10 Tenth.
+    claim arrived(book) = 06:20
+  - Brought by: E.P.
+    claim initialled(receipt) = someone_ep
+    claim carried(book) = someone_ep
+  - The P is smeared, left to right.
+  - The top of the form is folded under.
+
+# Never shown on night one, and no line may quote it. It is what is under the fold.
+paper p_fold "the folded part of the receipt" "the duty desk"
+  known inspector
+  - Received by the duty officer: Kastep.
+    claim received(book) = kastep
+
+# A photographic copy, in a square careful hand. The pencil is a different hand.
+paper p_foot "the last page of the bread book" "the granary"
+  known inspector
+  - Pump ward. Shut plates 103. Open plates 109. Together 212.
+    claim households(foot) = 103
+  - I certify that every household in this book is living and draws its bread at this store.
+  - D. Oraume, weighmaster. 05:45.
+    claim signed(certificate) = 05:45
+    claim trade(daulo) = weighmaster
+  - In pencil: went on the carts, 102.
+    claim households(carts) = 102
+
+# Handwritten by a sergeant who does not like filling in forms.
+paper p_slip "the barrier slip" "the barrier sergeant"
+  known inspector
+  - Oraume, D. Storeman. Born on a farm.
+    claim trade(daulo) = storeman
+  - Pump Row 5, Marrel.
+    claim home(daulo) = pump_row_5
+  - Dependants: none.
+    claim children(daulo) = 0
+  - Market pass 3318. Second time this month: 15th, 24th.
+  - On him: 62 crowns, a tin, a pencil (short), child's shoes, 1 pair, new.
+    claim shoes_for(shoes) = child
+  - Said "What kept you?" Asked was there a form.
+
+# She slides the tin across only when she has begun to doubt you. The lid is in Veluan, so
+# you can read it and she can't: that is why it has no claim. If you read her something
+# else, she puts Mr Tefkot's note beside it.
+paper p_lid "the lid of the tin" "a chemist across the line"
+  - Liquorice, for the chest. Not more than six a day.
+
+paper p_tin "Mr Tefkot's note about the tin" "Mr Tefkot"
+  known inspector
+  - One tin. On the lid, in Veluan: Liquorice, for the chest. Not more than six a day.
+    claim lid(tin) = liquorice
+  - I have counted four. Whether he began with six I cannot say.
+
+# ---------------------------------------------------------------- what she carries
+
+# On purpose without a single claim. She was there, she will not say so, and nothing she
+# remembers from that morning may ever be a side of a clash: the game would have to show
+# it. It works through conditions and beats only (the light goes off, the tea is made).
+memory k_morning "the morning of the tenth"
+  known inspector
+  - A young man brought the book up the hill, out of breath, and gave me a number.
+
+# ---------------------------------------------------------------- what he carries
+
+memory d_store "the store"
+  known prisoner
+  - I weighed it out.
+    claim trade(daulo) = weighmaster
+    claim false_cards(early_weeks) = 5
+    claim false_cards(later_weeks) = 14
+    claim heads(false_card) = 3
+    claim sacks(total) = 30
+    claim in_on_it(clerk) = yes
+    claim worked_with(daulo) = clerk
+  - My uncle's farm.
+    claim herd(uncle) = 14
+    claim who_is(runoa) = cow
+
+memory d_ninth "the night of the ninth"
+  known prisoner
+  - The three of us, if you count the cat.
+    claim at_granary(clerk) = yes
+    claim at_granary(siffosh) = yes
+    claim at_granary(luamo) = yes
+    claim callers(ninth_night) = 2
+    claim left(cat) = 22:00
+    claim carried(book) = clerk
+    claim initialled(receipt) = clerk
+    claim signed(certificate) = 05:45
+    claim lost_to(old_book) = stove
+
+memory d_clerk "the clerk"
+  known prisoner
+  - I had supper with him three days ago.
+    claim who_is(ebbin) = clerk
+    claim called(clerk, autumn) = ebbin
+    claim kin(ebbin, interpreter) = brother
+    claim family(clerk) = pennash
+    claim hand(clerk) = left
+    claim like(ebbin) = clever
+    claim like(ebbin) = idle
+    claim like(ebbin) = neat_hand
+    claim alive(clerk) = yes
+    claim became(clerk) = new_name
+    claim last_seen(clerk) = three_days
+    claim knows_where(daulo) = yes
+    claim where(clerk, now) = steps_7
+
+memory d_home "his own door"
+  known prisoner
+  - Pump Row, number five.
+    claim home(daulo) = pump_row_5
+    claim home_by(daulo) = birthday
+    claim next_door(daulo) = mother
+    claim plate(daulo) = open_plate
+    claim children(daulo) = 0
+    claim shoes_for(shoes) = zue
+    claim wanted_by(shoes) = birthday
+    claim send_to(shoes) = pump_row_5
+    claim met(daulo, interpreter) = no
+    claim lid(tin) = liquorice

@@ -8,6 +8,7 @@ use std::time::Instant;
 use interp_gfx::*;
 use interp_sim::players::{Player, play_many};
 use interp_sim::*;
+use interp_stage::{Detail, Quality};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -20,7 +21,7 @@ use crate::content;
 use crate::ears::Ears;
 use crate::play::*;
 use crate::room::Scene;
-use crate::save::{self, Look, Settings};
+use crate::save::{self, Found, Look, Settings};
 use crate::ui::*;
 use crate::voices::Cue;
 
@@ -29,6 +30,18 @@ enum Screen {
     Intro,
     Play(Box<Play>),
     Ending(Box<Play>),
+}
+
+/// After a new page or an open sheet, buttons wait this long, so that the second half
+/// of a double click does not press what has just appeared under it.
+const HOLD: f32 = 0.35;
+
+/// The night there is to go back to.
+enum Saved {
+    Nothing,
+    Night(Box<Night>),
+    /// There was one, but it cannot be played. Says why.
+    Lost(&'static str),
 }
 
 pub struct Game {
@@ -43,6 +56,9 @@ pub struct Game {
     quit: bool,
     /// The settings are open on top of whatever is there.
     options: bool,
+    /// Looked up when the title page appears.
+    saved: Option<Saved>,
+    hold: f32,
     spots: Vec<(u64, Rect)>,
     /// Tests must not touch the player's own saves.
     keep: bool,
@@ -50,6 +66,8 @@ pub struct Game {
     aloud: bool,
     /// Whether there is a picture of the room. Without one, a night is words alone.
     pub room: bool,
+    /// How far it is with getting ready, 0 to 1.
+    pub loading: f32,
     /// For the ears, since the last frame.
     cues: Vec<Cue>,
 }
@@ -66,22 +84,52 @@ impl Game {
             cursor: Cursor::default(),
             quit: false,
             options: false,
+            saved: None,
+            hold: 0.0,
             spots: vec![],
             keep: true,
             aloud: false,
             room: false,
+            loading: 1.0,
             cues: vec![],
         }
     }
 
+    /// See what there is to go on with, and put it aside if it is of no use.
+    fn find_saved(&self) -> Saved {
+        if !self.keep {
+            return Saved::Nothing;
+        }
+        let why = match save::load_night(self.content) {
+            Found::Nothing => return Saved::Nothing,
+            Found::Older => "The saved night belongs to an earlier version of the game and cannot be continued.",
+            Found::Night(c) => match Night::replay(self.script.clone(), &c) {
+                Ok(n) => return Saved::Night(Box::new(n)),
+                Err(_) => "The saved night is damaged and cannot be continued.",
+            },
+            Found::Damaged => "The saved night is damaged and cannot be continued.",
+        };
+        save::set_aside();
+        Saved::Lost(why)
+    }
+
     /// Run one frame. Returns the picture and whether another is wanted soon.
     pub fn frame(&mut self, fonts: &[Font], w: f32, h: f32, dt: f32, input: Input) -> (Canvas, bool) {
+        if matches!(self.screen, Screen::Title) && self.saved.is_none() {
+            self.saved = Some(self.find_saved());
+        }
         let mut ui = Ui::new(w, h, fonts, input, self.settings.text, dt, &mut self.warm);
         if ui.key(Key::Bigger) || ui.key(Key::Smaller) {
             self.settings.text = (self.settings.text + if ui.key(Key::Bigger) { 10 } else { -10 }).clamp(70, 170);
             if self.keep {
                 self.settings.store();
             }
+        }
+        if self.hold > 0.0 {
+            self.hold -= dt;
+            ui.moving = true;
+            ui.input.clicked = false;
+            ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
         }
         let mut next = None;
         let options = self.options;
@@ -105,8 +153,17 @@ impl Game {
                 ui.u = ui.small();
                 let u = ui.u;
                 let mut y = book::title(&mut ui);
-                let saved = if self.keep { save::load_night(self.content) } else { None };
-                let n = if saved.is_some() { 4.0 } else { 3.0 };
+                let (go, lost) = match &self.saved {
+                    Some(Saved::Night(n)) if n.over() => (Some("How the night ended"), None),
+                    Some(Saved::Night(_)) => (Some("Go on with the night"), None),
+                    Some(Saved::Lost(why)) => (None, Some(*why)),
+                    _ => (None, None),
+                };
+                if let Some(why) = lost {
+                    let s = ui.style(ITALIC, 19.0, ink::RED);
+                    y += ui.text_center(why, s, 40.0 * u, y - 14.0 * u, w - 80.0 * u);
+                }
+                let n = if go.is_some() { 4.0 } else { 3.0 };
                 let step = ((h - 24.0 * ui.fit - y) / n).min(62.0 * u);
                 ui.begin_menu(self.cursor);
                 let mut b = |ui: &mut Ui, n: u64, label: &str| {
@@ -114,18 +171,19 @@ impl Game {
                     y += step;
                     ui.button(id(&[n]), r, label, "", false)
                 };
-                if let Some(c) = saved {
-                    if b(&mut ui, 100, "Go on with the night") {
-                        if let Ok(n) = Night::replay(self.script.clone(), &c) {
-                            next = Some(Screen::Play(Box::new(Play::new(n))));
-                        } else if self.keep {
-                            save::forget_night();
-                        }
-                    }
-                    if b(&mut ui, 101, "Begin again") {
-                        next = Some(Screen::Intro);
-                    }
-                } else if b(&mut ui, 101, "Begin") {
+                if go.is_some_and(|name| b(&mut ui, 100, name))
+                    && let Some(Saved::Night(n)) = self.saved.take()
+                {
+                    let over = n.over();
+                    let mut p = Box::new(Play::new(*n));
+                    next = Some(if over {
+                        p.settle();
+                        Screen::Ending(p)
+                    } else {
+                        Screen::Play(p)
+                    });
+                }
+                if b(&mut ui, 101, if go.is_some() { "Begin again" } else { "Begin" }) {
                     next = Some(Screen::Intro);
                 }
                 if b(&mut ui, 104, "Settings") {
@@ -151,6 +209,14 @@ impl Game {
                     next = Some(Screen::Title);
                 }
             }
+            // Nobody sits down in a room that is not there yet.
+            Screen::Play(_) if look == Look::Room && self.loading < 1.0 => {
+                book::inking(&mut ui, self.loading);
+                ui.moving = true;
+                if ui.key(Key::Escape) {
+                    next = Some(Screen::Title);
+                }
+            }
             Screen::Play(p) => {
                 p.aloud = self.aloud;
                 p.look = look;
@@ -159,10 +225,10 @@ impl Game {
                 match leave {
                     Leave::Stay => {}
                     Leave::Spoke => {
-                        match p.night.over() {
-                            _ if !self.keep => {}
-                            true => save::forget_night(),
-                            false => save::store_night(self.content, &p.night.choices),
+                        // Kept when it is over too, until another begins: the ending can be read again.
+                        if self.keep {
+                            let kept = save::store_night(self.content, &p.night.choices);
+                            p.trouble = kept.err().map(|e| e.to_string());
                         }
                         ui.moving = true;
                     }
@@ -180,6 +246,9 @@ impl Game {
                 // The notebook can still be read when it is over.
                 if p.frame(&mut ui) != Leave::Stay {
                     next = Some(Screen::Title);
+                }
+                if p.sheet == Sheet::None {
+                    self.hold = HOLD;
                 }
             }
             Screen::Ending(p) => {
@@ -218,6 +287,7 @@ impl Game {
         }
         if options != self.options {
             self.cursor = Cursor::default();
+            self.hold = HOLD;
         }
         let moving = ui.moving || next.is_some() || options != self.options;
         self.spots = std::mem::take(&mut ui.spots);
@@ -227,6 +297,8 @@ impl Game {
             self.cues.push(Cue::Hush);
             self.cues.push(Cue::Tape(false));
             self.screen = s;
+            self.saved = None;
+            self.hold = HOLD;
             self.page = 0;
             self.cursor = Cursor::default();
             self.warm.clear();
@@ -250,6 +322,7 @@ impl Game {
     pub fn scene(&self, w: f32, h: f32) -> Option<Scene<'_>> {
         let (fit, u) = units(w, h, self.settings.text);
         match &self.screen {
+            Screen::Play(_) if self.loading < 1.0 => None,
             Screen::Play(p) if p.look == Look::Room && !matches!(p.sheet, Sheet::Notebook | Sheet::Folder) => {
                 Some(p.scene(w, h, u / fit))
             }
@@ -360,6 +433,11 @@ impl App {
             self.pressed = Instant::now();
             input.keys.push(Key::Enter);
         }
+        // The room gets ready while the title is read.
+        if let Some(b) = &mut s.backdrop {
+            let ready = b.ready();
+            (self.game.room, self.game.loading) = (ready.is_some(), ready.unwrap_or(1.0));
+        }
         let begun = Instant::now();
         let (c, moving) = self.game.frame(&self.fonts, size.width as f32, size.height as f32, dt, input);
         if self.until.is_some() {
@@ -380,7 +458,7 @@ impl App {
                 let mut due = None;
                 let clear = match (self.game.scene(window.0, window.1), &mut s.backdrop) {
                     (Some(scene), Some(b)) => {
-                        b.print(&s.gpu, &view, window, &scene);
+                        b.print(&s.gpu, &view, window, &scene, false);
                         due = b.due();
                         None
                     }
@@ -457,10 +535,9 @@ impl ApplicationHandler for App {
         let surface = wgpu_surface::Held::new(&gpu, surface.expect("no surface to draw on"), size.width, size.height)
             .expect("this graphics device cannot draw to the window");
         let painter = Painter::new(&gpu, surface.view_format);
-        // The still picture stands in for the room only when it is asked for.
-        let backdrop = std::env::args().any(|a| a == "--room").then(|| Backdrop::still(&gpu, surface.view_format));
-        let backdrop = backdrop.flatten();
-        self.game.room = backdrop.is_some();
+        // On request there are only words, for machines that have trouble with the picture.
+        let backdrop = (!std::env::args().any(|a| a == "--words"))
+            .then(|| Backdrop::new(&gpu, surface.view_format, (size.width, size.height), Detail::Auto));
         self.screen = Some(Screenful { window, gpu, surface, painter, backdrop });
         self.apply_full();
         self.wake();
@@ -576,7 +653,8 @@ pub fn pictures(dir: &str) {
     println!("drawing with {}", gpu.name());
     let fonts = fonts();
     let mut painter = Painter::new(&gpu, FORMAT);
-    let mut backdrop = Backdrop::still(&gpu, FORMAT);
+    let mut backdrop = Some(Backdrop::new(&gpu, FORMAT, (1920, 1080), Detail::Fixed(Quality::Medium)));
+    backdrop.as_mut().unwrap().wait();
     // Only some of them, when their names are given.
     let only: Vec<String> = std::env::args().skip(3).collect();
     let mut shoot = |name: &str, game: &mut Game, w: u32, h: u32, text: i32| {
@@ -604,7 +682,7 @@ pub fn pictures(dir: &str) {
         let view = t.create_view(&Default::default());
         let clear = match (game.scene(wf, hf), &mut backdrop) {
             (Some(scene), Some(b)) => {
-                b.print(&gpu, &view, (wf, hf), &scene);
+                b.print(&gpu, &view, (wf, hf), &scene, true);
                 None
             }
             _ => Some(ink::INK),
@@ -1223,6 +1301,68 @@ mod tests {
 
     /// A line has the colour of its language wherever it is written, and the red light goes on with the
     /// words that say so.
+    /// The first turn of some night that has what you ask for.
+    fn turn_with(f: impl Fn(&interp_sim::Current) -> bool) -> Night {
+        let script = crate::trial::writing();
+        for seed in 0..60 {
+            let mut d = players::Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while let Some(c) = &n.current {
+                if f(c) {
+                    return n;
+                }
+                let c = players::choose(Player::Random, &n, &mut d);
+                n.choose(&c).unwrap();
+            }
+        }
+        panic!("no such turn in sixty nights");
+    }
+
+    #[test]
+    fn the_buttons_work_while_they_talk() {
+        let fonts = fonts();
+        for look in [Look::Room, Look::Text] {
+            for (button, sheet) in [(2, Sheet::Menu), (3, Sheet::Notebook)] {
+                let mut g = game(100, look, None);
+                g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
+                g.frame(&fonts, 1600.0, 900.0, 0.1, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                let (_, r) = *g.spots.iter().find(|(k, _)| *k == id(&[button])).expect("no such button");
+                let mouse = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+                g.frame(&fonts, 1600.0, 900.0, 0.0, Input { mouse, clicked: true, ..Default::default() });
+                let Screen::Play(p) = &g.screen else { panic!("not at the table") };
+                assert_eq!(p.sheet, sheet);
+                assert!(!p.choosing() && p.seen == 0, "the talk was skipped");
+            }
+        }
+    }
+
+    #[test]
+    fn a_whisper_can_be_chosen_by_keys() {
+        let fonts = fonts();
+        let n = turn_with(|c| c.replies.is_empty() && !c.quiet.is_empty());
+        let (turns, pieces) = (n.choices.len(), n.current.as_ref().unwrap().pieces.len());
+        for look in [Look::Room, Look::Text] {
+            let mut g = game(100, look, None);
+            let mut p = Play::new(n.clone());
+            p.settle();
+            g.screen = Screen::Play(Box::new(p));
+            let mut keys = vec![Key::Right; pieces];
+            keys.extend([Key::Down, Key::Enter]);
+            for k in keys {
+                g.frame(
+                    &fonts,
+                    1600.0,
+                    900.0,
+                    0.02,
+                    Input { mouse: (-9.0, -9.0), keys: vec![k], ..Default::default() },
+                );
+            }
+            let Screen::Play(p) = &g.screen else { panic!("not at the table") };
+            assert_eq!(p.night.choices.len(), turns + 1);
+            assert!(matches!(p.night.choices.last(), Some(Choice::Render { quiet: Some(0), .. })), "{look:?}");
+        }
+    }
+
     #[test]
     fn both_looks_print_the_same_colours() {
         let fonts = fonts();

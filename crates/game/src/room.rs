@@ -61,25 +61,22 @@ impl View {
     }
 }
 
-/// What the stage has to know to print the room behind the page. The still picture that stands in for
-/// it uses only the view.
-#[allow(dead_code)]
+/// What the stage has to know to print the room behind the page.
 pub struct Scene<'a> {
     pub view: View,
     pub night: &'a Night,
+    /// Which night this is, and for how long it has been in sight.
+    pub number: u64,
+    pub time: f64,
     /// How many moments are over; the next one is going on now.
     pub seen: usize,
-    /// Seconds since it began, how long it takes, and when each of its words comes.
+    /// Seconds since it began, and how it sounds, if somebody can be heard.
     pub into: f32,
-    pub length: f32,
-    pub words: Vec<f32>,
-    /// The two of them are waiting for you.
-    pub choosing: bool,
-    /// She has caught you, and both papers are on the table.
-    pub caught: bool,
-    pub taping: bool,
+    pub saying: Option<&'a crate::voices::Saying>,
     /// Where the player is looking, -1 to 1 across and down.
     pub glance: (f32, f32),
+    /// How far the picture is inked over, 0 to 1: a menu is open.
+    pub veil: f32,
 }
 
 /// A caption: words, whose side they are on, and the mark beside them.
@@ -157,22 +154,16 @@ impl Play {
     }
 
     pub fn scene(&self, w: f32, h: f32, text: f32) -> Scene<'_> {
-        let now = self.night.moments.get(self.seen);
         Scene {
             view: View::of(w, h, text),
             night: &self.night,
+            number: self.number,
+            time: self.time,
             seen: self.seen,
             into: self.into,
-            length: now.map_or(0.0, |m| self.length(m)),
-            words: match now.map(|m| (m, &m.what)) {
-                Some((m, Event::Said { pieces, .. } | Event::Told { pieces, .. })) => self.arrivals(m, pieces).concat(),
-                Some((m, Event::Voice { words, .. })) => self.arrivals(m, std::slice::from_ref(words)).concat(),
-                _ => vec![],
-            },
-            choosing: self.choosing(),
-            caught: self.caught(),
-            taping: self.taping(),
+            saying: self.saying.as_ref(),
             glance: self.glance,
+            veil: if self.sheet == Sheet::Menu { 0.45 } else { 0.0 },
         }
     }
 

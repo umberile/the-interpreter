@@ -36,6 +36,10 @@ pub struct Play {
     pub seen: usize,
     /// Seconds into showing the latest one.
     pub into: f32,
+    /// Seconds this night has been in sight, and which night it is: no two have the same number, not even
+    /// the same night taken up again. For the people in the room, who live between the moments too.
+    pub(crate) time: f64,
+    pub(crate) number: u64,
     picks: Vec<Pick>,
     pub(crate) quiet: Option<u8>,
     pub(crate) reply: Option<u8>,
@@ -67,6 +71,8 @@ pub struct Play {
     pub(crate) clock_end: f32,
     /// For pictures and tests: time stands still.
     still: bool,
+    /// Why the night could not be saved, if it could not.
+    pub trouble: Option<String>,
     /// Whether anybody can be heard.
     pub aloud: bool,
     pub cues: Vec<Cue>,
@@ -74,6 +80,8 @@ pub struct Play {
     pub(crate) saying: Option<Saying>,
     begun: Option<usize>,
 }
+
+static NIGHTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Seconds that a page has to be there before a press can mean it.
 const CALM: f32 = 0.5;
@@ -214,6 +222,8 @@ impl Play {
             look: Look::Text,
             seen: 0,
             into: 0.0,
+            time: 0.0,
+            number: NIGHTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             picks: vec![],
             quiet: None,
             reply: None,
@@ -232,6 +242,7 @@ impl Play {
             links: Rect::default(),
             clock_end: 0.0,
             still: false,
+            trouble: None,
             aloud: false,
             cues: vec![],
             saying: None,
@@ -374,6 +385,7 @@ impl Play {
         if self.sheet != Sheet::None || self.still {
             return;
         }
+        self.time += ui.dt as f64;
         let (x, y) = (ui.input.mouse.0 / ui.c.w * 2.0 - 1.0, ui.input.mouse.1 / ui.c.h * 2.0 - 1.0);
         if self.look == Look::Room && !self.choosing() && x.abs() <= 1.0 && y.abs() <= 1.0 {
             let k = 1.0 - (-ui.dt * 3.0).exp();

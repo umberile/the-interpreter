@@ -187,6 +187,19 @@ pub fn title(ui: &mut Ui) -> f32 {
     y + size * 1.12 + 74.0 * u
 }
 
+/// While the room is still being cut. Usually that is over before anybody has read the introduction.
+pub fn inking(ui: &mut Ui, done: f32) {
+    let (w, h) = (ui.c.w, ui.c.h);
+    ui.u = ui.small();
+    let u = ui.u;
+    let s = ui.style(FELL_ITALIC, 26.0, ink::PLAIN);
+    ui.text_center("The room is being printed.", s, 0.0, h * 0.5 - 40.0 * u, w);
+    let long = 300.0 * u;
+    let x = (w - long) * 0.5;
+    ui.rule(x, x + long, h * 0.5 + 16.0 * u, 1.8 * u, ink::RULE, 402);
+    ui.rule(x, x + long * done.clamp(0.02, 1.0), h * 0.5 + 16.0 * u, 5.0 * u, ink::AMBER, 401);
+}
+
 /// The lamp over the table and the light it throws, as the picture has it.
 fn lamp(ui: &mut Ui, x: f32, y: f32, f: f32) {
     let c = &mut ui.c;

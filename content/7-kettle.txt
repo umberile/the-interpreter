@@ -1,0 +1,556 @@
+# SPOILERS. Night one: a pair of shoes, a kettle, and what he offers while her back is turned.
+
+line i.shoes
+  # The third thing he cares about tonight, and the only one she can give him.
+  by inspector
+  serves be_fair
+  rank 1
+  when turn >= 22 or after i.where or after i.where.known or after i.where.yours or after i.died or after i.receipt.yours
+  shows p_slip
+  - You had a pair of child's shoes on you, new. The slip says you have no children.
+    claim children(daulo) = 0
+    soft: You had a pair of child's shoes on you.
+      means nothing
+    alt: You had a pair of child's shoes on you. The slip says they're stolen.
+      act threat
+  - Who are the shoes for?
+    ask shoes_for(shoes)
+    soft: I wondered about the shoes.
+    alt: Careful with this one. Who are the shoes for?
+      ask shoes_for(shoes)
+      act warn
+      feel trust 1
+
+line p.shoes
+  # A lie so thin that the player will want to help it.
+  by prisoner
+  answers shoes_for(shoes)
+  - They're mine. I had smaller feet before the winter.
+    claim shoes_for(shoes) = daulo
+    lie
+    soft: A friend asked me to get them.
+      means nothing
+      act dodge
+    alt: They're for my daughter.
+      claim shoes_for(shoes) = own_child
+    alt: They're for a girl on my street.
+      claim shoes_for(shoes) = neighbours_child
+  - There's a birthday on the thirtieth.
+    claim wanted_by(shoes) = birthday
+    soft: Somebody's waiting for them.
+      means nothing
+    alt: Keep the shoes. I don't want any trouble.
+      remember gave_up_shoes
+
+line p.shoes.stolen
+  # You told him the slip says so. He has the change in his pocket to prove it.
+  by prisoner
+  answers shoes_for(shoes)
+  when just act threat
+  rank 2
+  - Stolen? I counted the money out twice.
+    show anger
+    soft: I paid for those.
+    alt: Put down stolen, then. I've had worse put down.
+      tone cold
+    alt: They're for my daughter.
+      claim shoes_for(shoes) = own_child
+  - There's a birthday on the thirtieth.
+    claim wanted_by(shoes) = birthday
+    soft: Somebody's waiting for them.
+      means nothing
+    alt: Keep the shoes. I don't want any trouble.
+      remember gave_up_shoes
+
+line p.shoes.careful
+  # You told him to be careful with this one, and this is him being careful.
+  by prisoner
+  answers shoes_for(shoes)
+  when just act warn
+  rank 2
+  - Shoes? They came with the coat.
+    act dodge
+    soft: I couldn't say, about the shoes.
+      act dodge
+    alt: They're for a girl on my street.
+      claim shoes_for(shoes) = neighbours_child
+    alt: They're for my daughter.
+      claim shoes_for(shoes) = own_child
+  - There's a birthday on the thirtieth.
+    claim wanted_by(shoes) = birthday
+    soft: Somebody's waiting for them.
+      means nothing
+    alt: Keep the shoes. I don't want any trouble.
+      remember gave_up_shoes
+
+line p.shoes.again
+  # The second time, he gives you something that is not for her.
+  by prisoner
+  answers shoes_for(shoes)
+  when after p.shoes or after p.shoes.stolen or after p.shoes.careful
+  rank 3
+  - Mine. They pinch.
+    claim shoes_for(shoes) = daulo
+    lie
+    soft: I've said all I know about shoes.
+      means instead
+      act dodge
+    alt: They're for a girl on my street.
+      claim shoes_for(shoes) = neighbours_child
+    alt: They're for my daughter.
+      claim shoes_for(shoes) = own_child
+  - She'll be five on the thirtieth. Don't pass that on.
+    claim wanted_by(shoes) = birthday
+    remember passed_on
+    soft: Don't make a fuss about it.
+      means nothing
+    alt: I'd like them back, if it's all the same.
+
+line i.daughter
+  # The slip has been open on the table since she asked.
+  by inspector
+  on clash facts on children(daulo) paper
+  when not after i.daughter
+  rank 5
+  - You told me the shoes were for your daughter. The slip says you have no children.
+    said shoes_for(shoes) = own_child
+    soft: The slip doesn't mention a daughter.
+      means nothing
+    alt: She has written down a daughter. Is there one?
+      ask children(daulo)
+      act coach
+  - Have you a child, yes or no?
+    ask children(daulo)
+    soft: Is there a child?
+    alt: How old is your daughter?
+      ask age(own_child)
+
+line p.age
+  # A daughter he has never met is about to have a birthday.
+  by prisoner
+  answers age(own_child)
+  - How old is who?
+    soft: I'd have to think.
+      act dodge
+    alt: Five, on the thirtieth.
+      claim age(own_child) = 5
+      claim shoes_for(shoes) = own_child
+    alt: I haven't a daughter. They're for a girl on my street.
+      claim children(daulo) = 0
+      claim shoes_for(shoes) = neighbours_child
+  - Which of you two has given me a daughter?
+    claim children(daulo) = 0
+    show laughing
+    soft: I think we've been talking about two different things.
+      means nothing
+    alt: I don't like to talk about family.
+
+line p.children
+  # For a player who warned him, or asked it straight.
+  by prisoner
+  answers children(daulo)
+  - None. I've a whistle and half a landing.
+    claim children(daulo) = 0
+    soft: Not that I've been told.
+      means nothing
+      act dodge
+    alt: One. She isn't on the form.
+      claim children(daulo) = 1
+  - Can't a man buy shoes? The shop didn't ask.
+    soft: It's only a pair of shoes.
+    alt: I didn't want the whole building to know.
+
+line p.children.never
+  # "You told me the shoes were for your daughter." He never did.
+  by prisoner
+  on clash misquote on shoes_for(shoes)
+  urgent
+  rank 4
+  - What daughter? I never said a daughter.
+    deny $a
+    show laughing
+    soft: I don't think I said that.
+      means nothing
+    alt: Yes. My daughter.
+      yes
+      claim shoes_for(shoes) = own_child
+  - There's a girl on my street. She's all feet.
+    claim shoes_for(shoes) = neighbours_child
+    soft: The shoes are for somebody small.
+      means nothing
+    alt: I don't like to talk about family.
+  quiet: You've a daughter until ten o'clock.
+    act coach
+    remember has_daughter
+
+line i.kettle
+  # She turns her back, which she has not done all night. It gives him two minutes.
+  by inspector
+  serves the_page
+  rank 6
+  when after i.shoes
+  when not remembers kettle_on
+  marks kettle_on
+  - The shoes can go over the line in our post bag. It leaves on the thirtieth.
+    claim goes_across(bag) = birthday
+    act offer
+    soft: I'll see what can be done about the shoes.
+      means nothing
+    alt: The shoes stay here.
+      act refuse
+      remember shoes_kept
+  - They turn the water off at night. I'm going to fill the kettle while I can.
+    soft: I'm going to make some tea.
+    alt: She's turning her back. You've got two minutes.
+      act coach
+      feel trust 1
+
+line i.kettle.drawer
+  # She has heard nothing about the shoes that she could put on a label.
+  by inspector
+  serves the_page
+  rank 7
+  when after i.shoes
+  when not told wanted_by(shoes) = _
+  when not told shoes_for(shoes) = neighbours_child
+  when not remembers kettle_on
+  marks kettle_on
+  - The shoes can stay in my drawer until somebody tells me about them.
+    soft: I'll look after the shoes.
+    alt: The shoes will get there. I'll see to it.
+      act offer
+      remember shoes_promised
+    alt: The shoes stay here.
+      act refuse
+      remember shoes_kept
+  - They turn the water off at night. I'm going to fill the kettle while I can.
+    soft: I'm going to make some tea.
+    alt: She's turning her back. You've got two minutes.
+      act coach
+      feel trust 1
+
+line i.kettle.two
+  # A daughter on her page and none on the slip.
+  by inspector
+  serves the_page
+  rank 8
+  when after i.shoes
+  when told shoes_for(shoes) = own_child
+  when not told shoes_for(shoes) = neighbours_child
+  when not told children(daulo) = 0 or after p.age
+  when not remembers kettle_on
+  marks kettle_on
+  - The slip says you've no children and you say one. The shoes stay here until those agree.
+    soft: I'll keep the shoes until the papers are in order.
+    alt: The shoes will get there. I'll see to it.
+      act offer
+      remember shoes_promised
+    alt: The shoes stay here.
+      act refuse
+      remember shoes_kept
+  - They turn the water off at night. I'm going to fill the kettle while I can.
+    soft: I'm going to make some tea.
+    alt: She's turning her back. You've got two minutes.
+      act coach
+      feel trust 1
+
+line i.kettle.thumb
+  # He told her to keep them, or you did.
+  by inspector
+  serves the_page
+  rank 9
+  when after i.shoes
+  when remembers gave_up_shoes
+  when not remembers kettle_on
+  marks kettle_on
+  - I don't want the shoes. They wouldn't go over my thumb.
+    soft: There's no need to give up the shoes.
+    alt: The shoes will get there. I'll see to it.
+      act offer
+      remember shoes_promised
+    alt: The shoes stay here.
+      act refuse
+      remember shoes_kept
+  - They turn the water off at night. I'm going to fill the kettle while I can.
+    soft: I'm going to make some tea.
+    alt: She's turning her back. You've got two minutes.
+      act coach
+      feel trust 1
+
+line p.bargain
+  # The offer the night has been walking towards.
+  by prisoner to interpreter
+  serves hide_the_clerk
+  rank 5
+  when after i.kettle
+  when told goes_across(bag) = birthday
+  when feels trust >= 0
+  when suspects interpreter < 6
+  when not after p.bargain.free
+  when not after p.bargain.drawer
+  when not remembers betrayed
+  - Half now. He's eating, and he still smudges.
+  - See that five stays five and that bag really goes, and you'll have the other half.
+    act offer
+  - If she asks, I was telling you about my mother's hip.
+  reply: Five, and the shoes. Agreed.
+    feel trust 2
+    remember deal
+  reply: Is he on this side or yours?
+    remember asked_side
+    honest
+  reply: Why five?
+    remember asked_five
+  reply: I'll have to tell her that.
+    act threat
+    feel trust -2
+    remember no_deal
+
+line p.bargain.drawer
+  # The same offer, when nobody has promised him anything about the shoes.
+  by prisoner to interpreter
+  serves hide_the_clerk
+  rank 4
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when feels trust >= 0
+  when suspects interpreter < 6
+  when not after p.bargain
+  when not after p.bargain.free
+  when not remembers betrayed
+  - Half now. He's eating, and he still smudges.
+  - Five on that page and the shoes over the line, and you'll have the other half.
+    act offer
+  - If she asks, I was telling you about my mother's hip.
+  reply: Five, and the shoes. Agreed.
+    feel trust 2
+    remember deal
+  reply: Is he on this side or yours?
+    remember asked_side
+    honest
+  reply: Why five?
+    remember asked_five
+  reply: I'll have to tell her that.
+    act threat
+    feel trust -2
+    remember no_deal
+
+line p.bargain.free
+  # You have had the best of it already, and he has just worked that out.
+  by prisoner to interpreter
+  serves hide_the_clerk
+  rank 6
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when after p.last_seen.trust or after p.dead or after p.died.you or after p.where.have
+  when feels trust >= 0
+  when suspects interpreter < 6
+  when not after p.bargain
+  when not after p.bargain.drawer
+  when not remembers betrayed
+  - Three days ago, I said, and I let you have that for nothing. I must be tired.
+  - What he says about you costs a five on that page, and the shoes over the line.
+    act offer
+  - If she asks, I was telling you about my mother's hip.
+  reply: Five, and the shoes. Agreed.
+    feel trust 2
+    remember deal
+  reply: Is he on this side or yours?
+    remember asked_side
+    honest
+  reply: What does he say about me?
+    remember asked_about_me
+  reply: I'll have to tell her that.
+    act threat
+    feel trust -2
+    remember no_deal
+
+line p.bargain.cold
+  # He has watched you all night and does not like what he saw. He still needs you.
+  by prisoner to interpreter
+  serves hide_the_clerk
+  rank 3
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when not after p.bargain
+  when not after p.bargain.drawer
+  when not after p.bargain.free
+  - You give short weight, neighbour. I've been watching her pencil.
+  - Let it say five when I sign it. After that I'll tell you what the boy says about you.
+    act offer
+  reply: It'll say five.
+    feel trust 2
+    remember deal
+  reply: Tell me now. Is he well?
+    remember asked_side
+    remember asked_well
+    honest
+  reply: She'll get what you say, and nothing else.
+    feel trust -1
+    remember no_deal
+
+line i.aside.kettle
+  # She had her back to you. She can still count.
+  by inspector to interpreter
+  when after p.bargain or after p.bargain.drawer or after p.bargain.free
+  when not after i.aside.kettle
+  urgent
+  - I had my back to you. I counted to ten, and he was still talking.
+  - What was it?
+  reply: He offered me news of Ebbin, if the page says five.
+    claim offered(daulo) = news_for_five
+    honest
+  reply: His mother has a bad hip.
+    claim ails(his_mother) = hip
+  reply: The shoes. He's afraid the bag will lose them.
+    excuse shoes
+  reply: He hopes the tea isn't made by whoever made the soup.
+    excuse soup_joke
+    remember soup_joke
+
+line i.aside.cold
+  # The same question after a colder conversation.
+  by inspector to interpreter
+  when after p.bargain.cold
+  when not after i.aside.cold
+  urgent
+  - I had my back to you. That didn't sound like shoes.
+  - What was it?
+  reply: He wants me to see that the page says five. I'd get news of Ebbin.
+    claim offered(daulo) = news_for_five
+    honest
+  reply: He says I leave things out.
+    remember leaves_out
+  reply: He's tired, and I'm the nearest.
+    excuse tired
+
+line i.lid
+  # The smallest bill of the night.
+  by inspector to interpreter
+  when after p.make or after p.make.knows
+  when not told ink_on(kastep) = chin
+  when after i.aside.kettle or after i.aside.cold
+  rank 1
+  - I saw myself in the lid of the kettle. There's ink on my chin.
+  - How long has it been there?
+  reply: Since the letter, at least. He mentioned it, and I left it out.
+    honest
+  reply: I hadn't noticed.
+    excuse not_noticed
+  reply: I thought you'd rather not know.
+    excuse rather_not
+
+line i.priced
+  # You told her. She does what an honest woman does with it: she puts it to him.
+  by inspector
+  when just claim offered(daulo) = news_for_five
+  when not remembers priced
+  marks priced
+  rank 6
+  tape on
+  - I hear there's a price on five. It's paid in news of Ebbin.
+    claim offered(daulo) = news_for_five
+    soft: I hear you two have been talking.
+      means nothing
+    alt: She heard us. I had to give her something.
+      act apology
+      claim offered(daulo) = news
+  - Why does it have to be five?
+    ask false_cards(later_weeks)
+    soft: How sure are you of that number?
+    alt: One last time. How many cards were there?
+      ask false_cards(later_weeks)
+
+line i.priced.dead
+  # The same, when you have told her that the man is dead.
+  by inspector
+  when just claim offered(daulo) = news_for_five
+  when remembers said_dead
+  when not remembers not_dead
+  when not remembers priced
+  marks priced
+  rank 7
+  tape on
+  - I hear there's a price on five. It's paid in news of a dead man.
+    claim offered(daulo) = news_for_five
+    soft: I hear you two have been talking.
+      means nothing
+    alt: She heard us. I had to give her something.
+      act apology
+      claim offered(daulo) = news
+  - Why does it have to be five?
+    ask false_cards(later_weeks)
+    soft: How sure are you of that number?
+    alt: One last time. How many cards were there?
+      ask false_cards(later_weeks)
+
+line i.priced.cow
+  # The same, when Ebbin is still an animal.
+  by inspector
+  when just claim offered(daulo) = news_for_five
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers priced
+  marks priced
+  rank 8
+  tape on
+  - I hear there's a price on five. It's paid in news of a cow.
+    claim offered(daulo) = news_for_five
+    soft: I hear you two have been talking.
+      means nothing
+    alt: She heard us. I had to give her something.
+      act apology
+      claim offered(daulo) = news
+  - Why does it have to be five?
+    ask false_cards(later_weeks)
+    soft: How sure are you of that number?
+    alt: One last time. How many cards were there?
+      ask false_cards(later_weeks)
+
+line p.betrayed
+  # There is no worse moment for him tonight, and he keeps to his number.
+  by prisoner
+  answers false_cards(later_weeks)
+  when told offered(daulo) = news
+  rank 5
+  marks betrayed
+  moves trust -4
+  - I said that in our own language, neighbour.
+    show anger
+    soft: I was only passing the time.
+      means nothing
+    alt: I was joking. It was a poor joke.
+      tone warm
+  - It was five. A sixth, and they'd say the whole book was wrong.
+    claim false_cards(later_weeks) = 5
+    lie
+    soft: Five. I've said what I've said.
+    alt: It doesn't have to be. Put what you like.
+      act dodge
+
+line i.hip
+  # She asks after everybody's mother. It is also a test.
+  by inspector
+  when believes ails(his_mother) = hip
+  when not after i.hip
+  rank 5
+  - How long has your mother had that hip?
+    ask ails(his_mother)
+    soft: I hope your mother is better soon.
+    alt: She thinks we talked about your mother. What's wrong with her?
+      ask ails(his_mother)
+      act coach
+      feel trust 1
+
+line p.hip
+  # He is ready for it. He has been hoping to be asked.
+  by prisoner
+  answers ails(his_mother)
+  - Since the red cow sat on her. It was nobody's fault.
+    claim ails(his_mother) = hip
+    soft: It comes and goes with the rain.
+    alt: She's ninety. All of her hurts.
+      claim ails(his_mother) = hip
+  - My mother wants me home by the thirtieth.
+    claim home_by(daulo) = birthday
+    soft: My mother worries.
+      means nothing
+    alt: My mother would thank you for asking.
+      act thanks

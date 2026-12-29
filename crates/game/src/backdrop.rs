@@ -1,44 +1,94 @@
-//! What is printed behind the page. **This is where the real stage goes.**
+//! The room behind the page: the stage prints it, and this decides when and what.
 //!
-//! `print` is called before the page is drawn, on every frame that shows the room, with everything that
-//! is known about the moment. The page can be drawn sixty times a second while words arrive, so the
-//! stage should keep its last print and only lay it down again, shifted by `scene.glance`, until the
-//! next one is due. `due` says when that is, and the window wakes up for it.
-//!
-//! With `interp_stage` it is: `resize` to the window, `lower(gpu, scene.view.lower)`, `ask` for the people
-//! as they are at `scene.seen` and `scene.into`, `work`, and `show` over the whole window. `View::of` follows
-//! `interp_stage::window`, so faces and hands are where the page leaves room for them.
-//!
-//! Until then this holds the still picture of the style study, loaded only by `--pictures` and `--room`.
+//! `print` is called before the page is drawn, on every frame that shows the room. The page can be drawn
+//! sixty times a second while words arrive; the people move twelve times a second, and between two prints
+//! the last one is only laid down again, shifted by `scene.glance`. `due` says when the window has to wake
+//! up for the next one.
 
 use crate::room::Scene;
-use crate::ui::ink;
 use interp_gfx::wgpu::{TextureFormat, TextureView};
 use interp_gfx::*;
-use std::time::Instant;
+use interp_stage::{Detail, LOWER, Loading, Stage};
+use std::time::{Duration, Instant};
+
+/// Prints in a second.
+const PRINTS: f32 = 12.0;
+
+enum Press {
+    /// Being set up on other threads.
+    Loading(Loading),
+    Ready(Box<Stage>),
+    /// It could not be set up. The night goes on in words.
+    Broken,
+}
 
 pub struct Backdrop {
-    still: Plate,
+    press: Press,
+    format: TextureFormat,
+    due: Option<Instant>,
 }
 
 impl Backdrop {
-    /// The still, if this copy of the project has it.
-    pub fn still(gpu: &Gpu, format: TextureFormat) -> Option<Backdrop> {
-        let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../../mockups/linocut/room.png");
-        let (w, h, rgba) = read_picture(here.as_ref()).ok()?;
-        Some(Backdrop { still: Plate::new(gpu, format, w, h, &rgba) })
+    pub fn new(gpu: &Gpu, format: TextureFormat, size: (u32, u32), detail: Detail) -> Backdrop {
+        let press = Press::Loading(Stage::start(gpu, &[format], size, LOWER, detail));
+        Backdrop { press, format, due: None }
     }
 
-    /// Print the room into `scene.view.picture` and leave plain ink everywhere else.
-    pub fn print(&mut self, gpu: &Gpu, to: &TextureView, window: (f32, f32), scene: &Scene) {
-        // Like the stage's own camera: always as tall as the frame, and wider or narrower at the sides.
-        let r = scene.view.picture;
-        let w = r.h * self.still.size.0 as f32 / self.still.size.1 as f32;
-        self.still.print(gpu, to, window, Rect::new(r.x + (r.w - w) * 0.5, r.y, w, r.h), ink::INK);
+    /// How far it is with getting ready, 0 to 1. Nothing if there will never be a picture.
+    pub fn ready(&mut self) -> Option<f32> {
+        if let Press::Loading(l) = &self.press {
+            if !l.ready() {
+                return Some(l.progress());
+            }
+            let Press::Loading(l) = std::mem::replace(&mut self.press, Press::Broken) else { unreachable!() };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| l.finish())) {
+                Ok(s) => self.press = Press::Ready(Box::new(s)),
+                Err(_) => eprintln!("the room could not be set up"),
+            }
+        }
+        matches!(self.press, Press::Ready(_)).then_some(1.0)
+    }
+
+    /// Wait until it is ready.
+    pub fn wait(&mut self) {
+        while self.ready().is_some_and(|p| p < 1.0) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Lay the room under the whole window. With `whole`, everything is printed before this returns: for
+    /// pictures and tests.
+    pub fn print(&mut self, gpu: &Gpu, to: &TextureView, window: (f32, f32), scene: &Scene, whole: bool) {
+        self.due = None;
+        let Press::Ready(stage) = &mut self.press else { return };
+        stage.resize(gpu, window.0 as u32, window.1 as u32);
+        stage.lower(gpu, scene.view.lower);
+        let view = people(stage, scene);
+        if whole {
+            stage.print(gpu, &view);
+        } else {
+            stage.ask(&view);
+            stage.work(gpu);
+        }
+        if let Some(t) = stage.trouble.take() {
+            eprintln!("the press: {t}");
+        }
+        let g = scene.glance;
+        stage.show(gpu, to, self.format, [g.0, g.1], scene.veil);
+        // A print under way takes a bite of every frame. Otherwise it is time for the next in a twelfth of a second.
+        let wait = if stage.busy() { 0.0 } else { 1.0 / PRINTS };
+        self.due = Some(Instant::now() + Duration::from_secs_f32(wait));
     }
 
     /// When the next print is due, if the picture moves. The window wakes up for it.
     pub fn due(&self) -> Option<Instant> {
-        None
+        self.due
     }
+}
+
+/// Both people and the room at this moment.
+fn people(stage: &Stage, scene: &Scene) -> interp_stage::View {
+    let mut v = interp_stage::cast::hero(&stage.cast);
+    v.room.minutes = scene.night.moments.get(scene.seen).map_or(0.0, |m| m.clock as f32);
+    v
 }
