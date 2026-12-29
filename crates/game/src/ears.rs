@@ -1,10 +1,11 @@
 //! The loudspeakers. Everything still works when there are none.
 
 use crate::voices::Cue;
-use interp_sound::{Mixer, RATE, noise};
+use interp_sound::{Manner, Mixer, RATE, Tongue, Track, Voice, noise, plan};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -14,6 +15,25 @@ pub struct Ears {
     /// Dropped with this, which ends the thread that holds the device.
     _alive: Sender<Wake>,
     state: Arc<Mutex<String>>,
+    /// Is there a loudspeaker?
+    there: Arc<AtomicBool>,
+    /// Whoever makes the noises, so that no picture has to wait for a splash of water.
+    maker: Sender<Order>,
+    since: Mutex<Since>,
+}
+
+/// What was so in the picture before.
+struct Since {
+    when: Instant,
+    volume: f32,
+    /// How often the volume has been changed.
+    turns: u32,
+}
+
+enum Order {
+    Cues(Vec<Cue>),
+    /// Somebody says a word at the new volume.
+    Sample(u32),
 }
 
 enum Wake {
@@ -28,18 +48,37 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Ears {
     /// Starts at once and finds the device in its own time.
     pub fn open(volume: f32) -> Ears {
-        let mixer = Arc::new(Mutex::new(Mixer::new(volume)));
+        let mixer = Arc::new(Mutex::new(Mixer::live(volume)));
         let state = Arc::new(Mutex::new("no sound yet".to_string()));
+        let there = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
-        let (m, s, back) = (mixer.clone(), state.clone(), tx.clone());
+        let (m, s, t, back) = (mixer.clone(), state.clone(), there.clone(), tx.clone());
         // The device lives on its own thread: Windows wants its sound and its
         // windows set up in different ways, and this one may wait for a driver.
-        std::thread::Builder::new().name("ears".into()).spawn(move || hold(m, s, back, rx)).ok();
-        Ears { mixer, _alive: tx, state }
+        std::thread::Builder::new().name("ears".into()).spawn(move || hold(m, s, t, back, rx)).ok();
+        let (maker, orders) = channel();
+        let m = mixer.clone();
+        std::thread::Builder::new().name("noises".into()).spawn(move || make(&m, orders)).ok();
+        let since = Mutex::new(Since { when: Instant::now(), volume, turns: 0 });
+        Ears { mixer, _alive: tx, state, there, maker, since }
     }
 
+    /// The setting, on every frame. When it changes, somebody says a word, so that one can hear what one sets.
     pub fn volume(&self, v: f32) {
-        lock(&self.mixer).volume = v;
+        let mut s = lock(&self.since);
+        let gone = s.when.elapsed().as_secs_f32();
+        s.when = Instant::now();
+        let mut m = lock(&self.mixer);
+        if !self.there.load(Relaxed) {
+            // Nobody hears it, and it is over all the same.
+            m.pass(gone);
+        }
+        m.volume = v;
+        drop(m);
+        if (v - s.volume).abs() > 0.001 {
+            (s.volume, s.turns) = (v, s.turns + 1);
+            let _ = self.maker.send(Order::Sample(s.turns));
+        }
     }
 
     /// What it is playing through, or why it is not.
@@ -48,30 +87,64 @@ impl Ears {
     }
 
     pub fn hear(&self, cues: Vec<Cue>) {
-        if cues.is_empty() {
-            return;
-        }
-        // Everything slow is done before the lock.
-        let ready: Vec<(Cue, Vec<f32>)> = cues
-            .into_iter()
-            .map(|c| {
-                let x = if let Cue::Noise { which, take, .. } = &c { noise(*which, *take) } else { vec![] };
-                (c, x)
-            })
-            .collect();
-        let mut m = lock(&self.mixer);
-        for (c, made) in ready {
-            match c {
-                Cue::Speak { samples, pan, loud } => m.speak(samples, pan, loud),
-                Cue::Noise { pan, .. } => m.play(made, pan, 1.0),
-                Cue::Tape(on) => m.air.tape = on,
-                Cue::Hush => m.hush(),
-            }
+        if !cues.is_empty() {
+            let _ = self.maker.send(Order::Cues(cues));
         }
     }
 }
 
-fn hold(mixer: Arc<Mutex<Mixer>>, state: Arc<Mutex<String>>, tell: Sender<Wake>, rx: Receiver<Wake>) {
+/// Does what it is told, one thing after another. Everything slow happens before the lock.
+fn make(mixer: &Mutex<Mixer>, orders: Receiver<Order>) {
+    for order in orders {
+        match order {
+            Order::Cues(cues) => {
+                let ready: Vec<(Cue, Option<Track>)> = cues
+                    .into_iter()
+                    .map(|c| {
+                        let made = match &c {
+                            Cue::Noise { which, take, .. } => Some(noise(*which, *take)),
+                            _ => None,
+                        };
+                        (c, made)
+                    })
+                    .collect();
+                let mut m = lock(mixer);
+                for (c, made) in ready {
+                    match c {
+                        Cue::Speak { samples, pan, loud } => m.speak(samples, pan, loud),
+                        Cue::Noise { pan, .. } => made.into_iter().for_each(|t| m.play(t, pan, 1.0)),
+                        Cue::Tape(on) => m.air.tape = on,
+                        Cue::Hush => m.hush(),
+                    }
+                }
+            }
+            Order::Sample(turn) => lock(mixer).sample(greeting(turn), [0.55, -0.55][turn as usize % 2], 1.0),
+        }
+    }
+}
+
+/// A few plain words, by her and by him in turn.
+fn greeting(turn: u32) -> Track {
+    let (tongue, voice) = [(Tongue::Haskan, Voice::INSPECTOR), (Tongue::Veluan, Voice::PRISONER)][turn as usize % 2];
+    let p = plan("Good evening.", tongue, &voice, Manner::Plain, |_| false);
+    // Not at once: whoever goes on turning hears only the last one.
+    let wait = RATE / 8;
+    Track::later(wait + p.len(), move |pen| {
+        pen.write(std::iter::repeat_n(0.0, wait));
+        p.say(|x| {
+            pen.write(x.iter().copied());
+            !pen.given_up()
+        });
+    })
+}
+
+fn hold(
+    mixer: Arc<Mutex<Mixer>>,
+    state: Arc<Mutex<String>>,
+    there: Arc<AtomicBool>,
+    tell: Sender<Wake>,
+    rx: Receiver<Wake>,
+) {
     // The only senders left are ours and the stream's once the game lets go, so
     // the thread is ended by watching how many hold on to the mixer instead.
     let mut stream = None;
@@ -81,6 +154,7 @@ fn hold(mixer: Arc<Mutex<Mixer>>, state: Arc<Mutex<String>>, tell: Sender<Wake>,
                 Ok((s, name)) => {
                     *lock(&state) = name;
                     stream = Some(s);
+                    there.store(true, Relaxed);
                 }
                 Err(e) => *lock(&state) = format!("no sound: {e}"),
             }
@@ -88,6 +162,7 @@ fn hold(mixer: Arc<Mutex<Mixer>>, state: Arc<Mutex<String>>, tell: Sender<Wake>,
         match rx.recv_timeout(Duration::from_secs(2)) {
             Ok(Wake::Lost) => {
                 stream = None;
+                there.store(false, Relaxed);
                 std::thread::sleep(Duration::from_millis(300));
                 while rx.try_recv().is_ok() {}
             }
@@ -179,6 +254,22 @@ fn run<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_a_loudspeaker_nothing_waits_to_be_heard() {
+        let m = Mutex::new(Mixer::live(0.8));
+        let (tell, orders) = channel();
+        for turn in 0..60 {
+            tell.send(Order::Sample(turn)).unwrap();
+            let which = interp_sound::Noises::Tap;
+            tell.send(Order::Cues(vec![Cue::Noise { which, take: turn, pan: 0.0 }])).unwrap();
+        }
+        drop(tell);
+        make(&m, orders);
+        let mut m = m.into_inner().unwrap();
+        m.pass(2.0);
+        assert_eq!(m.busy(), 0);
+    }
 
     #[test]
     fn any_pace_keeps_the_pitch() {

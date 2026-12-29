@@ -1,6 +1,7 @@
 //! Two invented languages, the voices that speak them, and the sounds of the room.
 //! Everything is made from arithmetic: there are no recordings.
 
+pub mod manner;
 pub mod mix;
 pub mod phone;
 pub mod room;
@@ -8,13 +9,15 @@ pub mod speech;
 pub mod synth;
 pub mod tongue;
 pub mod track;
+mod tune;
 
-pub use mix::Mixer;
+pub use manner::{How, Manner, Mood};
+pub use mix::{Mixer, gain};
 pub use room::{Noises, noise};
 pub use speech::*;
 pub use synth::{RATE, Voice};
 pub use tongue::Tongue;
-pub use track::{Needle, Track};
+pub use track::{Needle, Pen, Track};
 
 /// A WAV file, 16 bits.
 pub fn wav(x: &[f32], channels: u16) -> Vec<u8> {
