@@ -239,14 +239,19 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
     if has(&["under his breath", "under her breath"]) {
         return Some(pick(MutterHis, MutterHers).after(0.5));
     }
-    // Then what is seen.
+    // Then what is seen. Where the sentence says more than its word, the figure does more too.
+    if let Some(word) = interp_acting::exactly::exactly(who, does, text).filter(|w| *w != does)
+        && let Some(n) = exact(who, word)
+    {
+        return n;
+    }
     let list: &[(Noises, f32)] = match does {
         "note" if his => &[],
         "note" => &[(Pencil, 0.42)],
         "reread" if his => &[],
         "reread" => &[(Page, 0.45), (Page, 3.2)],
         "folder" if his => &[],
-        "folder" => &[(Page, 0.48), (Folder, 2.88)],
+        "folder" => &[(Page, 0.9), (Folder, 3.07)],
         "slide" => {
             // What the sentence names first is what is moved.
             let thing = text.split(|c: char| !c.is_alphanumeric()).find_map(|w| match w {
@@ -293,6 +298,43 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
         _ => &[],
     };
     (!list.is_empty()).then(|| Noises::at(list))
+}
+
+/// The same for what the figure does by the sentence and not only by its word. When a pencil writes in it, when a
+/// page and the folder are turned and a cup is set down, the acting knows. Nothing means that the word will do.
+fn exact(who: Who, word: &str) -> Option<Option<Noises>> {
+    use Noises::*;
+    use interp_acting::{gestures, things::Handling, things::Kind};
+    let scene = gestures::Scene { who, pencil: true, lines: 3.0, push: Default::default(), number: None, take: 1 };
+    let score = gestures::gesture(word, &scene)?;
+    let mut list = vec![];
+    if score.ink.1 > 0.0 {
+        list.push((Pencil, score.ink.0));
+    }
+    for (t, what) in &score.things {
+        match what {
+            Handling::Turn(Kind::Page, _, over) if *over > 0.0 => list.push((Page, *t)),
+            Handling::Turn(Kind::Folder, open, _) => list.push((if *open > 0.0 { Page } else { Folder }, *t)),
+            Handling::Leave(Kind::CupHers) => list.push((Cup, *t)),
+            _ => {}
+        }
+    }
+    let more: &[(Noises, f32)] = match word {
+        "taps_stops" => &[(Tap, 0.28), (Tap, 0.52), (Tap, 0.76)],
+        "knocks" => &[(Knock, 0.5), (Knock, 1.0)],
+        "turns_cup" => &[(CupSlide, 0.55), (CupSlide, 1.25)],
+        "plate" => &[(BowlSlide, 0.55), (BowlSlide, 1.35)],
+        "squares" | "squares_page" | "peeks" => &[(Paper, 0.5)],
+        "writes_sighs" => &[(SighHers, 1.6)],
+        "chews" => &[(Chew, 0.5), (Chew, 0.9), (Chew, 1.35), (Chew, 1.8)],
+        "crust" => &[(Cloth, 0.3)],
+        // Seen, and not heard.
+        "regards" | "considers" | "lamp" | "counts_down" | "finger_line" => return Some(None),
+        _ => &[],
+    };
+    list.extend_from_slice(more);
+    list.sort_by(|a, b| a.1.total_cmp(&b.1));
+    (!list.is_empty()).then(|| Some(Noises::at(&list)))
 }
 
 /// Somebody who has just seen through you looks at you before doing anything else. By how much that makes `who` late
@@ -668,5 +710,36 @@ mod tests {
         for quiet in ["nod", "glance", "stare", "look_down", "smile", "open_hands", "freeze"] {
             assert_eq!(hands(quiet, Who::Prisoner, ""), None, "{quiet} makes no noise");
         }
+    }
+
+    /// Two crates know when a pencil writes and a page is turned: the figure is asked, and the sound has to agree.
+    #[test]
+    fn a_pencil_is_heard_when_it_writes() {
+        use interp_acting::{exactly, gestures, things::Handling, things::Kind};
+        let script = crate::content::load();
+        let mut tried = 0;
+        for b in script.beats.iter().filter(|b| b.who == Who::Inspector && b.then.is_empty()) {
+            for text in &b.texts {
+                let word = exactly::exactly(b.who, &b.does, text).unwrap_or(&b.does);
+                let (pencil, push) = (true, Default::default());
+                let scene = gestures::Scene { who: b.who, pencil, lines: 3.0, push, number: None, take: 1 };
+                let Some(score) = gestures::gesture(word, &scene) else { continue };
+                let heard = |n: Noises| hands(&b.does, b.who, text).and_then(|h| h.when(n));
+                let writes = (score.ink.1 > 0.0).then_some(score.ink.0);
+                let turns = score.things.iter().find_map(|(t, h)| match h {
+                    Handling::Turn(Kind::Page | Kind::Folder, x, _) if *x > 0.0 => Some(*t),
+                    _ => None,
+                });
+                for (seen, n) in [(writes, Noises::Pencil), (turns, Noises::Page)] {
+                    let near = match (seen, heard(n)) {
+                        (Some(a), Some(b)) => (a - b).abs() < 0.1,
+                        (a, b) => a.is_none() && b.is_none(),
+                    };
+                    assert!(near, "{text:?} ({word}): {n:?} is seen at {seen:?} and heard at {:?}", heard(n));
+                    tried += seen.is_some() as usize;
+                }
+            }
+        }
+        assert!(tried > 40, "only {tried}");
     }
 }
