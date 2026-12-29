@@ -125,3 +125,97 @@ pub fn moments(dir: &str, seed: u64) {
     std::fs::write(format!("{dir}/key_moments.txt"), key).unwrap();
     println!("{} moments", all.len());
 }
+
+/// The same words in every tone, for one of them, in a shuffled order: `t0.png`, `t1.png` and `key_tones.txt`.
+pub fn tones(dir: &str, who: Who, seed: u64) {
+    let num = |v: &str, d: f32| std::env::var(v).ok().and_then(|c| c.parse().ok()).unwrap_or(d);
+    let mut d = interp_acting::dice::Dice::new(seed);
+    let mut order: Vec<Tone> = TONES.to_vec();
+    for i in (1..order.len()).rev() {
+        order.swap(i, d.below(i + 1));
+    }
+    let near = if who == Who::Prisoner { [-64.0, 2.0, -10.0, 50.0] } else { [-2.0, 64.0, -10.0, 50.0] };
+    let c = cut(near, num("CELL", 300.0) as u32);
+    let mut press = Press::new(c);
+    let mut key = String::new();
+    for (n, group) in order.chunks(5).enumerate() {
+        let mut cells = vec![];
+        for (row, tone) in group.iter().enumerate() {
+            let sit = [0, 1, 3][d.below(3)];
+            for v in said(who, *tone, sit, d.next() as u64, 6, num("CLOSE", 0.1)) {
+                cells.push(press.draw(&v, c));
+            }
+            writeln!(key, "t{n} row {}: {tone:?}, seat {sit}", row + 1).unwrap();
+        }
+        let (px, w, h) = sheet(&cells, c, 6, 3);
+        interp_gfx::write_png(std::path::Path::new(&format!("{dir}/t{n}.png")), w, h, &px).unwrap();
+    }
+    std::fs::write(format!("{dir}/key_tones.txt"), key).unwrap();
+}
+
+/// Pieces of lines as they come in nights, one for every tone that is there, shuffled: `l0.png` ... and `key_lines.txt`.
+pub fn lines(dir: &str, who: Who, seed: u64) {
+    use interp_acting::rehearse::hear;
+    use interp_acting::talk;
+    let num = |v: &str, d: f32| std::env::var(v).ok().and_then(|c| c.parse().ok()).unwrap_or(d);
+    let mut d = interp_acting::dice::Dice::new(seed);
+    // Tone, what is said, and the prints of the piece.
+    let mut all: Vec<(Tone, String, Vec<interp_stage::View>)> = vec![];
+    for s in seed % 1000..seed % 1000 + num("NIGHTS", 6.0) as u64 {
+        let mut r = Rehearsal::new(script(s), players::PLAYERS[s as usize % 5], s, 0.0, true);
+        let (mut last, mut on) = (i64::MIN, usize::MAX);
+        let (mut first, mut plan) = (0, talk::Plan::default());
+        while r.next().is_some() {
+            let print = r.acting.last().unwrap().print;
+            let Some(Event::Said { by, pieces, .. }) = r.night.moments.get(r.moment).map(|m| &m.what) else { continue };
+            if *by != who || print == last {
+                continue;
+            }
+            last = print;
+            if on != r.moment {
+                (on, first) = (r.moment, print);
+                let h = hear(&r.night, on).unwrap();
+                let speech = interp_acting::Speech { seconds: h.seconds, mouth: &h.mouth, words: &h.words };
+                plan = talk::plan(&pieces.iter().collect::<Vec<_>>(), Some(&speech), |_| false);
+            }
+            let t = (print - first) as f32 / PRINTS;
+            let Some(n) = plan.pieces.iter().position(|p| t >= p.0 && t < p.1) else { continue };
+            if plan.pieces[n].1 - plan.pieces[n].0 < 1.3 {
+                continue;
+            }
+            let id = format!("night {s} moment {on} piece {n}: {}", pieces[n].words);
+            if all.last().is_none_or(|l| l.1 != id) {
+                all.push((pieces[n].tone, id, vec![]));
+            }
+            all.last_mut().unwrap().2.push(view::view(r.acting.last().unwrap()));
+        }
+    }
+    let mut rows = vec![];
+    for tone in TONES {
+        for _ in 0..num("EACH", 1.0) as usize {
+            let of: Vec<usize> = (0..all.len()).filter(|i| all[*i].0 == tone && !all[*i].2.is_empty()).collect();
+            if !of.is_empty() {
+                let n = of[d.below(of.len())];
+                rows.push((tone, all[n].1.clone(), std::mem::take(&mut all[n].2)));
+            }
+        }
+    }
+    for i in (1..rows.len()).rev() {
+        rows.swap(i, d.below(i + 1));
+    }
+    let c = cut(ROOM, num("CELL", 370.0) as u32);
+    let mut press = Press::new(c);
+    let mut key = String::new();
+    for (n, group) in rows.chunks(5).enumerate() {
+        let mut cells = vec![];
+        for (row, (tone, id, prints)) in group.iter().enumerate() {
+            for i in 0..5 {
+                cells.push(press.draw(&prints[(prints.len() * (2 * i + 1) / 10).min(prints.len() - 1)], c));
+            }
+            writeln!(key, "l{n} row {}: {tone:?} | {id}", row + 1).unwrap();
+        }
+        let (px, w, h) = sheet(&cells, c, 5, 3);
+        interp_gfx::write_png(std::path::Path::new(&format!("{dir}/l{n}.png")), w, h, &px).unwrap();
+    }
+    std::fs::write(format!("{dir}/key_lines.txt"), key).unwrap();
+}

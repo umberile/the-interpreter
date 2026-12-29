@@ -4,6 +4,7 @@
 //! A gesture is a few strong drawings with short ways between them: something small in the other direction
 //! first, the thing itself, a hold long enough to read, and back.
 
+use crate::exactly;
 use crate::hold::*;
 use crate::laid::Push;
 use crate::limb;
@@ -55,34 +56,34 @@ impl Scene {
     fn hers(&self) -> bool {
         self.who == Who::Inspector
     }
-    fn pick<T>(&self, his: T, hers: T) -> T {
+    pub(crate) fn pick<T>(&self, his: T, hers: T) -> T {
         if self.hers() { hers } else { his }
     }
 }
 
 /// Places on the skull.
-struct Face {
-    mouth: Vec3,
-    chin: Vec3,
-    eye: Vec3,
+pub(crate) struct Face {
+    pub mouth: Vec3,
+    pub chin: Vec3,
+    pub eye: Vec3,
 }
-fn face(who: Who) -> Face {
+pub(crate) fn face(who: Who) -> Face {
     if who == Who::Inspector {
         Face { mouth: vec3(0.0, -6.2, 8.6), chin: vec3(0.0, -10.2, 7.8), eye: vec3(3.0, 0.0, 7.6) }
     } else {
         Face { mouth: vec3(0.0, -7.15, 9.0), chin: vec3(0.0, -10.9, 8.4), eye: vec3(3.25, 0.0, 8.0) }
     }
 }
-fn on(k: On, by: By, at: Vec3, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
+pub(crate) fn on(k: On, by: By, at: Vec3, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
     hold(k, by, at.to_array(), f, b, p)
 }
 /// A place in the room as the person on the left would have it.
-fn left(who: Who, p: Vec3) -> Vec3 {
+pub(crate) fn left(who: Who, p: Vec3) -> Vec3 {
     if who == Who::Inspector { room::turned(p) } else { p }
 }
 
 /// On the table in front of them, palm down.
-fn lay(s: &Scene, side: usize, x: f32, z: f32, y: f32, p: HandPose) -> Hold {
+pub(crate) fn lay(s: &Scene, side: usize, x: f32, z: f32, y: f32, p: HandPose) -> Hold {
     let d = s.pick(0.0, -2.0);
     if side == FAR {
         hold(On::Room, By::Wrist, [x + d, y, z], s.pick([-0.45, -0.08, 0.86], [0.45, -0.08, 0.86]), [0.0, 1.0, 0.1], p)
@@ -96,10 +97,10 @@ fn air(side: usize, x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p: HandPos
     hold(On::Chest, By::Wrist, [x * k, y, z], [f[0] * k, f[1], f[2]], [b[0] * k, b[1], b[2]], p)
 }
 
-fn edge(s: &Scene, side: usize) -> Hold {
+pub(crate) fn edge(s: &Scene, side: usize) -> Hold {
     limb::edge(s.who, side)
 }
-fn below(s: &Scene, side: usize) -> Hold {
+pub(crate) fn below(s: &Scene, side: usize) -> Hold {
     limb::below(s.who, side)
 }
 /// On the thigh.
@@ -223,7 +224,7 @@ fn stow(s: &Scene, c: Score, t: f32) -> Score {
     }
 }
 /// She lays the pencil down before the hand can do something else.
-fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
+pub(crate) fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
     if !(s.pencil && side == FAR) { score } else { score.after(0.42, lay_pencil(s)) }
 }
 pub fn lay_pencil(s: &Scene) -> Score {
@@ -247,6 +248,11 @@ pub fn take_pencil(s: &Scene) -> Score {
 
 /// Words that are not for the content files. The night chooses them itself.
 pub const MORE: &[&str] = &["goes", "rises", "lifts", "back", "hurries"];
+
+/// The name of a word, if there is such a word.
+pub fn known(word: &str) -> Option<&'static str> {
+    interp_sim::GESTURES.iter().chain(MORE).find(|g| **g == word).copied().or_else(|| exactly::name(word))
+}
 
 pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
     let f = face(s.who);
@@ -325,9 +331,29 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             c = c.hand(FAR, t + 0.1, 0.35, at(line, 3.0)).body(t + 0.8, 0.5, Z).home(FAR, t + 0.8, 0.5);
             c.len = t + 1.3;
             c.things.push((0.0, Turn(Kind::Pencil, line, 0.0)));
+            c.ink = (0.42, t - 0.67);
             if s.pencil { c } else { c.after(0.75, take_pencil(s)) }
         }
-        "reread" if his => return gesture("look_paper", s),
+        "reread" if his => {
+            // Line after line, with his lips moving, and once back to the beginning of one.
+            let l = |yaw: f32, jaw: f32| Look {
+                pitch: 9.0,
+                yaw,
+                neck: [9.0, 0.0],
+                lean: [9.0, 1.0],
+                lid: [-0.08; 2],
+                frown: 0.55,
+                jaw,
+                wide: -0.3 * jaw,
+                ..Z
+            };
+            let mut c = Score::new(3.9).eyes(0.0, At::Paper, 0.75).body(0.0, 0.5, l(-9.0, 0.0));
+            for (k, yaw) in [-3.0, 3.0, 9.0, -9.0, -3.0, 3.0, 9.0].into_iter().enumerate() {
+                let t = 0.6 + 0.33 * k as f32;
+                c = c.body(t, 0.13, l(yaw - 3.0, 0.20)).body(t + 0.16, 0.13, l(yaw, 0.03));
+            }
+            c.eyes_free(3.1).body(3.1, 0.6, Z)
+        }
         "reread" => {
             // Turns the top sheet back by its corner and reads what was under it.
             let q = room::pad();
@@ -341,7 +367,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.5,
-                    Look { pitch: 13.0, neck: [6.0, 0.0], lean: [3.0, 2.0], lid: [-0.12; 2], frown: 0.3, ..Z },
+                    Look { pitch: 16.0, neck: [10.0, 0.0], lean: [8.0, 2.0], lid: [-0.12; 2], frown: 0.3, ..Z },
                 )
                 .hand(NEAR, 0.05, 0.4, c(corner(7.4, 0.3, 5.0), 0.0))
                 .thing(0.45, Turn(Kind::Page, 1.0, 0.6))
@@ -353,9 +379,9 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     1.5,
                     0.3,
                     Look {
-                        pitch: 14.0,
-                        neck: [7.0, 0.0],
-                        lean: [4.0, 2.0],
+                        pitch: 18.0,
+                        neck: [12.0, 0.0],
+                        lean: [9.0, 2.0],
                         lid: [-0.12; 2],
                         frown: 0.55,
                         brow_in: [-0.2, -0.3],
@@ -520,7 +546,19 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.4,
-                    Look { pitch: 7.0, neck: [5.0, 0.0], lean: [3.0, 0.0], lid: [-0.12; 2], press: 0.5, ..Z },
+                    s.pick(
+                        Look { pitch: 7.0, neck: [5.0, 0.0], lean: [3.0, 0.0], lid: [-0.12; 2], press: 0.5, ..Z },
+                        // Her back stays straight: she looks at it along her nose.
+                        Look {
+                            pitch: 9.0,
+                            neck: [-5.0, 0.0],
+                            lean: [-4.0, 0.0],
+                            lid: [-0.22; 2],
+                            brow_out: [0.45; 2],
+                            press: 0.6,
+                            ..Z
+                        },
+                    ),
                 )
                 .hand(NEAR, t, 0.35, sheet_tips(at(-3.0, 0.3, 0.0)))
                 .thing(t + 0.37, Bring(Kind::Sheet, c.to_array()))
@@ -692,7 +730,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 roll: 13.0,
                 neck: [11.0, -3.0],
                 lean: [7.0, -4.0],
-                pitch: 3.0,
+                // Her chin stays up, or all of it is hair.
+                pitch: s.pick(3.0, -9.0),
                 lid: [-0.36; 2],
                 lower: [-0.3; 2],
                 frown: 0.6,
@@ -717,7 +756,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(
                 0.1,
                 0.45,
-                Look { neck: [2.0, 0.0], twist: 9.0, lean: [2.0, 1.5], brow_out: [0.7, 0.3], lid: [0.08; 2], ..Z },
+                // The whole of them turns, and the chin goes first.
+                Look {
+                    neck: [6.0, 0.0],
+                    pitch: -3.0,
+                    twist: 17.0,
+                    lean: [7.0, 2.0],
+                    shoulder: [0.0, 3.0],
+                    brow_out: [0.8, 0.4],
+                    lid: [0.10; 2],
+                    ..Z
+                },
             )
             .eyes_free(2.2)
             .body(2.1, 0.55, Z),
@@ -726,7 +775,16 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(
                 0.0,
                 0.5,
-                Look { pitch: 17.0, neck: [12.0, 0.0], lid: [-0.2; 2], brow_in: [0.4; 2], shoulder: [-2.0; 2], ..Z },
+                // The chest gives way and the head hangs from it.
+                Look {
+                    pitch: 21.0,
+                    neck: [10.0, 0.0],
+                    lean: [-5.0, 0.0],
+                    lid: [-0.2; 2],
+                    brow_in: [0.4; 2],
+                    shoulder: [-4.0; 2],
+                    ..Z
+                },
             )
             .eyes_free(2.05)
             .body(2.0, 0.55, Z),
@@ -762,15 +820,15 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(1.9, 0.45, Z),
         "look_paper" => Score::new(3.0)
             .eyes(0.0, At::Paper, 0.75)
-            .body(0.0, 0.5, Look { pitch: 6.0, neck: [6.0, 0.0], lean: [4.0, 1.0], lid: [-0.1; 2], frown: 0.35, ..Z })
+            .body(0.0, 0.5, Look { pitch: 6.0, neck: [9.0, 0.0], lean: [9.0, 2.0], lid: [-0.1; 2], frown: 0.35, ..Z })
             .body(
                 1.2,
                 0.35,
                 Look {
                     pitch: 8.0,
-                    roll: 7.0,
-                    neck: [6.0, 3.0],
-                    lean: [5.0, 1.0],
+                    roll: 11.0,
+                    neck: [10.0, 3.0],
+                    lean: [10.0, 2.0],
                     lid: [-0.1; 2],
                     frown: 0.45,
                     brow_in: [0.2, -0.2],
@@ -1081,6 +1139,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     .eyes(0.0, At::Hands, 0.3)
                     .eyes(0.5, At::Other, 0.4)
                     .eyes_free(1.2)
+                    // They stay there.
+                    .holds(4.7)
                     .body(4.8, 0.33, Look { lean: [-4.0, 0.0], neck: [4.0, 0.0], shoulder: [1.0, 1.0], ..Z })
                     .hand(NEAR, 4.8, 0.25, below(s, NEAR))
                     .hand(FAR, 5.0, 0.25, below(s, FAR))
@@ -1098,7 +1158,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-13.5, 7.0, 2.5], [-21.0, 7.0, 4.5]),
+                        s.pick([-13.5, 11.0, 2.5], [-21.0, 11.0, 4.5]),
                         [0.93, 0.12, 0.30],
                         [0.12, -0.90, -0.42],
                         OFFER,
@@ -1107,7 +1167,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-37.5, 5.6, 18.0], [-42.0, 5.4, 18.0]),
+                        s.pick([-37.5, 9.6, 18.0], [-42.0, 9.4, 18.0]),
                         [0.90, 0.10, 0.36],
                         [0.05, -0.93, -0.30],
                         OFFER,
@@ -1803,44 +1863,45 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(1.6, 0.6, Z)
         }
         "tape" => {
+            // The key is heard two thirds of a second after it begins, whatever she had in her hand: a pencil stays there
+            // meanwhile.
             let k = left(s.who, room::tape_knob());
+            let pose = if s.pencil { PENCIL } else { PINCH };
             let h = |out: f32, roll: f32| {
                 on(
                     On::Room,
                     By::Pinch,
                     k + vec3(-0.6 * out, 0.4 * out, 1.2 * out),
-                    [0.52, -0.10, -0.80],
-                    [-0.35, 0.85, -0.35],
-                    PINCH,
+                    // From above: her cup stands in the way.
+                    [0.54, -0.50, -0.68],
+                    [-0.10, 0.80, -0.58],
+                    pose,
                 )
                 .tipped(0.0, 0.0, roll)
             };
-            free_hand(
-                s,
-                FAR,
-                Score::new(2.7)
-                    .eyes(0.0, At::Tape, 0.6)
-                    .body(
-                        0.05,
-                        0.5,
-                        Look {
-                            lean: [8.0, 2.0],
-                            twist: 12.0,
-                            neck: [4.0, 0.0],
-                            pitch: 5.0,
-                            shoulder: [2.0, 0.0],
-                            press: 0.3,
-                            ..Z
-                        },
-                    )
-                    .hand(FAR, 0.05, 0.5, h(3.0, 0.0))
-                    .hand(FAR, 0.58, 0.17, h(0.5, 0.0))
-                    .hand_by(FAR, 0.84, 0.17, h(0.5, 50.0), Pace::Quick)
-                    .hand(FAR, 1.2, 0.2, h(4.0, 20.0))
-                    .eyes_free(1.45)
-                    .body(1.5, 0.7, Z)
-                    .home(FAR, 1.42, 0.55),
-            )
+            let far = if s.pencil { 22.0 } else { 34.0 };
+            Score::new(2.6)
+                .eyes(0.0, At::Tape, 0.6)
+                .body(
+                    0.0,
+                    0.42,
+                    Look {
+                        lean: [9.0, 2.0],
+                        twist: 13.0,
+                        neck: [4.0, 0.0],
+                        pitch: 5.0,
+                        shoulder: [2.0, 0.0],
+                        press: 0.3,
+                        ..Z
+                    },
+                )
+                .hand(FAR, 0.0, 0.27, h(3.0, 0.0).moved([-2.0, 9.0, 3.0]))
+                .hand(FAR, 0.28, 0.27, h(0.5, 0.0))
+                .hand_by(FAR, 0.6, 0.09, h(0.5, far), Pace::Even)
+                .hand(FAR, 1.1, 0.2, h(4.0, 14.0).moved([-1.0, 4.0, 0.0]))
+                .eyes_free(1.4)
+                .body(1.45, 0.7, Z)
+                .home(FAR, 1.35, 0.55)
         }
         // ------------------------------------------------------------------ feeling
         "smile" => {
@@ -2044,17 +2105,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "lifts" => stove::lifts(s),
         "back" => stove::back(s),
         "hurries" => stove::hurries(s),
-        _ => return None,
+        _ => return exactly::score(word, s),
     })
 }
 
 impl Score {
-    fn lasting(mut self, len: f32) -> Score {
+    pub(crate) fn lasting(mut self, len: f32) -> Score {
         self.len = len;
         self
     }
     /// Both hands move: put the pencil down first if there is one.
-    fn pencilled(self, s: &Scene) -> Score {
+    pub(crate) fn pencilled(self, s: &Scene) -> Score {
         free_hand(s, FAR, self)
     }
 }

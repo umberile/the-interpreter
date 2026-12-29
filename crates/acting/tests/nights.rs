@@ -138,7 +138,8 @@ fn hands_go_through_nothing_and_nothing_jumps() {
 fn every_word_alone_is_clean_from_every_seat() {
     let mut wrong = vec![];
     for who in [Who::Prisoner, Who::Inspector] {
-        for word in GESTURES {
+        let exact = interp_acting::exactly::words(who);
+        for word in GESTURES.iter().chain(&exact) {
             for seat in 0..interp_acting::sit::sits(who).len() {
                 let w = calm(who);
                 let mut a = Actor::new(who, 11, seat, &w);
@@ -405,10 +406,12 @@ fn it_shows_whom_you_speak_to() {
     let text = long_winded();
     for seed in 0..10 {
         for m in moments(&text, seed) {
-            let Event::Told { to, .. } = m.what else { continue };
+            let Event::Told { to, pieces, .. } = &m.what else { continue };
+            // While you speak. Afterwards they look at each other.
+            let words = 0.5 + pieces.iter().map(|p| p.beats).sum::<u32>() as f32 * 0.03;
             // His head turns to you one way, hers the other.
-            let out = |p: &[Pose; 2]| if to == Who::Prisoner { [-p[0].yaw, p[1].yaw] } else { [p[1].yaw, -p[0].yaw] };
-            for p in m.poses.iter().skip(8) {
+            let out = |p: &[Pose; 2]| if *to == Who::Prisoner { [-p[0].yaw, p[1].yaw] } else { [p[1].yaw, -p[0].yaw] };
+            for p in m.poses.iter().take((words * 12.0) as usize).skip(8) {
                 let [he, other] = out(p);
                 all += 1;
                 good += (he - other > 25.0) as u32;
@@ -606,6 +609,149 @@ fn every_written_night_is_played() {
     assert!(all.iter().any(|a| a.1 > 0), "the lamp on the tower never goes on");
 }
 
+/// Whatever somebody was doing when they begin to speak comes to its end over the first words: nobody can tell who
+/// speaks from a face that is still in a notebook. And while she speaks her pencil is not on the paper.
+#[test]
+fn whoever_speaks_leaves_what_they_were_doing() {
+    let script = written();
+    let run = |seed: u64| {
+        let mut r =
+            Rehearsal::new(script.clone(), PLAYERS[seed as usize % 5], seed, [0.0, 2.0][seed as usize % 2], false);
+        let (mut last, mut on, mut from, mut seen, mut wrong) = (0, usize::MAX, 0, 0, vec![]);
+        let mut held = [0; 2];
+        while let Some(f) = r.next() {
+            if f.print == last {
+                continue;
+            }
+            last = f.print;
+            for (h, a) in held.iter_mut().zip(r.acting.actors().unwrap()) {
+                *h = if a.holding() { last } else { *h };
+            }
+            if on != r.moment {
+                (on, from) = (r.moment, last);
+            }
+            let Some(Event::Said { by, .. }) = r.night.moments.get(on).map(|m| &m.what) else { continue };
+            let t = (last - from) as f32 / 12.0;
+            let words = r.acting.speaking()[(*by == Who::Inspector) as usize];
+            if t < 1.0 || !words {
+                continue;
+            }
+            seen += 1;
+            let a = r.acting.actors().unwrap()[(*by == Who::Inspector) as usize];
+            for p in a.playing().iter().filter(|p| p.contains("Deed") && !p.contains("gone")) {
+                let since: f32 = p.split("Deed ").nth(1).unwrap().parse().unwrap();
+                let turns = ["back", "hurries"].iter().any(|w| p.starts_with(w));
+                if since > t + 0.2 && !turns && last > held[(*by == Who::Inspector) as usize] + 1 {
+                    wrong.push(format!("night {seed}, moment {on}, {t:.1} s: {p}"));
+                }
+            }
+            let up = a.pencil_line().0.y;
+            if a.pencil && up < 2.0 && a.playing().iter().all(|p| p.starts_with("Talk")) {
+                wrong.push(format!("night {seed}, moment {on}, {t:.1} s: the pencil is {up:.1} above the paper"));
+            }
+        }
+        (seen, wrong)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || [run(t), run(t + 3)])).collect();
+        h.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let wrong: Vec<_> = all.iter().flat_map(|a| a.1.clone()).collect();
+    assert!(wrong.is_empty(), "{} things\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(all.iter().map(|a| a.0).sum::<i32>() > 2000);
+}
+
+/// How something is said can be seen from across a room: any two tones differ in at least three things, and one of them
+/// is not in the face.
+#[test]
+fn every_tone_has_a_body_of_its_own() {
+    use interp_acting::talk;
+    const TONES: [Tone; 10] = [
+        Tone::Plain,
+        Tone::Gentle,
+        Tone::Cold,
+        Tone::Hard,
+        Tone::Pleading,
+        Tone::Bitter,
+        Tone::Warm,
+        Tone::Afraid,
+        Tone::Mocking,
+        Tone::Formal,
+    ];
+    for who in [Who::Prisoner, Who::Inspector] {
+        let seen = TONES.map(|tone| {
+            let words = "It rained all morning, and the bread was late again. I waited, like everybody else.".into();
+            let live = Live { words, tone, beats: 66, ..plain() };
+            let w = Wish { gaze: talk::facing(tone), ..calm(who) };
+            let mut a = Actor::new(who, 3, 0, &w);
+            for n in 0..12 {
+                a.step(n, &w);
+            }
+            let plan = talk::plan(&[&live], None, |_| false);
+            let sit = a.sits[0];
+            let score = talk::talk(who, &[&live], &plan, &sit, 0.2, &mut interp_acting::dice::Dice::new(5));
+            a.play(12, Rank::Talk, score);
+            let (from, to) = (18, 12 + (plan.seconds * 12.0) as i64);
+            let mut sum = [0.0f32; 10];
+            for n in 12..to {
+                let p = *a.step(n, &w);
+                let two = |x: [f32; 2]| (x[0] + x[1]) * 0.5;
+                // Each as many as it takes to be seen.
+                let x = [
+                    p.roll / 4.0,
+                    (p.pitch + p.neck[0]) / 5.0,
+                    p.lean[0] / 3.0,
+                    (p.yaw + p.twist) / 8.0,
+                    two(p.shoulder) / 2.5,
+                    a.pose.arm.iter().map(|a| a.wrist.y).fold(0.0, f32::max) / 4.0,
+                    two(p.brow_in) / 0.5,
+                    (p.brow_out[0] - p.brow_out[1]).abs() / 0.6,
+                    two(p.lid) / 0.22,
+                    two(p.corner) / 0.4,
+                ];
+                if n >= from {
+                    for (s, x) in sum.iter_mut().zip(x) {
+                        *s += x / (to - from) as f32;
+                    }
+                }
+            }
+            sum
+        });
+        for i in 0..TONES.len() {
+            for j in 0..i {
+                let far = |k: usize| (seen[i][k] - seen[j][k]).abs();
+                let (all, body) =
+                    ((0..10).filter(|k| far(*k) >= 1.0).count(), (0..6).filter(|k| far(*k) >= 1.0).count());
+                let most = (0..10).map(far).sum::<f32>();
+                println!("{who:?} {:?} {:?}: {all} {body} {most:.1}", TONES[j], TONES[i]);
+                assert!(
+                    all >= 3 && body >= 1,
+                    "{who:?}: {:?} and {:?} look alike: {:.1?} {:.1?}",
+                    TONES[j],
+                    TONES[i],
+                    seen[j],
+                    seen[i]
+                );
+            }
+        }
+    }
+}
+fn plain() -> Live {
+    Live {
+        words: String::new(),
+        means: vec![],
+        tone: Tone::Plain,
+        shows: vec![],
+        feels: vec![],
+        yes: None,
+        names: vec![],
+        beats: 0,
+        honest: true,
+        flags: vec![],
+        settles: vec![],
+    }
+}
+
 /// Whoever turns their back shows it for as long as the night says so: while the other one whispers, while the player
 /// thinks for minutes, however fast somebody clicks, and in a night that is opened there. The water runs until the
 /// night turns them round again.
@@ -797,6 +943,85 @@ fn nobody_pours_beside_the_cup() {
                 assert!(d.y > h - 0.5 && d.y < h + 6.0, "{who:?} from seat {seat} pours from {:.1} above", d.y - h);
             }
             assert!(pouring >= 12, "{who:?} from seat {seat} pours for {pouring} prints");
+        }
+    }
+}
+
+/// The key of the recorder is heard two thirds of a second after she begins: her finger is on it then, with a pencil
+/// in the hand and without, however she sat.
+#[test]
+fn a_finger_is_on_the_key_when_it_clicks() {
+    let who = Who::Inspector;
+    let w = Wish {
+        base: mood(who, Mood::Patience),
+        gaze: Gaze { at: At::Other, turn: 0.8 },
+        mouth: None,
+        alarm: 0.1,
+        other: glam::vec3(-20.0, 28.0, 0.0),
+        paper: glam::Vec3::ZERO,
+    };
+    for (seed, pencil) in (0..6).flat_map(|s| [(s, false), (s, true)]) {
+        let mut a = Actor::new(who, seed, 0, &w);
+        a.pencil = pencil;
+        for n in 0..12 {
+            a.step(n, &w);
+        }
+        let s = a.scene(2.0);
+        assert_eq!(s.pencil, pencil);
+        a.perform(12, "tape", &s);
+        for n in 12..24 {
+            a.step(n, &w);
+            // The last print before the click, the one with it and the one after.
+            if (19..=21).contains(&n) {
+                let (m, k) = (a.hand_mat(0), interp_acting::room::tape_knob());
+                let sticks = interp_stage::rig::hand_sticks(&a.p.spec.hand, &a.limb(0).hand.pose);
+                let d = sticks.iter().map(|x| x.moved(&m).to(k)).fold(f32::MAX, f32::min);
+                assert!(d < 1.6, "seed {seed}, pencil {pencil}: {d:.1} from the key at print {}", n - 12);
+            }
+        }
+    }
+}
+
+/// A hand that is held out is still out while somebody thinks for half a minute, and is taken back when its owner speaks
+/// or has had enough of it.
+#[test]
+fn a_hand_held_out_stays_out() {
+    for (who, word, side) in [(Who::Prisoner, "reaches", 1), (Who::Prisoner, "ear", 1), (Who::Inspector, "hovers", 0)] {
+        let w = Wish {
+            base: mood(who, Mood::Patience),
+            gaze: Gaze { at: At::You, turn: 0.8 },
+            mouth: None,
+            alarm: 0.1,
+            other: glam::vec3(if who == Who::Prisoner { 20.0 } else { -20.0 }, 28.0, 0.0),
+            paper: glam::Vec3::ZERO,
+        };
+        for speaks in [true, false] {
+            let mut a = Actor::new(who, 2, 0, &w);
+            (0..12).for_each(|n| {
+                a.step(n, &w);
+            });
+            let home = a.hand_mat(side).w_axis;
+            let s = a.scene(2.0);
+            a.perform(12, word, &s);
+            let mut far = |from: i64, to: i64| {
+                (from..to)
+                    .map(|n| {
+                        a.step(n, &w);
+                        a.hand_mat(side).w_axis.distance(home)
+                    })
+                    .fold(f32::MAX, f32::min)
+            };
+            far(12, 48);
+            let out = far(48, 48 + 30 * 12);
+            assert!(out > 3.0, "{word}: {out:.1} from where it lay");
+            if speaks {
+                a.let_go();
+            }
+            let end = 48 + if speaks { 34 * 12 } else { 52 * 12 };
+            (48 + 30 * 12..end).for_each(|n| {
+                a.step(n, &w);
+            });
+            assert!(!a.plays(word), "{word} goes on, speaks {speaks}");
         }
     }
 }
