@@ -231,10 +231,10 @@ impl Trial {
             v.sort_by(f32::total_cmp);
             (v.get(v.len() / 2).copied().unwrap_or(0.0) * 1000.0, v.last().copied().unwrap_or(0.0) * 1000.0)
         };
-        let ((page, page_most), (each, each_most)) = (of(&self.took), of(&self.each));
+        let ((page, page_most), (each, _)) = (of(&self.took), of(&self.each));
         println!("{} frames drawn in a real window with {}", self.each.len(), system::card());
         println!("a page took {page:.2} ms to lay out, {page_most:.2} ms at most");
-        println!("from one picture to the next {each:.1} ms, {each_most:.1} ms at most");
+        println!("from one picture to the next {each:.1} ms");
         let ((room, room_most), all) = (of(&self.room), self.room.iter().sum::<f32>().max(0.001));
         println!(
             "with the room behind the page {room:.1} ms, {room_most:.1} ms at most; {:.1} prints a second, quality {}",
