@@ -642,26 +642,51 @@ impl Acting {
         let you = to == Who::Interpreter;
         // Who speaks turns their face out, as actors do; who listens shows a profile. That tells the two apart
         // before anything has moved.
-        let there = if you { look(At::You, 0.9) } else { look(At::Past, 0.3) };
-        let mut looks = vec![];
         let tone = all.first().map(|p| p.tone).unwrap_or(Tone::Plain);
+        let there = |tone: Tone| match (you, tone) {
+            (true, Tone::Cold | Tone::Mocking | Tone::Bitter) => look(At::You, 0.6),
+            (true, _) => look(At::You, 0.9),
+            _ => talk::facing(tone),
+        };
+        let mut looks = vec![];
         let shy = matches!(tone, Tone::Afraid | Tone::Pleading | Tone::Bitter | Tone::Gentle);
         // Looking for the first word somewhere on the table.
         if !accuses && (shy || BOTH[k] == Who::Prisoner) && p.dice.chance(if shy { 0.75 } else { 0.4 }) {
             looks.push((0.0, look(if p.dice.chance(0.5) { At::Nowhere } else { At::Hands }, 0.45)));
-            looks.push((p.dice.within(0.4, 0.8), there));
+            looks.push((p.dice.within(0.4, 0.8), there(tone)));
         } else {
-            looks.push((0.0, there));
+            looks.push((0.0, there(tone)));
         }
         for (j, (a, b)) in plan.pieces.iter().enumerate() {
             let Some(l) = all.get(j) else { break };
+            let there = there(l.tone);
+            if j > 0 {
+                looks.push((*a, there));
+            }
+            if l.tone == Tone::Formal && b - a > 1.0 {
+                // It stands on the paper, and is read out from there.
+                let paper = if BOTH[k] == Who::Inspector { At::Paper } else { At::Nowhere };
+                looks.push((*a, look(paper, 0.5)));
+                looks.push((a + (b - a) * p.dice.within(0.40, 0.55), there));
+                continue;
+            }
             // Some things are not said into anybody's face.
-            let away =
-                l.shows.contains(&Show::Weeping) || matches!(l.tone, Tone::Bitter) || j > 0 && p.dice.chance(0.22);
+            let away = l.shows.contains(&Show::Weeping)
+                || matches!(l.tone, Tone::Bitter)
+                || !matches!(l.tone, Tone::Hard | Tone::Cold | Tone::Mocking) && j > 0 && p.dice.chance(0.22);
             if away && !accuses && b - a > 0.9 {
                 let at = if p.dice.chance(0.4) { At::Hands } else { At::Nowhere };
                 looks.push((*a, look(at, p.dice.within(0.35, 0.7))));
                 looks.push((a + (b - a) * p.dice.within(0.45, 0.8), there));
+            }
+            if l.tone == Tone::Afraid && !accuses {
+                // Eyes that do not stay anywhere.
+                let mut t = a + p.dice.within(0.5, 0.9);
+                while t < b - 0.6 {
+                    looks.push((t, look(if p.dice.chance(0.5) { At::Nowhere } else { At::Hands }, 0.1)));
+                    looks.push((t + p.dice.within(0.25, 0.4), there));
+                    t += p.dice.within(1.0, 1.7);
+                }
             }
         }
         if !you {

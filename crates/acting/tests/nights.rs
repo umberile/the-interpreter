@@ -606,6 +606,97 @@ fn every_written_night_is_played() {
     assert!(all.iter().any(|a| a.1 > 0), "the lamp on the tower never goes on");
 }
 
+/// How something is said can be seen from across a room: any two tones differ in at least three things, and one of them
+/// is not in the face.
+#[test]
+fn every_tone_has_a_body_of_its_own() {
+    use interp_acting::talk;
+    const TONES: [Tone; 10] = [
+        Tone::Plain,
+        Tone::Gentle,
+        Tone::Cold,
+        Tone::Hard,
+        Tone::Pleading,
+        Tone::Bitter,
+        Tone::Warm,
+        Tone::Afraid,
+        Tone::Mocking,
+        Tone::Formal,
+    ];
+    for who in [Who::Prisoner, Who::Inspector] {
+        let seen = TONES.map(|tone| {
+            let words = "It rained all morning, and the bread was late again. I waited, like everybody else.".into();
+            let live = Live { words, tone, beats: 66, ..plain() };
+            let w = Wish { gaze: talk::facing(tone), ..calm(who) };
+            let mut a = Actor::new(who, 3, 0, &w);
+            for n in 0..12 {
+                a.step(n, &w);
+            }
+            let plan = talk::plan(&[&live], None, |_| false);
+            let sit = a.sits[0];
+            let score = talk::talk(who, &[&live], &plan, &sit, 0.2, &mut interp_acting::dice::Dice::new(5));
+            a.play(12, Rank::Talk, score);
+            let (from, to) = (18, 12 + (plan.seconds * 12.0) as i64);
+            let mut sum = [0.0f32; 10];
+            for n in 12..to {
+                let p = *a.step(n, &w);
+                let two = |x: [f32; 2]| (x[0] + x[1]) * 0.5;
+                // Each as many as it takes to be seen.
+                let x = [
+                    p.roll / 4.0,
+                    (p.pitch + p.neck[0]) / 5.0,
+                    p.lean[0] / 3.0,
+                    (p.yaw + p.twist) / 8.0,
+                    two(p.shoulder) / 2.5,
+                    a.pose.arm.iter().map(|a| a.wrist.y).fold(0.0, f32::max) / 4.0,
+                    two(p.brow_in) / 0.5,
+                    (p.brow_out[0] - p.brow_out[1]).abs() / 0.6,
+                    two(p.lid) / 0.22,
+                    two(p.corner) / 0.4,
+                ];
+                if n >= from {
+                    for (s, x) in sum.iter_mut().zip(x) {
+                        *s += x / (to - from) as f32;
+                    }
+                }
+            }
+            sum
+        });
+        for i in 0..TONES.len() {
+            for j in 0..i {
+                let far = |k: usize| (seen[i][k] - seen[j][k]).abs();
+                let (all, body) =
+                    ((0..10).filter(|k| far(*k) >= 1.0).count(), (0..6).filter(|k| far(*k) >= 1.0).count());
+                let most = (0..10).map(far).sum::<f32>();
+                println!("{who:?} {:?} {:?}: {all} {body} {most:.1}", TONES[j], TONES[i]);
+                assert!(
+                    all >= 3 && body >= 1,
+                    "{who:?}: {:?} and {:?} look alike: {:.1?} {:.1?}",
+                    TONES[j],
+                    TONES[i],
+                    seen[j],
+                    seen[i]
+                );
+            }
+        }
+    }
+}
+fn plain() -> Live {
+    Live {
+        words: String::new(),
+        means: vec![],
+        tone: Tone::Plain,
+        shows: vec![],
+        feels: vec![],
+        yes: None,
+        names: vec![],
+        beats: 0,
+        honest: true,
+        flags: vec![],
+        settles: vec![],
+    }
+}
+
 /// Whoever turns their back shows it for as long as the night says so: while the other one whispers, while the player
 /// thinks for minutes, however fast somebody clicks, and in a night that is opened there. The water runs until the
 /// night turns them round again.

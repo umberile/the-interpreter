@@ -593,7 +593,7 @@ fn main() {
                     flags: vec![],
                     settles: vec![],
                 };
-                let w = Wish { gaze: Gaze { at: At::Past, turn: 0.3 }, ..wish(who) };
+                let w = Wish { gaze: talk::facing(tone), ..wish(who) };
                 let mut a = Actor::new(who, 7, sit, &w);
                 for n in 0..12 {
                     a.step(n, &w);
@@ -607,7 +607,8 @@ fn main() {
                     let m = talk::mouth(None, &plan, i as f32 / PRINTS, 1.0 / PRINTS, was);
                     was = m.map(|m| m.open).unwrap_or(0.0);
                     a.step(12 + i, &Wish { mouth: m, ..w });
-                    if (i * 8) / n != ((i + 1) * 8) / n {
+                    let keys = num("KEYS", 8.0) as i64;
+                    if (i * keys) / n != ((i + 1) * keys) / n {
                         one(&(a.pose, a.things()));
                     }
                 }
@@ -631,6 +632,9 @@ fn main() {
             }
         }
         x => panic!("{x}?"),
+    }
+    if let Ok(c) = std::env::var("COLS") {
+        cols = c.parse().unwrap();
     }
     let (px, w, h) = sheet(&cells, c, cols, 3);
     interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
