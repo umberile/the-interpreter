@@ -98,7 +98,7 @@ impl Play {
                         (_, Who::Interpreter) => "Inspector,\nto you",
                         _ => "Inspector",
                     };
-                    (who, c, ui.lay(&spans, tw, 1.4), self.arrivals(m, pieces).concat())
+                    (who, c, ui.lay(&spans, tw, 1.4), self.arrivals(pieces).concat())
                 }
                 Event::Told { to, pieces, quiet, .. } => {
                     let words = joined(&pieces.iter().collect::<Vec<_>>());
@@ -112,12 +112,12 @@ impl Play {
                         under = format!("  (Under your breath, to {}: {})", pronoun(to.other()), q.words);
                         spans.push(Span::new(&under, it));
                     }
-                    ("You", ink::QUIET, ui.lay(&spans, tw, 1.4), self.arrivals(m, pieces).concat())
+                    ("You", ink::QUIET, ui.lay(&spans, tw, 1.4), vec![])
                 }
                 Event::Voice { to, words, .. } => {
                     let s = ui.style(SERIF, 21.0, language(*to));
                     let l = ui.lay(&with_names(&self.night, &words.words, s), tw, 1.4);
-                    ("You", ink::QUIET, l, self.arrivals(m, std::slice::from_ref(words)).concat())
+                    ("You", ink::QUIET, l, vec![])
                 }
                 Event::Did { text, .. } => ("", ink::PLAIN, ui.lay(&[Span::new(text, it)], tw, 1.36), vec![]),
                 Event::Silence { who } => ("", ink::PLAIN, ui.lay(&[Span::new(&silence(*who), it)], tw, 1.36), vec![]),
@@ -145,7 +145,10 @@ impl Play {
             let name = ui.lay(&[Span::new(who, s)], label, 1.3);
             // A name that is taller than its line still gets its room.
             y -= l.h.max(name.h + 5.0 * u) + 16.0 * u;
-            let word = |g: &Placed| g.color.alpha(arrive(times.get((g.word as usize).min(times.len().max(1) - 1))));
+            // They do it first, and then it stands there.
+            let there = if who.is_empty() { self.noted(i) } else { 1.0 };
+            let word =
+                |g: &Placed| g.color.alpha(there * arrive(times.get((g.word as usize).min(times.len().max(1) - 1))));
             ui.c.text_as(&l, tx, y, word);
             ui.c.text(&name, left, y + 5.0 * u);
         }
@@ -162,9 +165,8 @@ impl Play {
             if ui.button(id(&[9]), b, "The night is over", "Enter", true) || ui.go() {
                 *leave = Leave::Ended;
             }
-        } else if self.night.turn < 3 {
-            let s = ui.style(SERIF, 15.0, ink::QUIET);
-            ui.text_center("click to hurry them along", s, r.x, r.bottom() - 32.0 * u, r.w);
+        } else {
+            self.how_to_go_on(ui, (r.x, r.right()), r.bottom() - 26.0 * u);
         }
     }
 
@@ -173,6 +175,7 @@ impl Play {
         let full = ui.u;
         let cur = self.night.current.clone().unwrap();
         self.choose_with_keys(ui, &cur);
+        self.places.clear();
         // Long lines get slightly smaller type rather than running off the screen.
         for k in [1.0, 0.95, 0.9, 0.86, 0.83] {
             if k < 1.0 && full * k < 0.7 {

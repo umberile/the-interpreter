@@ -39,7 +39,7 @@ impl View {
     /// `text` is the player's text size, 1 being the usual. Whoever needs large letters gets more ink
     /// to put them on: the picture is printed smaller, always the same for the same settings.
     pub fn of(w: f32, h: f32, text: f32) -> View {
-        let lower = (0.29 + 0.33 * (text - 1.0)).clamp(0.2, 0.55);
+        let lower = (0.35 + 0.29 * (text - 1.0)).clamp(0.24, 0.55);
         let mut high = (View::TOP - View::FRONT) / (1.0 - lower);
         let more = (View::WIDE * h / w - high).max(0.0);
         high += more;
@@ -88,7 +88,12 @@ struct Caption {
     size: f32,
     /// When each word comes, if they are still coming.
     times: Option<Vec<f32>>,
+    /// How strongly it is printed, 0 to 1.
+    strong: f32,
 }
+
+/// What is over is still there, but it does not ask to be read again: this is the time to look up.
+const OVER: f32 = 0.6;
 
 /// The ink at the foot of the picture, where captions stand.
 pub fn foot_of_ink(ui: &mut Ui) {
@@ -110,6 +115,10 @@ const GAP: f32 = 40.0;
 /// Room above the first line on the ink, and between what was said, the choices and what you say.
 const PAD: f32 = 12.0;
 const BETWEEN: f32 = 9.0;
+/// Room around what is said under the breath, for the frame that says it can be pressed.
+const UNDER: f32 = 14.0;
+/// Seconds after which your own words step back, however long you talk.
+const HUSHED: f32 = 1.1;
 
 /// How the page for a turn was made to fit.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -118,8 +127,23 @@ pub struct Fit {
     all: f32,
     /// The two sentences are this large on top of that.
     large: f32,
+    /// Lines may be this much longer than one likes to read them.
+    wide: f32,
     /// Only the rows of the line around the piece in question are shown, not all of it.
     around: bool,
+}
+
+/// How much wider than one likes it, and the room at the sides of a wide window.
+const WIDER: [f32; 4] = [1.0, 1.15, 1.3, 1.45];
+
+/// One of the choices, laid out.
+struct Choice {
+    opt: Opt,
+    words: Layout,
+    /// Where its row begins, from the corner of all of them, and how much of the page belongs to it.
+    at: (f32, f32),
+    w: f32,
+    h: f32,
 }
 
 /// What the lower part holds when it is your turn, measured but not yet drawn.
@@ -130,7 +154,7 @@ struct Turn {
     line: Caption,
     /// Which rows of the line are shown, and how many it has.
     rows: (usize, usize, usize),
-    options: Vec<(Opt, Layout, (f32, f32))>,
+    options: Vec<Choice>,
     options_w: f32,
     options_h: f32,
     said: Option<Caption>,
@@ -168,8 +192,8 @@ impl Play {
     // ---- captions --------------------------------------------------------------
 
     /// How wide a caption may be. Smaller letters may run a little further across a wide window.
-    fn caption_width(ui: &Ui, all: f32) -> f32 {
-        (ui.c.w - 2.0 * EDGE * ui.fit - MARK * ui.u).min(1240.0 * ui.u / all.sqrt())
+    fn caption_width(ui: &Ui, all: f32, wide: f32) -> f32 {
+        (ui.c.w - 2.0 * EDGE * ui.fit - MARK * ui.u).min(1240.0 * wide * ui.u / all.sqrt())
     }
 
     /// The words before the first word that say whose it is.
@@ -178,10 +202,24 @@ impl Play {
         [Span::new(words, s), Span::new("   ", s)]
     }
 
+    /// What stands before the first words of a line. Which language it is, is said once for each of them;
+    /// after that the colour says it.
+    fn before(&self, moment: usize, (by, to): (Who, Who)) -> Option<String> {
+        let spoke = |m: &Moment| matches!(m.what, Event::Said { by: b, .. } if b == by);
+        let language = if by == Who::Prisoner { "Veluan" } else { "Haskan" };
+        match (to == Who::Interpreter, self.night.moments[..moment].iter().any(spoke)) {
+            (true, _) => Some(to_you(by).into()),
+            (_, false) => Some(format!("{}, in {language}", subject(by))),
+            _ => None,
+        }
+    }
+
     /// A line as it was said, in pieces. `tagged` numbers them from 1 so that they can be found again.
+    #[allow(clippy::too_many_arguments)]
     fn line(
         &self,
         ui: &Ui,
+        moment: usize,
         (by, to): (Who, Who),
         pieces: &[Option<&Live>],
         size: f32,
@@ -192,9 +230,10 @@ impl Play {
         let soft = ui.style(FELL_ITALIC, size * 0.8, ink::PLAIN);
         let mut spans: Vec<Span> = vec![];
         let mut lead = 0;
-        if to == Who::Interpreter {
-            spans.extend(Self::lead(ui, to_you(by), size));
-            lead = to_you(by).split(' ').count();
+        let before = self.before(moment, (by, to));
+        if let Some(b) = &before {
+            spans.extend(Self::lead(ui, b, size));
+            lead = b.split(' ').count();
         }
         let looks: Vec<String> =
             pieces.iter().flatten().flat_map(|p| p.shows.iter()).map(|x| format!("({})", showing(*x))).collect();
@@ -219,26 +258,26 @@ impl Play {
             spans.push(Span::new(l, soft));
         }
         let words = ui.lay_even(&spans, w, LEADING);
-        Caption { words, lead, side: side(by), mark: Some(language(by)), size, times: None }
+        Caption { words, lead, side: side(by), mark: Some(language(by)), size, times: None, strong: 1.0 }
     }
 
     /// The caption for a moment. One that is too long for the space is shown a few pieces at a time.
-    fn caption(&self, ui: &Ui, i: usize, w: f32, room: f32) -> Option<Caption> {
+    fn caption(&self, ui: &Ui, i: usize, w: f32, room: f32, large: f32) -> Option<Caption> {
         let m = &self.night.moments[i];
         let now = i == self.seen;
         let plain = |ui: &Ui, t: &str, c: Color, side: f32| {
             let s = ui.style(FELL_ITALIC, 26.0, c);
             let words = ui.lay_even(&[Span::new(t, s)], w, LEADING);
-            Caption { words, lead: 0, side, mark: None, size: 0.0, times: None }
+            Caption { words, lead: 0, side, mark: None, size: 0.0, times: None, strong: self.noted(i) }
         };
-        Some(match &m.what {
+        let mut c = match &m.what {
             Event::Said { by, to, pieces, .. } => {
-                let times = self.arrivals(m, pieces);
+                let times = self.arrivals(pieces);
                 let all: Vec<Option<&Live>> = pieces.iter().map(Some).collect();
-                let (mut size, mut pages) = (CAPTION, vec![]);
+                let (mut size, mut pages) = (large, vec![]);
                 for k in [1.0, 0.93, 0.87, 0.81, 0.75, 0.68, 0.6, 0.52] {
-                    size = CAPTION * k;
-                    let tall = |a: usize, b: usize| self.line(ui, (*by, *to), &all[a..b], size, w, false).words.h;
+                    size = large * k;
+                    let tall = |a: usize, b: usize| self.line(ui, i, (*by, *to), &all[a..b], size, w, false).words.h;
                     pages = vec![(0, 0)];
                     let mut fits = true;
                     for i in 0..all.len() {
@@ -263,42 +302,36 @@ impl Play {
                 } else {
                     return None;
                 };
-                let line = self.line(ui, (*by, *to), &all[page.0..page.1], size, w, false);
+                let line = self.line(ui, i, (*by, *to), &all[page.0..page.1], size, w, false);
                 Caption { times: now.then(|| times[page.0..page.1].concat()), ..line }
             }
             Event::Told { to, pieces, quiet, .. } => {
                 let all: Vec<&Live> = pieces.iter().collect();
                 let text = joined(&all);
                 if text.is_empty() && quiet.is_none() {
-                    return Some(plain(ui, "You say nothing.", ink::PLAIN, side(*to)));
+                    return Some(Caption { strong: 1.0, ..plain(ui, "You say nothing.", ink::PLAIN, side(*to)) });
                 }
-                let times = now.then(|| self.arrivals(m, pieces).concat());
                 let own = quiet.as_ref().map(|q| (to.other(), q.words.as_str()));
-                self.yours(ui, *to, &text, own, w, room, times)
+                self.yours(ui, *to, &text, own, w, room)
             }
-            Event::Voice { to, words, .. } => {
-                let times = now.then(|| self.arrivals(m, std::slice::from_ref(words)).concat());
-                self.yours(ui, *to, &words.words, None, w, room, times)
-            }
+            Event::Voice { to, words, .. } => self.yours(ui, *to, &words.words, None, w, room),
             Event::Did { who, text, .. } => plain(ui, text, ink::PLAIN, side(*who)),
             Event::Silence { who } => plain(ui, &silence(*who), ink::PLAIN, side(*who)),
             Event::Tape(on) => plain(ui, click(*on), ink::RED, 0.0),
             Event::Shown { .. } => return None,
-        })
+        };
+        if matches!(m.what, Event::Told { .. } | Event::Voice { .. }) {
+            // You know what you said. As soon as it is said, it steps back.
+            let since =
+                if now { self.into - self.saying.as_ref().map_or(HUSHED, |s| s.seconds.min(HUSHED)) } else { 9.0 };
+            c.strong = 1.0 - (1.0 - OVER) * (since * 2.5).clamp(0.0, 1.0);
+        }
+        Some(c)
     }
 
-    /// Your own words: slanted, in the language of whoever they are for.
-    #[allow(clippy::too_many_arguments)]
-    fn yours(
-        &self,
-        ui: &Ui,
-        to: Who,
-        text: &str,
-        own: Option<(Who, &str)>,
-        w: f32,
-        room: f32,
-        times: Option<Vec<f32>>,
-    ) -> Caption {
+    /// Your own words: slanted, in the language of whoever they are for. They are there at once: you know
+    /// what you said, and this is the time to look up.
+    fn yours(&self, ui: &Ui, to: Who, text: &str, own: Option<(Who, &str)>, w: f32, room: f32) -> Caption {
         let mut out = None;
         for k in [1.0, 0.93, 0.87, 0.81, 0.75, 0.68, 0.6, 0.52] {
             let size = CAPTION * k;
@@ -318,7 +351,7 @@ impl Play {
             let lead = if text.is_empty() { 0 } else { you_tell(to).split(' ').count() };
             let side = if text.is_empty() { side(to.other()) } else { side(to) };
             let mark = if text.is_empty() { None } else { Some(language(to)) };
-            out = Some(Caption { words, lead, side, mark, size, times: times.clone() });
+            out = Some(Caption { words, lead, side, mark, size, times: None, strong: 1.0 });
             if fits {
                 break;
             }
@@ -342,11 +375,11 @@ impl Play {
             (Some(t), Some(word)) if !t.is_empty() => {
                 g.color.alpha(((into - t[word.min(t.len() - 1)]) * 14.0).clamp(0.0, 1.0))
             }
-            _ => g.color,
+            _ => g.color.alpha(c.strong),
         });
         if let (Some(color), Some(r)) = (c.mark, c.words.rows.first()) {
             let end = if c.side < 0.0 { x + r.x } else { x + r.x + r.w };
-            ui.pointer(end, y + r.base - c.size * ui.u * 0.24, c.side, c.size * ui.u, color);
+            ui.pointer(end, y + r.base - c.size * ui.u * 0.24, c.side, c.size * ui.u, color.alpha(c.strong));
         }
         x
     }
@@ -354,14 +387,14 @@ impl Play {
     /// How they took what you said last: small, above the line that came after it. On one row if there
     /// is a way, and then the latest of it matters most. The notebook keeps all of it.
     fn stirred(&self, ui: &Ui, said: usize, w: f32) -> Option<Layout> {
-        let s = ui.style(FELL_ITALIC, 20.0, ink::PLAIN);
+        let s = ui.style(FELL_ITALIC, 20.0, ink::QUIET);
         let all: Vec<(String, Style)> = self
             .stir(said)
             .iter()
             .map(|m| match &m.what {
                 Event::Did { text, .. } => (text.clone(), s),
                 Event::Silence { who } => (silence(*who), s),
-                Event::Tape(on) => (click(*on).to_string(), s.color(ink::RED)),
+                Event::Tape(on) => (click(*on).to_string(), s),
                 _ => (String::new(), s),
             })
             .collect();
@@ -391,12 +424,27 @@ impl Play {
         }
         let u = ui.u;
         let foot = self.foot(ui, v) - 46.0 * ui.small();
-        // What was said last, what you made of it, and what that did.
+        // What was said last, by them or by you, and what that did. Once you have spoken, the line you spoke for
+        // is gone: there is nothing to read again and two faces to look at.
         let (top, room) = (v.hands + PAD * u, foot - v.hands - PAD * u);
         let last = self.seen.min(self.night.moments.len() - 1);
-        let said = |i: &usize| matches!(self.night.moments[*i].what, Event::Said { .. });
+        let said = |i: &usize| {
+            matches!(self.night.moments[*i].what, Event::Said { .. } | Event::Told { .. } | Event::Voice { .. })
+        };
         let first = (0..=last).rev().find(said).unwrap_or(0);
-        let wide = Self::caption_width(ui, 1.0);
+        // The line on the table is set as it will stand when it is your turn, so that nothing jumps then.
+        let mut set = (Self::caption_width(ui, 1.0, 1.0), CAPTION);
+        if let Some(cur) = self.night.current.clone().filter(|c| c.moment as usize == last && first == last) {
+            let bottom = v.foot - 56.0 * ui.small();
+            self.fit_turn(ui, &cur, bottom - v.faces, bottom - v.hands);
+            let f = self.fitted.get().1;
+            if !f.around {
+                ui.u = u * f.all;
+                set = (Self::caption_width(ui, f.all, f.wide), CAPTION * f.all * f.large);
+                ui.u = u;
+            }
+        }
+        let (wide, large) = set;
         let stir = self.stirred(ui, first, wide);
         let mut captions: Vec<Caption> = vec![];
         let mut h = 0.0;
@@ -404,7 +452,7 @@ impl Play {
         for i in (first..=last).rev() {
             // The one that is going on comes first; the others stay as long as there is room.
             let room = if i == last && i == first { room - above } else { room };
-            let Some(c) = self.caption(ui, i, wide, room) else { continue };
+            let Some(c) = self.caption(ui, i, wide, room, large) else { continue };
             let more = c.words.h + if captions.is_empty() { 0.0 } else { 5.0 * u };
             if h + more > room && !captions.is_empty() {
                 break;
@@ -418,7 +466,11 @@ impl Play {
             Self::print_small(ui, l, x, y);
             y += l.h;
         }
-        for c in captions.iter().rev() {
+        let many = captions.len();
+        for (n, c) in captions.iter_mut().rev().enumerate() {
+            if n + 1 < many {
+                c.strong = OVER;
+            }
             self.print(ui, c, y);
             y += c.words.h + 5.0 * u;
         }
@@ -446,8 +498,28 @@ impl Play {
         let half = (ui.c.w * 0.5).min(ui.c.h * 0.95);
         self.clock_and_light(ui, ui.c.w * 0.5 - half + 30.0 * u, middle);
         self.always(ui, ui.c.w * 0.5 + half - 22.0 * u, middle);
+        if !self.choosing() && !self.night.over() && self.paper_up().is_none() {
+            self.how_to_go_on(ui, (self.clock_end, self.links.x), middle);
+        }
         ui.u = size;
         v.foot
+    }
+
+    /// Whoever does not know that the talk can be hurried waits for all of it. Said until it was done once.
+    pub(crate) fn how_to_go_on(&self, ui: &mut Ui, (from, to): (f32, f32), middle: f32) {
+        if self.hurried || self.night.turn - self.sat_down > 4 {
+            return;
+        }
+        let u = ui.u;
+        let l = ui.lay(
+            &[Span::new("Space or a click goes on at once", ui.style(ITALIC, 15.0, ink::QUIET))],
+            900.0 * u,
+            1.3,
+        );
+        let x = ((ui.c.w - l.w) * 0.5).max(from + 16.0 * u);
+        if x + l.w <= to - 8.0 * u {
+            ui.c.text(&l, x, middle - l.h * 0.5);
+        }
     }
 
     /// A paper that has just been put on the table, between the two of them, until you put it down.
@@ -534,31 +606,61 @@ impl Play {
             ui.u = size;
             return (t, known.1.all);
         }
-        let fit = |all: f32, large: f32, around: bool| Fit { all, large, around };
-        let whole = [(1.0, 1.0), (1.0, 0.93), (1.0, 0.87)].map(|(a, l)| (fit(a, l, false), low));
-        let faces = [(1.0, 1.0), (1.0, 0.93), (1.0, 0.87), (0.96, 0.87), (0.92, 0.87), (0.88, 0.87), (0.84, 0.87)];
+        let tried = |ui: &mut Ui, all: f32, large: f32, wide: f32, around: bool| {
+            ui.u = size * all;
+            let f = Fit { all, large, wide, around };
+            (self.measure(ui, cur, f), f)
+        };
+        // Below the hands: longer lines first, then a little smaller letters.
+        let whole = [(1.0, 0), (0.93, 0), (1.0, 1), (0.93, 1), (1.0, 2), (0.93, 2), (1.0, 3), (0.93, 3)];
+        let less = [(0.87, 1), (0.87, 2), (0.87, 3)];
+        for (large, i) in whole.into_iter().chain(less) {
+            if i > 0 && Self::as_wide_as_can_be(ui, size, WIDER[i - 1]) && large >= 0.9 {
+                continue;
+            }
+            let (t, f) = tried(ui, 1.0, large, WIDER[i], false);
+            if t.h <= low {
+                self.fitted.set((key, f));
+                ui.u = size;
+                return (t, f.all);
+            }
+        }
+        // It has to come up over the hands. Then as little as it can.
+        let faces = [1.0, 0.96, 0.92, 0.88, 0.84].map(|a| (a, 0.87, false));
         // Rather than smaller letters than that, only the part of the line that is being worked on.
         let around =
             [(1.0, 1.0), (1.0, 0.93), (1.0, 0.87), (0.96, 0.93), (0.96, 0.87), (0.92, 0.93), (0.88, 0.95), (0.84, 1.0)];
-        let last = (0..36).map(|i| (fit(0.86 - 0.02 * i as f32, 0.87, true), limit));
-        let tries = whole
-            .into_iter()
-            .chain(faces.map(|(a, l)| (fit(a, l, false), limit)))
-            .chain(around.map(|(a, l)| (fit(a, l, true), limit)))
-            .chain(last);
+        let last = (0..36).map(|i| (0.86 - 0.02 * i as f32, 0.87, true));
         let mut out = None;
-        for (f, limit) in tries {
-            ui.u = size * f.all;
-            let t = self.measure(ui, cur, f);
+        for (a, l, around) in faces.into_iter().chain(around.map(|(a, l)| (a, l, true))).chain(last) {
+            let mut best: Option<(Turn, Fit)> = None;
+            for (i, wide) in WIDER.into_iter().enumerate() {
+                if i > 0 && Self::as_wide_as_can_be(ui, size * a, WIDER[i - 1]) {
+                    break;
+                }
+                let t = tried(ui, a, l, wide, around);
+                if best.as_ref().is_none_or(|b| t.0.h < b.0.h - 1.0) {
+                    best = Some(t);
+                }
+            }
+            let (t, f) = best.unwrap();
+            self.fitted.set((key, f));
             let fits = t.h <= limit;
             out = Some((t, f.all));
-            self.fitted.set((key, f));
             if fits {
                 break;
             }
         }
         ui.u = size;
         out.unwrap()
+    }
+
+    /// Whether lines this much longer than one likes already go from edge to edge.
+    fn as_wide_as_can_be(ui: &mut Ui, u: f32, wide: f32) -> bool {
+        let was = std::mem::replace(&mut ui.u, u);
+        let all = Self::caption_width(ui, 1.0, wide) == Self::caption_width(ui, 1.0, 99.0);
+        ui.u = was;
+        all && ui.c.w - 88.0 * ui.fit <= 1500.0 * wide * u
     }
 
     /// The same without a picture, for lines that are too long to have all their choices side by side.
@@ -582,8 +684,8 @@ impl Play {
     fn measure(&self, ui: &mut Ui, cur: &Current, fit: Fit) -> Turn {
         let u = ui.u;
         let large = CAPTION * fit.large;
-        let wide = (ui.c.w - 88.0 * ui.fit).min(1500.0 * u / fit.all.sqrt());
-        let caption_w = Self::caption_width(ui, fit.all);
+        let wide = (ui.c.w - 88.0 * ui.fit).min(1500.0 * fit.wide * u / fit.all.sqrt());
+        let caption_w = Self::caption_width(ui, fit.all, fit.wide);
         let stops = self.stops(cur);
         let mut h = PAD * u;
         // When a lie is caught, the game shows what caught it, and nothing beside that.
@@ -604,7 +706,8 @@ impl Play {
         let pieces: Vec<Option<&Live>> = cur.pieces.iter().map(|p| p.text.as_ref()).collect();
         // The marks that say there is more of the line stand opposite the speaker's.
         let line_w = caption_w - if fit.around { 38.0 * u } else { 0.0 };
-        let mut line = self.line(ui, (cur.by, cur.to), &pieces, large, line_w, cur.replies.is_empty());
+        let of = cur.moment as usize;
+        let mut line = self.line(ui, of, (cur.by, cur.to), &pieces, large, line_w, cur.replies.is_empty());
         let mut rows = (0, line.words.lines, line.words.lines);
         if fit.around && cur.pieces.len() > 1 && cur.replies.is_empty() {
             // The same number of rows for every piece, so that nothing below them moves.
@@ -648,30 +751,39 @@ impl Play {
 
         // The whole sentence. Room is kept for the longest it could become.
         let other = cur.by.other();
-        let sentence = |ui: &Ui, text: &str| {
+        // Each piece can be found again in it.
+        let sentence = |ui: &Ui, pieces: &[Option<&Live>]| {
+            let s = ui.style(FELL_ITALIC, large, language(other));
             let mut spans: Vec<Span> = Self::lead(ui, you_tell(other), large).into();
-            spans.extend(with_names(&self.night, text, ui.style(FELL_ITALIC, large, language(other))));
+            for (i, p) in pieces.iter().enumerate() {
+                let Some(p) = p.filter(|p| !p.words.is_empty()) else { continue };
+                if spans.len() > 2 {
+                    spans.push(Span::new(" ", s));
+                }
+                spans.extend(with_names(&self.night, &p.words, s).into_iter().map(|w| Span { tag: i as u32 + 1, ..w }));
+            }
             ui.lay_even(&spans, caption_w, LEADING)
         };
         let told = self.told(cur);
-        let text = joined(&told);
-        let words = if text.is_empty() {
+        let nothing = joined(&told).is_empty();
+        let words = if nothing {
             let s = ui.style(FELL_ITALIC, large * 0.9, ink::PLAIN);
             ui.lay(&[Span::new("You say nothing at all.", s)], caption_w, LEADING / 0.9)
         } else {
-            sentence(ui, &text)
+            let each: Vec<Option<&Live>> = cur.pieces.iter().zip(self.picks()).map(|(p, k)| p.get(*k)).collect();
+            sentence(ui, &each)
         };
-        let longest: Vec<&Live> = cur
+        let longest: Vec<Option<&Live>> = cur
             .pieces
             .iter()
-            .filter_map(|p| p.picks().into_iter().filter_map(|k| p.get(k)).max_by_key(|l| l.words.len()))
+            .map(|p| p.picks().into_iter().filter_map(|k| p.get(k)).max_by_key(|l| l.words.len()))
             .collect();
-        out.said_h = words.h.max(sentence(ui, &joined(&longest)).h);
-        let mark = (!text.is_empty()).then_some(language(other));
-        out.said = Some(Caption { words, lead: 0, side: side(other), mark, size: large, times: None });
+        out.said_h = words.h.max(sentence(ui, &longest).h);
+        let mark = (!nothing).then_some(language(other));
+        out.said = Some(Caption { words, lead: 0, side: side(other), mark, size: large, times: None, strong: 1.0 });
         if !cur.quiet.is_empty() {
             let all = |q: Option<&Live>| self.under(ui, cur, q, caption_w, large);
-            out.under_h = cur.quiet.iter().map(|q| all(Some(q)).h).fold(all(None).h, f32::max) + 3.0 * u;
+            out.under_h = cur.quiet.iter().map(|q| all(Some(q)).h).fold(all(None).h, f32::max) + UNDER * u;
             out.under = Some(all(self.quiet.map(|q| &cur.quiet[q as usize])));
         }
 
@@ -697,7 +809,7 @@ impl Play {
 
     /// Every choice of the piece in question, in columns. They take the same height for every piece, so
     /// that nothing moves when you go from one to the next. Returns how wide and how tall they are.
-    fn arrange(&self, ui: &Ui, cur: &Current, wide: f32, stops: usize) -> (Vec<(Opt, Layout, (f32, f32))>, f32, f32) {
+    fn arrange(&self, ui: &Ui, cur: &Current, wide: f32, stops: usize) -> (Vec<Choice>, f32, f32) {
         let u = ui.u;
         let lit = if cur.replies.is_empty() { language(cur.by.other()) } else { language(cur.by) };
         let lay = |stop: usize, w: f32| -> Vec<(Opt, Layout)> {
@@ -757,7 +869,8 @@ impl Play {
                     (before.iter().sum::<f32>() + GAP * u * before.len() as f32, (i % rows) as f32 * row)
                 };
                 let w = across(&c);
-                return (v.into_iter().enumerate().map(|(i, (o, l))| (o, l, place(i))).collect(), w, h);
+                let one = |(i, (opt, words))| Choice { opt, words, at: place(i), w: c[i / rows], h: row };
+                return (v.into_iter().enumerate().map(one).collect(), w, h);
             }
         }
         let (h, n) = best;
@@ -768,26 +881,44 @@ impl Play {
         let used = place.iter().map(|p| p.0 + 1).max().unwrap_or(1) as f32;
         let w = widest * used + GAP * u * (used - 1.0);
         let at = |p: &(usize, f32)| (p.0 as f32 * (widest + GAP * u), p.1);
-        (v.into_iter().zip(&place).map(|((o, l), p)| (o, l, at(p))).collect(), w, h)
+        let one = |((opt, words), p): ((Opt, Layout), &(usize, f32))| {
+            let h = words.h + ROW * u;
+            Choice { opt, words, at: at(p), w: widest, h }
+        };
+        (v.into_iter().zip(&place).map(one).collect(), w, h)
     }
 
-    /// What you add for the speaker alone: an item of its own below the sentence.
+    /// What you add for the speaker alone: an item of its own below the sentence. The first time there is one,
+    /// who hears it and who sees it stands beside it.
     fn under(&self, ui: &Ui, cur: &Current, q: Option<&Live>, w: f32, large: f32) -> Layout {
-        let s = ui.style(ITALIC, large * 0.66, if q.is_some() { language(cur.by) } else { ink::PLAIN });
-        let label = format!("+ under your breath, to {}", pronoun(cur.by));
+        let s = ui.style(ITALIC, large * 0.66, language(cur.by));
+        let small = ui.style(SERIF, large * 0.47, ink::QUIET);
+        let label = format!("Under your breath, to {}", pronoun(cur.by));
         let mut spans = vec![Span { tag: 1, ..Span::new(&label, s) }];
+        spans.extend([Span { tag: 1, ..Span::new("  W", small) }, Span::new("      ", s)]);
+        let told;
         if let Some(q) = q {
-            spans.push(Span::new("   ", s));
             spans.extend(with_names(&self.night, &q.words, ui.style(FELL_ITALIC, large * 0.84, language(cur.by))));
+        } else if self.first_whisper(cur) {
+            let (they, sees) = (subject(cur.by), subject(cur.by.other()).to_lowercase());
+            told = format!("{they} alone understands it. But {sees} sees that you whisper.");
+            spans.push(Span::new(&told, ui.style(ITALIC, large * 0.6, ink::PLAIN)));
         }
         ui.lay(&spans, w, LEADING)
+    }
+
+    /// Whether nothing could be said under the breath before this line.
+    fn first_whisper(&self, cur: &Current) -> bool {
+        let lines = &self.night.script().lines;
+        let could = |m: &Moment| matches!(m.what, Event::Said { line, .. } if !lines[line].quiet.is_empty());
+        !self.night.moments[..cur.moment as usize].iter().any(could)
     }
 
     /// How this works, once, before the first line.
     fn tip(&self, cur: &Current) -> Option<&'static str> {
         // In the other look it stands above, where the lines go.
         let first = self.night.turn == 0 && cur.replies.is_empty() && self.look == Look::Room;
-        first.then_some("Choose what each piece becomes, with the mouse or the arrow keys. Then say it.")
+        first.then_some("Left and right choose a piece, up and down what it becomes. Or use the mouse. Then say it.")
     }
 
     /// Whether this is the first line with a name in it.
@@ -820,28 +951,25 @@ impl Play {
 
         let x0 = (ui.c.w - t.options_w) * 0.5;
         let mut hit = None;
-        for (i, (o, l, (dx, dy))) in t.options.iter().enumerate() {
-            let r = Rect::new(x0 + dx, y + dy, l.w + LEAD * u, l.h + ROW * u);
-            let hot = ui.over(r) && !o.chosen;
+        self.places = t.options.iter().map(|o| o.at).collect();
+        for (i, Choice { opt, words, at, w, h }) in t.options.iter().enumerate() {
+            // All of its row belongs to it, not only the words.
+            let r = Rect::new(x0 + at.0, y + at.1, *w, *h);
+            let hot = ui.over(r) && !opt.chosen;
             let k = ui.warmth(id(&[20, cur.moment as u64, self.focus as u64, i as u64]), hot);
             let (tx, ty) = (r.x + LEAD * u, r.y + ROW * 0.5 * u);
-            if o.chosen {
-                let c = l.glyphs.first().map_or(ink::PLAIN, |g| g.color);
-                ui.notch(tx - 18.0 * u, ty + l.rows[0].base - 6.0 * u, c);
+            if opt.chosen {
+                let c = words.glyphs.first().map_or(ink::PLAIN, |g| g.color);
+                ui.notch(tx - 18.0 * u, ty + words.rows[0].base - 6.0 * u, c);
             } else {
-                let s = ui.style(SERIF, 15.0, ink::QUIET);
+                let s = ui.style(SERIF, 15.0, ink::QUIET.mix(ink::BRIGHT, k));
                 let n = ui.lay(&[Span::new(&(i + 1).to_string(), s)], 90.0 * u, LEADING);
-                ui.c.text(&n, tx - 14.0 * u - n.w, ty + l.rows[0].base - n.rows[0].base);
+                ui.c.text(&n, tx - 14.0 * u - n.w, ty + words.rows[0].base - n.rows[0].base);
             }
-            ui.c.text(l, tx, ty);
-            if k > 0.0 {
-                let y = ty + l.rows.last().unwrap().base + 6.5 * u;
-                let c = ink::PLAIN.alpha(k);
-                ui.rule(tx - 2.0 * u, tx + l.rows.last().unwrap().w + 4.0 * u, y, 2.0 * u, c, i as u32);
-            }
+            ui.c.text_as(words, tx, ty, |g| g.color.mix(ink::BRIGHT, k));
             // Not while it is still below the window, coming up.
             if r.bottom() <= ui.c.h && ui.clicked(r) {
-                hit = Some(o.does);
+                hit = Some(opt.does);
             }
         }
         if let Some(does) = hit {
@@ -850,27 +978,35 @@ impl Play {
         y += t.options_h + BETWEEN * u;
 
         let Some(said) = &t.said else { return };
-        self.print(ui, said, y);
+        let x = self.print(ui, said, y);
+        self.pieces_said(ui, cur, said, x, y);
         y += t.said_h;
         if let Some(l) = &t.under {
             // On the side of the one who hears it.
-            let own = Caption { words: l.clone(), lead: 0, side: side(cur.by), mark: None, size: 0.0, times: None };
+            let own = Caption {
+                words: l.clone(),
+                side: side(cur.by),
+                mark: None,
+                lead: 0,
+                size: 0.0,
+                times: None,
+                strong: 1.0,
+            };
             let x = Self::left_of(ui, &own);
-            let y = y + 3.0 * u;
+            let y = y + UNDER * 0.5 * u;
             ui.c.text(l, x, y);
-            let (stop, m) = (cur.pieces.len(), l.marks[0]);
-            let r = Rect::new(x, y, l.w, l.h);
+            let stop = cur.pieces.len();
+            let first =
+                l.boxes(1).fold((f32::MAX, 0.0f32, l.marks[0]), |(a, b, m), n| (a.min(n.x), b.max(n.x + n.w), m));
+            let (from, to, m) = first;
+            let r = Rect::new(x + from - 9.0 * u, y + m.y - 1.0 * u, to - from + 18.0 * u, m.h + 1.0 * u);
             let on = self.focus == stop;
             let k = ui.warmth(id(&[22, cur.moment as u64]), ui.over(r) && !on);
-            let c = if self.quiet.is_some() { language(cur.by) } else { ink::PLAIN };
-            let at = y + m.base + 7.0 * u;
-            if on {
-                ui.rule(x + m.x - 4.0 * u, x + m.x + m.w + 5.0 * u, at, 4.2 * u, c, 77);
-            } else if k > 0.0 {
-                ui.rule(x + m.x, x + m.x + m.w, at, 2.0 * u, c.alpha(k), 77);
-            }
-            if r.bottom() <= ui.c.h && ui.clicked(r) {
-                self.focus = stop;
+            let c = if on { language(cur.by) } else { ink::QUIET.mix(ink::BRIGHT, k) };
+            ui.frame(r, c, if on { 3.0 } else { 1.7 } * u, 77);
+            let all = Rect::new(r.x, r.y, r.w.max(l.w + 9.0 * u), (l.h + 2.0 * u).max(r.h));
+            if all.bottom() <= ui.c.h && ui.clicked(all) {
+                self.go_to(stop);
             }
         }
         y += t.under_h;
@@ -892,16 +1028,7 @@ impl Play {
         let yours = language(cur.by.other());
         let many = self.stops(cur) > 1;
         for (stop, piece) in cur.pieces.iter().enumerate() {
-            let boxes: Vec<Mark> = l.boxes(stop as u32 + 1).copied().collect();
-            // Names inside a piece are boxes of their own; one stroke goes under each line of it.
-            let mut lines: Vec<(Rect, f32)> = vec![];
-            for m in &boxes {
-                let r = Rect::new(x + m.x, y + m.y, m.w, m.h);
-                match lines.last_mut() {
-                    Some((o, _)) if (o.y - r.y).abs() < 1.0 => o.w = r.right() - o.x,
-                    _ => lines.push((r, y + m.base)),
-                }
-            }
+            let lines = Self::strokes(l, stop, x, y);
             let pick = self.picks()[stop];
             let out = pick == Pick::Omit && piece.text.is_some();
             let changed = !out && pick != Pick::AsIs && pick != Pick::Omit;
@@ -923,16 +1050,15 @@ impl Play {
                 }
                 if stop == self.focus && many && r.right() > from {
                     ui.rule(from, r.right() + 5.0 * u, under, 4.6 * u, c, seed);
-                } else if k > 0.0 {
-                    ui.rule(from, r.right(), under, 2.2 * u, c.alpha(k), seed);
                 }
                 let mut hit = r.grow(2.0 * u);
                 hit.x -= 5.0 * u;
                 hit.w += 10.0 * u;
                 if ui.clicked(hit) {
-                    self.focus = stop;
+                    self.go_to(stop);
                 }
             }
+            Self::lighten(ui, l, stop, x, y, k);
         }
         // A small cut between two pieces on the same line.
         let marks: Vec<&Mark> = l.marks.iter().filter(|m| m.tag > 0).collect();
@@ -962,7 +1088,55 @@ impl Play {
             }
             if ui.clicked(hit) {
                 let last = cur.pieces.len() - 1;
-                self.focus = if way < 0.0 { self.focus.saturating_sub(1) } else { (self.focus + 1).min(last) };
+                self.go_to(if way < 0.0 { self.focus.saturating_sub(1) } else { (self.focus + 1).min(last) });
+            }
+        }
+    }
+
+    /// Where a piece stands in a text, one box for each line of it, with the height its letters stand on.
+    fn strokes(l: &Layout, stop: usize, x: f32, y: f32) -> Vec<(Rect, f32)> {
+        // Names inside a piece are boxes of their own; one stroke goes under each line of it.
+        let mut lines: Vec<(Rect, f32)> = vec![];
+        for m in l.boxes(stop as u32 + 1) {
+            let r = Rect::new(x + m.x, y + m.y, m.w, m.h);
+            match lines.last_mut() {
+                Some((o, _)) if (o.y - r.y).abs() < 1.0 => o.w = r.right() - o.x,
+                _ => lines.push((r, y + m.base)),
+            }
+        }
+        lines
+    }
+
+    /// The mouse is on a piece: its letters light up, and no stroke, because that is under the one at work.
+    fn lighten(ui: &mut Ui, l: &Layout, stop: usize, x: f32, y: f32, k: f32) {
+        if k <= 0.0 {
+            return;
+        }
+        let boxes: Vec<Mark> = l.boxes(stop as u32 + 1).copied().collect();
+        let on = |g: &&Placed| boxes.iter().any(|m| m.base == g.y && g.x >= m.x - 0.5 && g.x < m.x + m.w);
+        let color = ink::BRIGHT.alpha(k);
+        let glyphs = l.glyphs.iter().filter(on).map(|g| Placed { color, ..*g }).collect();
+        ui.c.text(&Layout { glyphs, ..Default::default() }, x, y);
+    }
+
+    /// The same piece is marked in what you are going to say, and can be taken up there as well.
+    fn pieces_said(&mut self, ui: &mut Ui, cur: &Current, said: &Caption, x: f32, y: f32) {
+        let u = ui.u;
+        let many = self.stops(cur) > 1;
+        for stop in 0..cur.pieces.len() {
+            let lines = Self::strokes(&said.words, stop, x, y);
+            let hot = lines.iter().any(|(r, _)| ui.over(r.grow(2.0 * u)));
+            let k = ui.warmth(id(&[24, cur.moment as u64, stop as u64]), hot && stop != self.focus);
+            Self::lighten(ui, &said.words, stop, x, y, k);
+            for (i, (r, base)) in lines.iter().enumerate() {
+                if stop == self.focus && many {
+                    let under = base + said.size * 0.33 * u;
+                    let c = language(cur.by.other());
+                    ui.rule(r.x - 4.0 * u, r.right() + 5.0 * u, under, 3.0 * u, c, (stop * 7 + i) as u32 + 400);
+                }
+                if r.bottom() + 2.0 * u <= ui.c.h && ui.clicked(r.grow(2.0 * u)) {
+                    self.go_to(stop);
+                }
             }
         }
     }
@@ -1003,9 +1177,19 @@ impl Play {
         };
         ui.ground.block = language(to);
         let n = if cur.replies.is_empty() { 40 } else { 41 };
-        let hit = ui.button(id(&[n]), b, label, if ready { "Enter" } else { "" }, ready);
+        // As long as a press would not say it, it does not look as if it would.
+        let strong = ready && self.meant();
+        let hit = ui.button(id(&[n]), b, label, if ready { "Enter" } else { "" }, strong);
         ui.ground = Ground::INK;
-        ready && (hit || ui.go()) && self.speak()
+        if !(ready && (hit || ui.go())) {
+            return false;
+        }
+        if self.meant() {
+            return self.speak();
+        }
+        // Whoever is still hammering is not reading.
+        self.steady = 0.0;
+        false
     }
 }
 
@@ -1051,5 +1235,53 @@ mod tests {
         assert_eq!(in_columns(&[10.0; 6], 3).1, 20.0);
         assert_eq!(in_columns(&[10.0; 6], 1).1, 60.0);
         assert_eq!(in_columns(&[], 3).1, 0.0);
+    }
+
+    /// Hands and table are half of what the two of them say. The page may only cover them when a line is so
+    /// long that it cannot be helped, and then not by much.
+    #[test]
+    fn the_page_stays_below_the_hands() {
+        use interp_sim::players::{self, Dice, Player};
+        let fonts = fonts();
+        let script = crate::trial::writing();
+        let mut turns = vec![];
+        for (who, seed) in [(Player::Honest, 0), (Player::Occasional, 1), (Player::Reckless, 2), (Player::Random, 3)] {
+            let mut d = Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while n.current.is_some() {
+                turns.push(n.clone());
+                let c = players::choose(who, &n, &mut d);
+                n.choose(&c).unwrap();
+            }
+        }
+        for (w, h, text, most) in [
+            (1920.0, 1080.0, 100, 0.15),
+            (1366.0, 768.0, 100, 0.15),
+            (3440.0, 1440.0, 100, 0.15),
+            (1920.0, 1080.0, 70, 0.1),
+            (1920.0, 1080.0, 130, 0.5),
+        ] {
+            let mut warm = Default::default();
+            let mut ui = Ui::new(w, h, &fonts, Input::default(), text, 0.0, &mut warm);
+            let v = View::of(w, h, ui.text);
+            let bottom = v.foot - 56.0 * ui.small();
+            let over: Vec<f32> = turns
+                .iter()
+                .map(|n| {
+                    let mut p = Play::new(n.clone());
+                    p.look = Look::Room;
+                    let cur = n.current.as_ref().unwrap();
+                    let (t, _) = p.fit_turn(&mut ui, cur, bottom - v.faces, bottom - v.hands);
+                    (t.h - (bottom - v.hands)).max(0.0) / h
+                })
+                .collect();
+            let covered = over.iter().filter(|o| **o > 0.0).count();
+            let deep = over.iter().copied().fold(0.0, f32::max);
+            println!("{w} by {h}, text {text}: {covered} of {} turns, at most {:.0} %", over.len(), deep * 100.0);
+            assert!(
+                covered as f32 <= most * over.len() as f32,
+                "{w} by {h}, text {text}: {covered} turns cover the hands"
+            );
+        }
     }
 }

@@ -42,9 +42,7 @@ impl Play {
             Sheet::None => {}
         }
         if close {
-            // The press that closed it was not meant for what is underneath.
-            self.sheet = Sheet::None;
-            self.calm = 0.5;
+            self.close();
         }
         leave
     }
@@ -57,7 +55,15 @@ impl Play {
         ui.u = ui.small();
         let u = ui.u;
         // Between the two of them, if there is room.
-        let (mut middle, tall) = (w * 0.5, 446.0 * u);
+        let mut middle = w * 0.5;
+        let (note, c) = match &self.trouble {
+            None => ("The night is saved after everything you say.".to_string(), ink::SOFT),
+            Some(why) => (format!("The night could not be saved. {} You can go on.", in_words(why)), ink::WRONG),
+        };
+        let margin = 48.0 * ui.fit;
+        let note = &[Span::new(&note, ui.style(ITALIC, 15.0, c))];
+        let note = layout(ui.fonts, note, 470.0 * u - 2.0 * margin, 1.36, Align::Center);
+        let tall = 341.0 * u + note.h + 2.0 * margin;
         let mut y = (h - tall) * 0.5;
         if self.look == Look::Room {
             middle += h * 0.03;
@@ -83,12 +89,7 @@ impl Play {
             *leave = Leave::Quit;
         }
         self.cursor = ui.end_menu();
-        let (note, c) = match &self.trouble {
-            None => ("The night is saved after everything you say.".to_string(), ink::SOFT),
-            Some(why) => (format!("The night could not be saved. {why}"), ink::RED),
-        };
-        let s = ui.style(ITALIC, 15.0, c);
-        ui.text_center(&note, s, r.x, r.y + 341.0 * u, r.w);
+        ui.c.text(&note, r.x, r.y + 341.0 * u);
         close
     }
 

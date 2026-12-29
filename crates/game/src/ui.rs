@@ -41,6 +41,8 @@ pub mod ink {
     pub const VELUAN: Color = Color::hex(0xe8952b);
     /// Words nobody has said yet, and the interface where it matters. Neither language.
     pub const PLAIN: Color = Color::hex(0xb0a28b);
+    /// The same under the mouse.
+    pub const BRIGHT: Color = Color::hex(0xf7eedb);
     /// The rest of the interface.
     pub const QUIET: Color = Color::hex(0x8c806c);
     /// Lines that only divide.
@@ -113,11 +115,20 @@ pub struct Input {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Cursor {
     pub at: usize,
+    /// Seconds since anything was pressed, for a page that waits until the hand is calm.
+    pub idle: f32,
     /// Where the mouse was, to know whether it moved.
     mouse: (f32, f32),
 }
 
+/// On no button at all.
+pub const NOWHERE: usize = usize::MAX;
+
 impl Cursor {
+    /// Enter presses nothing until the keys or the mouse have gone to a button.
+    pub fn nowhere() -> Cursor {
+        Cursor { at: NOWHERE, ..Default::default() }
+    }
     /// Up and down through rows. Returns the one it is on.
     pub fn walk(&mut self, ui: &mut Ui, rows: usize) -> usize {
         let back = ui.key(Key::Up);
@@ -275,7 +286,15 @@ impl<'a> Ui<'a> {
         let Some((mut c, n)) = self.menu.take() else { return Cursor::default() };
         let back = self.key(Key::Up) || self.key(Key::Left);
         let on = self.key(Key::Down) || self.key(Key::Right) || self.key(Key::Tab);
-        if n > 0 {
+        if n > 0 && c.at == NOWHERE {
+            c.at = if on {
+                0
+            } else if back {
+                n - 1
+            } else {
+                NOWHERE
+            };
+        } else if n > 0 {
             c.at = (c.at.min(n - 1) + if on { 1 } else { 0 } + if back { n - 1 } else { 0 }) % n;
         }
         self.moving |= back || on;
