@@ -397,7 +397,7 @@ ending porrek "Porrek, family of"
 ending letters "Two letters"
   # She has E.P. and nothing to put behind it.
   para She folds the page in three and puts it in her bag. The folder stays on the table, and she forgets to tie the string.
-  para "Ninety-odd doors," she says at the window. "I'd like to have it right."
+  para "Ninety-odd families," she says at the window. "I'd like to have it right."
   para Under the two letters she has written one word, Ebbin, and a full stop.
     only inspector: remembers knows_clerk or inspector: told who_is(ebbin) = clerk
   para She has rubbed Porrek out. You can still read it underneath.

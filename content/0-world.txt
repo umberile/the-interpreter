@@ -211,7 +211,7 @@ relation one home_by(person) : when {0} has to be home
 relation one children(person) : how many children {0} has
 relation one age(child) : how old {0} is
 relation one plate(person) : which plate is on {0}'s door
-relation one shared_by(town) : how {0} was shared out
+relation one shared_by(town) : how {0} was divided
 relation one waiting(ward) : how many households are waiting to hear about {0}
 relation one accused_of(person) : how many false cards {0} is accused of
 relation one false_cards(weeks) : how many cards were false {0}

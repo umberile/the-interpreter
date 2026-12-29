@@ -5,11 +5,11 @@ line i.ninth
   by inspector
   serves the_ninth
   when told false_cards(later_weeks) = _ or after i.price
-  - They shared out this town by the names on the doors, from your bread book. Ninety-odd families want to know if it was true.
+  - This town was divided by the names in your bread book. Ninety-odd families want to know if every name in it was real.
     claim shared_by(town) = door_plate
     claim waiting(pump_ward) = 90..99
     tone formal
-    sharp: They shared out this town from your bread book, and ninety families lost their doors by it.
+    sharp: This town was divided by your bread book, and ninety families lost their homes by it.
       claim waiting(pump_ward) = 90..99
       feel grief 1
       tone hard

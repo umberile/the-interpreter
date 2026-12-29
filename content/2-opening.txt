@@ -4,9 +4,9 @@
 night "The first night"
   clock 20:05
   intro The old customs house, five past eight in the evening.
-  intro You grew up in Marrel, which has had a line through the middle of it since the war. They went by the names on the doors, and the ones that end in a vowel are on the other side. You have both its languages, so they pay you to sit between two people who have one each. Everything goes through you except names. Those they hear for themselves.
-  intro Tonight it is Inspector Kastep, and a man who weighed out flour at the granary, Daulo Oraume. She thinks some of it went to families that never existed.
-  intro Your brother Ebbin was the clerk there. Left-handed, ink on everything. Fifteen months ago his letters stopped, and the forty crowns that came with them. You want to know what became of him.
+  intro You grew up in Marrel. After the war it was cut in two, and families were sorted by the name on their door. If it ended in a vowel, they had to live across the line. The only list was the granary's bread book.
+  intro Tonight it is Inspector Kastep, and the man who weighed out the flour, Daulo Oraume. She thinks some families in his book never existed. These two have one language each. You have both, which is what you are paid for. Everything goes through you except names. Those they hear for themselves.
+  intro Your brother Ebbin was the clerk at the granary. Left-handed, ink on everything. Fifteen months ago his letters stopped, and the forty crowns that came with them. You want to know what became of him.
   intro The pass on your coat says PENNASH. Across the line they spell the same name PENNAO. It is Ebbin's too, and nobody here has asked.
 
 line i.open

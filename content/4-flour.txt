@@ -1226,7 +1226,7 @@ line p.next_door
     tone warm
     alt: They're for a girl on my street.
       claim shoes_for(shoes) = neighbours_child
-  - My own door ends on a vowel. The plate has four screws, and I put them in myself.
+  - The name on my door ends in a vowel. Four screws, and I put them in myself.
     claim plate(daulo) = open_plate
     tone warm
     alt: There's a birthday on the thirtieth.
