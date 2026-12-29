@@ -58,8 +58,7 @@ Shaders must also compile with the old compiler of Direct3D, which only the Wind
 - **Art style: linocut** (`mockups/linocut`), chosen by the owner from the three. Black ink on warm paper, one amber, the red of the recorder light. The other two mock-ups are kept only as history.
 - **Colours**: his language is amber, hers paper white, everything that belongs to neither a duller grey-brown, and red only for the recorder and for things going wrong. Your own words have the colour of whoever they are for.
 - The picture is printed about twelve times a second and the page over it sixty times.
-- What a player wants to say is never said by accident: once choices are there, nobody may have pressed anything for 1.2 seconds before a press can say something, unless something was chosen first. The pages that say how a night ended are protected the same way.
-- A minimised window lets the night rest: voice, room and time stop and go on from there. Behind other windows everything goes on.
+- What a player wants to say is never said by accident: once choices are there, nobody may have pressed anything for 1.2 seconds before a press can say something, unless something was chosen first.
 - A finished night stays saved until something is said in another, so that its ending can be read again. The one before is kept as well.
 - Inspector's country and language: Hask, Haskan. Prisoner's: Velua, Veluan.
 - The inspector is a woman in her late fifties. The prisoner is a man in his forties.
