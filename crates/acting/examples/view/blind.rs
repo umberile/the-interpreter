@@ -101,21 +101,25 @@ pub fn moments(dir: &str, seed: u64) {
         let mut cells = vec![];
         for (row, (f, p, step, cat)) in group.iter().enumerate() {
             let film = &films[*f];
+            let mut doubts = [false; 2];
             for i in 0..4 {
                 let at = (p + 3 + i * step).min(film.prints.len() - 1);
+                (0..2).for_each(|k| doubts[k] |= film.prints[at].3[k]);
                 cells.push(press.draw(&film.prints[at].4, c));
             }
             let m = &film.prints[*p];
             let w = film.what.get(m.1).cloned().unwrap_or_default();
             writeln!(
                 key,
-                "sheet {n} row {}: {cat} | {} | {} | seed {} moment {} print {} step {step}",
+                "sheet {n} row {}: {cat} | {} | {} | seed {} moment {} print {} step {step} | doubting him {} her {}",
                 row + 1,
                 w.0,
                 w.1,
                 film.seed,
                 m.1,
-                m.0
+                m.0,
+                doubts[0],
+                doubts[1]
             )
             .unwrap();
         }
