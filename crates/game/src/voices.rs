@@ -24,6 +24,9 @@ pub enum Cue {
 /// for it by themselves.
 pub const KEY: f32 = 8.0 / 12.0;
 
+/// How long it takes her to the tap in the corner, from when she turns her back, in seconds.
+const TAP: f32 = 2.9;
+
 /// A line while it is being said.
 pub struct Saying {
     pub seconds: f32,
@@ -218,10 +221,6 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
     if has(&["one shoe"]) {
         return Some(Noises::at(&[(Shoe, 0.7), (Shoe, 1.9)]));
     }
-    if has(&["the tap stops", "water stops"]) {
-        // The tap itself is turned off elsewhere.
-        return has(&["kettle on"]).then(|| KettleDown.after(1.5));
-    }
     if has(&["pulls her chair", "pulls his chair", "chair in"]) {
         return Some(Noises::at(&[(Drag, 0.15), (Drag, 0.85)]));
     }
@@ -281,10 +280,6 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
         "drink" => &[(CupSlide, 0.38), (Sip, 1.28), (Cup, 2.97)],
         "eat" => &[(Cloth, 0.3), (Bite, 1.55), (Chew, 2.1), (Chew, 2.46), (Chew, 2.82), (Chew, 3.18), (Chew, 3.54)],
         "kettle" if his => &[],
-        // An old house: the pipes answer the tap.
-        "kettle" if has(&["pipes knock"]) => {
-            &[(KettleUp, 1.28), (KettleDown, 2.32), (Fist, 3.1), (Fist, 3.32), (Fist, 3.9)]
-        }
         "kettle" => &[(KettleUp, 1.28), (KettleDown, 2.32)],
         "pour" if his => &[(KettleUp, 0.45), (Pour, 1.95), (KettleDown, 4.85)],
         "pour" => &[(KettleUp, 1.15), (Pour, 3.3), (KettleDown, 6.45)],
@@ -325,15 +320,23 @@ fn stare(night: &Night, who: Who, i: usize) -> f32 {
     (14.0 / 12.0 - 0.12 - 0.15 * (told as f32 * 0.25).min(4.0)).max(0.0)
 }
 
-/// Is the tap in the corner running in moment `i`? If so, since when: from the moment she goes to it until something
-/// says it stops, or she is back at the table with something to say.
+/// Whether whoever does this turns their back to the table with it, or comes round again.
+fn turns(night: &Night, beat: usize) -> Option<bool> {
+    let beats = &night.script().beats;
+    let b = beats[beat].of.map_or(&beats[beat], |first| &beats[first]);
+    b.then.iter().rev().find_map(|e| if let Effect::Turn { away } = e { Some(*away) } else { None })
+}
+
+/// Is the tap in the corner running in moment `i`? If so, since when: she stands there with the kettle from the moment
+/// she turns her back until the night says that she comes round, or she has something to say.
 fn water(night: &Night, i: usize) -> Option<usize> {
     for j in (0..=i.min(night.moments.len().checked_sub(1)?)).rev() {
         match &night.moments[j].what {
             Event::Said { by: Who::Inspector, .. } => return None,
-            Event::Did { text, .. } if text.contains("tap stops") || text.contains("water stops") => return None,
             Event::Did { beat, who: Who::Inspector, .. } => {
-                return (night.script().beats[*beat].does == "kettle").then_some(j);
+                if let Some(away) = turns(night, *beat) {
+                    return away.then_some(j);
+                }
             }
             _ => {}
         }
@@ -349,11 +352,19 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
     match (water(night, i), i.checked_sub(1).map(|j| water(night, j))) {
         (Some(j), _) => {
             // She lifts the kettle first. Asked for again, it just goes on.
-            let which = Noises::TapOn.after(if j == i { 2.9 } else { 0.0 });
+            let which = Noises::TapOn.after(if j == i { TAP } else { 0.0 });
             cues.push(Cue::Noise { which, take, pan: behind });
         }
         (None, Some(None)) => {}
-        _ => cues.push(Cue::Noise { which: Noises::TapOff, take, pan: behind }),
+        (None, before) => {
+            cues.push(Cue::Noise { which: Noises::TapOff, take, pan: behind });
+            if before.is_some() {
+                // And the kettle back on the stove, in a hurry if she has something to say.
+                let hurry = matches!(night.moments[i].what, Event::Said { by: Who::Inspector, .. });
+                let which = Noises::KettleDown.after(if hurry { 0.47 } else { 1.5 });
+                cues.push(Cue::Noise { which, take, pan: behind });
+            }
+        }
     }
     match &night.moments[i].what {
         Event::Said { by, to, pieces, .. } => {
@@ -414,12 +425,36 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
             if does == "slide" && matches!(next, Some(Event::Shown { by, .. }) if by == who) {
                 return None;
             }
+            if let Some(away) = turns(night, *beat) {
+                // Round on the chair, by way of your side.
+                let mut list = vec![(Noises::Chair, 0.2)];
+                if away && *who == Who::Inspector {
+                    list.push((Noises::KettleUp, 1.28));
+                    // An old house: the pipes answer the tap.
+                    if text.contains("pipes knock") {
+                        list.extend([0.2, 0.42, 1.0].map(|t| (Noises::Fist, TAP + t)));
+                    }
+                } else if *who == Who::Inspector {
+                    list[0].1 = 2.6;
+                }
+                cues.push(Cue::Noise { which: Noises::at(&list), take, pan: seat(*who) * 0.8 });
+                return None;
+            }
             if let Some(n) = hands(does, *who, text) {
                 cues.push(Cue::Noise { which: n.after(stare(night, *who, i)), take, pan: seat(*who) * 0.8 });
             }
             None
         }
         Event::Silence { .. } => None,
+    }
+}
+
+/// The player comes to the table of a night that is already going on: say it once, when it is opened. The recorder is
+/// told on every frame anyway.
+#[allow(dead_code, reason = "the page is changed after this")]
+pub fn enter(night: &Night, cues: &mut Vec<Cue>) {
+    if water(night, night.moments.len()).is_some() {
+        cues.push(Cue::Noise { which: Noises::TapOn, take: 0, pan: seat(Who::Inspector) * 0.7 });
     }
 }
 
@@ -522,7 +557,7 @@ mod tests {
                 begin(&night, i, &mut cues);
                 for c in &cues {
                     if let Cue::Noise { which, .. } = c {
-                        runs = (runs || which.has(Noises::TapOn)) && !which.has(Noises::TapOff);
+                        runs = (runs || which.when(Noises::TapOn).is_some()) && !which.when(Noises::TapOff).is_some();
                     }
                 }
                 assert_eq!(runs, water(&night, i).is_some(), "moment {i}");
@@ -532,12 +567,93 @@ mod tests {
         }
     }
 
+    /// Two crates know how long she needs to the tap. They have to agree.
+    #[test]
+    fn the_tap_is_heard_when_it_is_seen() {
+        use interp_acting::{Acting, Now};
+        let mut tried = 0;
+        for night in nights() {
+            for i in 1..night.moments.len() {
+                let (was, is) = (water(&night, i - 1), water(&night, i));
+                if was.is_some() == is.is_some() {
+                    continue;
+                }
+                let mut cues = vec![];
+                begin(&night, i, &mut cues);
+                let heard = |n: Noises| {
+                    let when = |c: &Cue| if let Cue::Noise { which, .. } = c { which.when(n) } else { None };
+                    cues.iter().find_map(when).unwrap_or_else(|| panic!("{n:?} is not heard"))
+                };
+                let mut acting = Acting::new(1);
+                let mut seen = |moment: usize, since: f32| {
+                    acting.view(&Now { night: &night, moment, since, speech: None });
+                    (acting.water(), acting.on_stove())
+                };
+                for n in 0..48 {
+                    seen(i - 1, n as f32 / 12.0);
+                }
+                let (mut tap, mut iron) = (None, None);
+                for n in 0..60 {
+                    let t = n as f32 / 12.0;
+                    let (runs, stands) = seen(i, t);
+                    if runs == is.is_some() {
+                        tap.get_or_insert(t);
+                    }
+                    if stands == is.is_none() {
+                        iron.get_or_insert(t);
+                    }
+                }
+                let (on, up) = match is {
+                    Some(_) => (heard(Noises::TapOn), heard(Noises::KettleUp)),
+                    None => (heard(Noises::TapOff), heard(Noises::KettleDown)),
+                };
+                assert!((tap.expect("nothing is done to the tap") - on).abs() < 0.2, "{tap:?} {on}");
+                assert!((iron.expect("nothing is done to the kettle") - up).abs() < 0.2, "{iron:?} {up}");
+                tried += 1;
+            }
+        }
+        assert!(tried > 1, "nobody goes to the tap in these nights");
+    }
+
+    /// The same for the recorder: the click, and her finger on the key.
+    #[test]
+    fn the_key_is_heard_when_it_is_seen() {
+        use interp_acting::{Acting, Now, Speech};
+        let mut tried = 0;
+        for night in nights() {
+            for i in 1..night.moments.len() {
+                let Event::Tape(on) = night.moments[i].what else { continue };
+                let mut cues = vec![];
+                begin(&night, i, &mut cues);
+                let click = if on { Noises::RecorderOn } else { Noises::RecorderOff };
+                let when = |c: &Cue| if let Cue::Noise { which, .. } = c { which.when(click) } else { None };
+                let heard = cues.iter().find_map(when).expect("the key is not heard");
+                let mut acting = Acting::new(1);
+                for m in i.saturating_sub(2)..i {
+                    let said = begin(&night, m, &mut vec![]);
+                    let speech = said.as_ref().map(|s| Speech { mouth: &s.mouth, words: &s.words, seconds: s.seconds });
+                    for n in 0..(speech.map_or(2.0, |s| s.seconds) * 12.0) as usize {
+                        acting.view(&Now { night: &night, moment: m, since: n as f32 / 12.0, speech });
+                    }
+                }
+                let seen = (0..60).map(|n| n as f32 / 24.0).find(|t| {
+                    acting.view(&Now { night: &night, moment: i, since: *t, speech: None });
+                    acting.last().is_some_and(|f| f.tape == on)
+                });
+                let seen = seen.expect("nobody presses the key");
+                assert!((seen - heard).abs() < 0.13, "moment {i}: seen after {seen} s, heard after {heard} s");
+                tried += 1;
+            }
+        }
+        assert!(tried > 2);
+    }
+
     #[test]
     fn every_gesture_has_its_own_noise() {
         use Noises::*;
         let heard = |does: &str, who, text: &str, n: Noises| {
             let h = hands(does, who, text).unwrap_or_else(|| panic!("{does} cannot be heard"));
-            assert!(h.has(n), "{does}: {h:?} without {n:?}");
+            assert!(h.when(n).is_some(), "{does}: {h:?} without {n:?}");
         };
         heard("note", Who::Inspector, "", Pencil);
         heard("drink", Who::Prisoner, "", Sip);

@@ -16,8 +16,9 @@ const SPAN: f32 = 30.0;
 /// How far ahead the loudest moments are seen coming.
 const AHEAD: usize = RATE / 200;
 
-/// Water does not run for longer than this without a word about it, in samples.
-const RUNS: usize = 150 * RATE;
+/// Water does not run for longer than this without a word about it, in samples: somebody may think for long, but
+/// nobody has to hear it for ever if it is forgotten.
+const RUNS: usize = 1200 * RATE;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

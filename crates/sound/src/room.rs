@@ -196,10 +196,10 @@ impl Noises {
         }
         Noises::Few(few)
     }
-    /// Is `which` among them?
-    pub fn has(self, which: Noises) -> bool {
-        let Noises::Few(few) = self else { return self == which };
-        few.list[..few.len as usize].iter().any(|x| NOISES[x.0 as usize] == which)
+    /// When `which` comes, in seconds, if it is among them.
+    pub fn when(self, which: Noises) -> Option<f32> {
+        let Noises::Few(few) = self else { return (self == which).then_some(0.0) };
+        few.list[..few.len as usize].iter().find(|x| NOISES[x.0 as usize] == which).map(|x| x.1 as f32 / 100.0)
     }
 }
 
