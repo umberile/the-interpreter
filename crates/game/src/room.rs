@@ -118,6 +118,10 @@ const GAP: f32 = 40.0;
 /// Room above the first line on the ink, and between what was said, the choices and what you say.
 const PAD: f32 = 12.0;
 const BETWEEN: f32 = 9.0;
+/// How high above the edge the page ends, and where the middle of the row at its foot is: the clock, the button and
+/// what can be opened. There is air between the two, so that nobody presses the button instead of reading.
+const FOOT: f32 = 60.0;
+const FEET: f32 = 26.0;
 /// Room around what is said under the breath, for the frame that says it can be pressed.
 const UNDER: f32 = 14.0;
 /// Seconds after which your own words step back, however long you talk.
@@ -441,7 +445,7 @@ impl Play {
         // The line on the table is set as it will stand when it is your turn, so that nothing jumps then.
         let mut set = (Self::caption_width(ui, 1.0, 1.0), CAPTION);
         if let Some(cur) = self.night.current.clone().filter(|c| c.moment as usize == last && first == last) {
-            let bottom = v.foot - 56.0 * ui.small();
+            let bottom = v.foot - FOOT * ui.small();
             self.fit_turn(ui, &cur, bottom - v.faces, bottom - v.hands);
             let f = self.fitted.get().1;
             if !f.around {
@@ -499,7 +503,7 @@ impl Play {
         // Set apart from the text, so that large text has the room it needs.
         ui.u = ui.small();
         let u = ui.u;
-        let middle = v.foot - 28.0 * u;
+        let middle = v.foot - FEET * u;
         // In a very wide window they stay near the rest of the page.
         let half = (ui.c.w * 0.5).min(ui.c.h * 0.95);
         self.clock_and_light(ui, ui.c.w * 0.5 - half + 30.0 * u, middle);
@@ -533,9 +537,9 @@ impl Play {
         let size = ui.u;
         let w = ui.c.w;
         let foot = self.foot(ui, v) - 58.0 * ui.small();
-        // The gap between the two faces, a little right of the middle.
+        // The gap between the tips of the two noses, a little left of the middle and hardly wider than a sheet.
         let p = v.picture;
-        let middle = w * 0.5 + p.h * 0.035;
+        let middle = w * 0.5 - p.h * 0.027;
         let high = p.y + p.h * 0.05;
         // A whole sheet between the faces if possible, that hides neither of them. With letters too large
         // for that, one below the faces, and over the picture only when the text is very long.
@@ -570,7 +574,7 @@ impl Play {
         ui.u = ui.small();
         let u = ui.u;
         // Any click puts it down; this says so.
-        let b = Rect::new((w - 230.0 * u) * 0.5, v.foot - 50.0 * u, 230.0 * u, 42.0 * u);
+        let b = Rect::new((w - 230.0 * u) * 0.5, v.foot - (FEET + 19.0) * u, 230.0 * u, 38.0 * u);
         ui.button(id(&[8]), b, "Go on", "Enter", true);
         ui.u = size;
     }
@@ -581,7 +585,7 @@ impl Play {
         let cur = self.night.current.clone().unwrap();
         let size = ui.u;
         self.choose_with_keys(ui, &cur);
-        let bottom = v.foot - 56.0 * ui.small();
+        let bottom = v.foot - FOOT * ui.small();
         // As large as it can be without touching the faces, and below the hands if it can be.
         let (t, k) = self.fit_turn(ui, &cur, bottom - v.faces, bottom - v.hands);
         ui.u = size * k;
@@ -673,7 +677,7 @@ impl Play {
     /// Returns how tall it is.
     pub(crate) fn turn_on_ink(&mut self, ui: &mut Ui, cur: &Current, limit: f32, leave: &mut Leave) -> f32 {
         let size = ui.u;
-        let bottom = ui.c.h - 56.0 * ui.small();
+        let bottom = ui.c.h - FOOT * ui.small();
         let limit = limit - (ui.c.h - bottom) - 12.0 * ui.fit;
         let (t, k) = self.fit_turn(ui, cur, limit, limit);
         ui.u = size * k;
@@ -1154,7 +1158,7 @@ impl Play {
         let size = ui.u;
         ui.u = ui.small();
         let (w, u) = (ui.c.w, ui.u);
-        let (middle, bw) = (foot - 28.0 * u, 190.0 * u);
+        let (middle, bw) = (foot - FEET * u, 190.0 * u);
         // The button is where it was on the turn before, whatever stands in front of it: in the middle, or a
         // little further on in a window too narrow for the strokes and what they are.
         let gap = 26.0 * u;
@@ -1167,7 +1171,7 @@ impl Play {
             ui.c.text(&l, x - gap * 0.5 - free, middle - l.h * 0.5);
             self.lengths(ui, cur, x, middle);
         }
-        let b = Rect::new(x, middle - 21.0 * u, bw, 42.0 * u);
+        let b = Rect::new(x, middle - 19.0 * u, bw, 38.0 * u);
         if self.say_button(ui, cur, b) {
             *leave = Leave::Spoke;
         }
@@ -1278,7 +1282,7 @@ mod tests {
             let mut warm = Default::default();
             let mut ui = Ui::new(w, h, &fonts, Input::default(), text, 0.0, &mut warm);
             let v = View::of(w, h, ui.text);
-            let bottom = v.foot - 56.0 * ui.small();
+            let bottom = v.foot - FOOT * ui.small();
             let over: Vec<f32> = turns
                 .iter()
                 .map(|n| {
