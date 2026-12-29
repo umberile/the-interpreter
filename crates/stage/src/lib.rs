@@ -640,6 +640,17 @@ impl Stage {
         self.cost = Some(Cost { ms: best, lay: self.want });
         self.takes().unwrap_or_default()
     }
+    /// Print what is showing again, in strips of this share of the picture. For tests.
+    pub fn strips(&mut self, gpu: &Gpu, share: f32) {
+        self.press.stale();
+        let mut g = self.globals();
+        self.press.begin(gpu, &mut g, None);
+        while self.press.busy() {
+            let mut e = gpu.device.create_command_encoder(&Default::default());
+            self.press.bite(&mut e, share, None);
+            self.press.submit(gpu, e);
+        }
+    }
     /// What a whole print takes now, as far as is known: shadows, carving, contours and paper.
     pub fn takes(&self) -> Option<[f32; 3]> {
         let c = self.cost?;

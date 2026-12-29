@@ -247,23 +247,45 @@ fn measuring_leaves_nothing_behind() {
     assert_eq!(differ(&a, &print(gpu, &mut other, &v)), 0);
 }
 
-/// The way the game does it: ask, and take one bite for every frame of the window.
+/// The way the game does it: ask, and take one bite for every frame of the window. Where the times are known, a pass
+/// that is too long is made in strips, and nobody may see where they meet.
 #[test]
 fn bites_make_the_same_print() {
-    let (gpu, st) = &mut *press();
+    let (gpu, _) = &mut *press();
+    let mut st = fresh(gpu, W, H);
     let mut v = hero();
     v.people[0].pitch += 6.0;
-    let whole = print(gpu, st, &v);
-    st.print(gpu, &hero());
-    st.ask(&v);
-    let (t, mut finished) = (Instant::now(), 0);
-    while st.busy() {
-        finished += st.work(gpu) as usize;
-        std::thread::sleep(Duration::from_millis(1));
-        assert!(t.elapsed() < Duration::from_secs(30), "it never ends");
+    let whole = print(gpu, &mut st, &v);
+    for (known, calm) in [(false, false), (true, false), (true, true)] {
+        if known {
+            st.time(gpu, 1);
+        }
+        st.calm = calm;
+        st.print(gpu, &hero());
+        st.ask(&v);
+        let (t, mut finished, mut bites) = (Instant::now(), 0, 0);
+        while st.busy() {
+            finished += st.work(gpu) as usize;
+            bites += 1;
+            std::thread::sleep(Duration::from_millis(1));
+            assert!(t.elapsed() < Duration::from_secs(30), "it never ends");
+        }
+        assert_eq!(finished, 1);
+        assert!(bites > 1, "a print in one go");
+        assert_eq!(differ(&whole, &st.picture(gpu)), 0, "known {known}, calm {calm}, {bites} bites");
     }
-    assert_eq!(finished, 1);
-    assert_eq!(differ(&whole, &st.picture(gpu)), 0);
+}
+
+/// Every width a strip can have, whatever this machine is like.
+#[test]
+fn strips_leave_no_seam() {
+    let (gpu, _) = &mut *press();
+    let mut st = fresh(gpu, W, H);
+    let whole = print(gpu, &mut st, &hero());
+    for share in [0.5, 0.37, 0.11, 0.0] {
+        st.strips(gpu, share);
+        assert_eq!(differ(&whole, &st.picture(gpu)), 0, "strips of {share}");
+    }
 }
 
 #[test]
