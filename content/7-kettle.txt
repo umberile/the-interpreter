@@ -389,7 +389,7 @@ line i.aside.kettle
     honest
   reply: His mother has a bad hip.
     claim ails(his_mother) = hip
-  reply: The shoes. He's afraid the bag will lose them.
+  reply: The shoes. He's afraid you'll lose them.
     excuse shoes
   reply: He hopes the tea isn't made by whoever made the soup.
     excuse soup_joke
