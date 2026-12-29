@@ -3,7 +3,7 @@
 
 pub const RATE: usize = 48_000;
 /// How loud hiss is against the voice.
-const HISS: f32 = 1.5;
+const HISS: f32 = 1.25;
 /// The shape of the mouth is worked out this often, in samples.
 const STEP: usize = 96;
 
@@ -12,10 +12,11 @@ const STEP: usize = 96;
 pub struct Voice {
     /// Ordinary pitch in Hz.
     pub pitch: f32,
-    /// How far it moves, in semitones.
+    /// How far it moves: 1 is lively.
     pub range: f32,
     /// Size of the throat: more than 1 is a shorter one.
     pub size: f32,
+    /// Air that comes along with the buzz.
     pub breath: f32,
     /// How uneven the buzz is.
     pub rough: f32,
@@ -23,18 +24,54 @@ pub struct Voice {
     pub dull: f32,
     /// Speed. More is faster.
     pub pace: f32,
+    /// How pressed the voice is: -1 loose, 1 tight.
+    pub press: f32,
+    /// How easily it sinks into a creak at the end of a breath.
+    pub creak: f32,
+    /// One loudness for the whole of the night, so that a raised voice is a louder one.
+    pub gain: f32,
 }
 
 impl Voice {
-    /// A woman in her late fifties, tired. Low for a woman, little movement, some air.
-    pub const INSPECTOR: Voice =
-        Voice { pitch: 172.0, range: 2.6, size: 1.13, breath: 0.075, rough: 0.012, dull: 0.42, pace: 1.06 };
+    /// A woman in her late fifties, tired. Low for a woman, dry, sparing with her voice, some air.
+    pub const INSPECTOR: Voice = Voice {
+        pitch: 178.0,
+        range: 0.85,
+        size: 1.13,
+        breath: 0.07,
+        rough: 0.021,
+        dull: 0.22,
+        pace: 0.96,
+        press: 0.05,
+        creak: 0.5,
+        gain: 0.385,
+    };
     /// A man in his forties who has smoked and shouted over an engine.
-    pub const PRISONER: Voice =
-        Voice { pitch: 112.0, range: 4.4, size: 0.98, breath: 0.05, rough: 0.024, dull: 0.3, pace: 1.0 };
+    pub const PRISONER: Voice = Voice {
+        pitch: 112.0,
+        range: 1.2,
+        size: 0.98,
+        breath: 0.09,
+        rough: 0.026,
+        dull: 0.35,
+        pace: 1.0,
+        press: 0.2,
+        creak: 0.3,
+        gain: 0.375,
+    };
     /// You. Close, quiet, neither high nor low.
-    pub const INTERPRETER: Voice =
-        Voice { pitch: 143.0, range: 2.2, size: 1.05, breath: 0.16, rough: 0.01, dull: 0.6, pace: 1.1 };
+    pub const INTERPRETER: Voice = Voice {
+        pitch: 143.0,
+        range: 0.75,
+        size: 1.05,
+        breath: 0.12,
+        rough: 0.018,
+        dull: 0.4,
+        pace: 1.05,
+        press: -0.3,
+        creak: 0.1,
+        gain: 0.385,
+    };
 }
 
 /// One moment of the mouth.
@@ -47,7 +84,14 @@ pub struct Shape {
     pub hiss: f32,
     pub noise: [(f32, f32, f32); 2],
     pub nose: f32,
+    /// In Hz.
     pub pitch: f32,
+    /// -1 loose, 1 tight: how long the cords stay shut in every beat, and how hard they meet.
+    pub press: f32,
+    /// Every second beat late and weak, 0 to 1.
+    pub creak: f32,
+    /// More unevenness than the voice has by itself.
+    pub rough: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -145,89 +189,147 @@ impl Noise {
     }
 }
 
-/// Turn a moving mouth into sound. `shapes` has one entry every `STEP` samples.
-pub fn render(shapes: &[Shape], v: &Voice, seed: u32) -> Vec<f32> {
-    let mut out = Vec::with_capacity(shapes.len() * STEP);
-    let mut throat = [Resonator::default(); 9];
-    let (mut nose, mut shut) = (Resonator::default(), Notch::default());
-    let mut teeth = [Band::default(); 2];
-    let mut noise = Noise::new(seed.wrapping_mul(2_654_435_761));
-    let (mut phase, mut jitter, mut shimmer) = (0.0f32, 1.0f32, 1.0f32);
-    let mut tilt = 0.0f32;
-    let mut last = 0.0f32;
-    let (mut hum, mut drift) = (0.0f32, 0.0f32);
-    for w in 0..shapes.len() {
-        let (p, q) = (shapes[w], shapes[(w + 1).min(shapes.len() - 1)]);
-        for k in 0..4 {
-            let f = p.f[k] * v.size.powf(if k == 0 { 0.8 } else { 1.0 });
-            let b = if k < 3 { p.b[k] } else { 260.0 };
-            // An open glottis soaks up the lowest resonance.
-            let b = if k == 0 { b + 160.0 * p.breath } else { b };
-            throat[k].tune(f, b);
-        }
+/// The throat at work: it keeps ringing from one moment to the next.
+pub struct Throat {
+    v: Voice,
+    /// The lowest resonance changes in every beat: with the cords open the air below them soaks it up.
+    low: Resonator,
+    low_shut: Resonator,
+    low_open: Resonator,
+    rest: [Resonator; 8],
+    nose: Resonator,
+    shut: Notch,
+    teeth: [Band; 2],
+    noise: Noise,
+    phase: f32,
+    jitter: f32,
+    shimmer: f32,
+    tilt: [f32; 2],
+    hum: f32,
+    drift: f32,
+    odd: bool,
+    /// The buzz, one sample late, so that the edge can be rounded on both sides of it.
+    held: f32,
+    t: f32,
+}
+
+impl Throat {
+    pub fn new(v: &Voice, seed: u32) -> Throat {
+        let mut rest = [Resonator::default(); 8];
         // The ones nobody moves on purpose. Without them everything sounds as if through a wall.
-        for (k, f) in [4600.0, 5600.0, 6600.0, 7700.0, 8800.0].into_iter().enumerate() {
-            throat[4 + k].tune(f * v.size, 420.0 + 160.0 * k as f32);
+        for (k, f) in [4500.0, 5450.0, 6400.0, 7400.0, 8400.0].into_iter().enumerate() {
+            rest[3 + k].tune(f * v.size, 300.0 + 100.0 * k as f32);
         }
+        let mut nose = Resonator::default();
         nose.tune(270.0, 100.0);
-        shut.tune(270.0 + 480.0 * p.nose, 100.0 + 60.0 * p.nose);
-        for k in 0..2 {
-            teeth[k].tune(p.noise[k].0, p.noise[k].1);
+        Throat {
+            v: *v,
+            low: Resonator::default(),
+            low_shut: Resonator::default(),
+            low_open: Resonator::default(),
+            rest,
+            nose,
+            shut: Notch::default(),
+            teeth: [Band::default(); 2],
+            noise: Noise::new(seed.wrapping_mul(2_654_435_761)),
+            phase: 0.0,
+            jitter: 1.0,
+            shimmer: 1.0,
+            tilt: [0.0; 2],
+            hum: 0.0,
+            drift: 0.0,
+            odd: false,
+            held: 0.0,
+            t: (seed % 997) as f32 * 0.013,
         }
+    }
+
+    /// From one shape to the next: `STEP` samples more.
+    pub fn say(&mut self, p: &Shape, q: &Shape, out: &mut Vec<f32>) {
+        const TAU: f32 = std::f32::consts::TAU;
+        let v = self.v;
+        let first = v.size.powf(0.8);
+        let loose = 0.5 - 0.5 * p.press;
+        let b0 = p.b[0] + 120.0 * p.breath;
+        self.low_shut.tune(p.f[0] * first, b0);
+        self.low_open.tune(p.f[0] * first, b0 + 50.0 + 110.0 * loose);
+        for k in 1..4 {
+            let b = if k < 3 { p.b[k] } else { 260.0 };
+            self.rest[k - 1].tune(p.f[k] * v.size, b);
+        }
+        self.shut.tune(270.0 + 480.0 * p.nose, 100.0 + 60.0 * p.nose);
+        for k in 0..2 {
+            self.teeth[k].tune(p.noise[k].0, p.noise[k].1);
+        }
+        // How much of every beat the cords are apart, and how softly they meet.
+        let open = (0.62 - 0.17 * p.press).clamp(0.38, 0.86);
+        let soft = 1.0 - (v.dull - 0.3 * p.press).clamp(0.0, 1.05) * 0.86;
+        let rough = v.rough * (1.0 + p.rough) + 0.03 * p.creak;
+        // Nobody holds a note: muscles tremble a little, all the time.
+        self.t += STEP as f32 / RATE as f32;
+        let t = self.t;
+        let flutter = 0.0024 * ((t * 12.7 * TAU).sin() + (t * 7.1 * TAU).sin() + (t * 4.7 * TAU).sin());
         for i in 0..STEP {
             let t = i as f32 / STEP as f32;
             let mix = |a: f32, b: f32| a + (b - a) * t;
             let (voice, breath, hiss) = (mix(p.voice, q.voice), mix(p.breath, q.breath), mix(p.hiss, q.hiss));
-            // A slow wander on top of the melody: nobody holds a note when they talk.
             if i % 48 == 0 {
-                drift += (noise.next() * 0.006 - drift) * 0.02;
+                self.drift += (self.noise.next() * 0.008 - self.drift) * 0.02;
             }
-            let pitch = mix(p.pitch, q.pitch) * (1.0 + drift) * jitter;
-            phase += pitch / RATE as f32;
-            if phase >= 1.0 {
-                phase -= 1.0;
-                jitter = 1.0 + noise.next() * v.rough;
-                shimmer = 1.0 + noise.next() * v.rough * 5.0;
+            let step = mix(p.pitch, q.pitch).max(20.0) * (1.0 + self.drift + flutter) * self.jitter / RATE as f32;
+            let was = self.phase;
+            self.phase += step;
+            // The cords open slowly and shut fast. Where they shut there is an edge, and an edge
+            // that falls between two samples has to be shared between them, or it rings.
+            let (mut ahead, mut here) = (0.0, 0.0);
+            if was < open && self.phase >= open {
+                let d = ((self.phase - open) / step).clamp(0.0, 1.0);
+                ahead = 1.6 * d * d * 0.5;
+                here = -1.6 * (1.0 - d) * (1.0 - d) * 0.5;
             }
-            // The glottis opens slowly and shuts fast.
-            const OPEN: f32 = 0.62;
-            let buzz = if phase < OPEN {
-                let x = phase / OPEN;
-                (2.0 * x - 3.0 * x * x) * 1.6
-            } else {
-                0.0
-            };
-            let dull = v.dull;
-            tilt += (buzz - tilt) * (1.0 - dull * 0.86);
-            let n = noise.next();
+            if self.phase >= 1.0 {
+                self.phase -= 1.0;
+                self.odd = !self.odd;
+                let late = if self.odd { p.creak } else { 0.0 };
+                let mut dice = |x: f32| (self.noise.next() + self.noise.next()) * 0.7 * x;
+                self.jitter = (1.0 + dice(rough)) * (1.0 - 0.3 * late);
+                self.shimmer = (1.0 + dice((rough * 5.0).min(0.5))) * (1.0 - 0.45 * late);
+            }
+            let x = self.phase / open;
+            let buzz = if x < 1.0 { (2.0 * x - 3.0 * x * x) * 1.6 } else { 0.0 };
+            let edge = self.held + ahead;
+            self.held = buzz + here;
+            self.tilt[0] += (edge - self.tilt[0]) * soft;
+            self.tilt[1] += (self.tilt[0] - self.tilt[1]) * (0.35 + 0.65 * soft);
+            let n = self.noise.next();
             // Breath comes in puffs when the voice is on.
-            let puff = if voice > 0.05 { if phase < OPEN { 1.3 } else { 0.35 } } else { 1.0 };
-            let source = tilt * voice * shimmer + n * (breath + v.breath * voice) * puff * 0.42;
-            let mut x = source;
-            if p.nose > 0.01 {
-                x = shut.run(nose.run(x));
-            } else {
-                shut.run(nose.run(x));
-            }
-            for r in &mut throat {
-                x = r.run(x);
+            let puff = match (voice > 0.05, x < 1.0) {
+                (false, _) => 1.0,
+                (_, true) => 0.45 + 4.0 * x * (1.0 - x),
+                _ => 0.3,
+            };
+            let mut y = self.tilt[1] * voice * self.shimmer + n * (breath + v.breath * voice) * puff * 0.42;
+            let nosed = self.shut.run(self.nose.run(y));
+            y += (nosed - y) * (p.nose * 12.0).min(1.0);
+            let now = if x < 1.0 { &self.low_open } else { &self.low_shut };
+            (self.low.a, self.low.b, self.low.c) = (now.a, now.b, now.c);
+            y = self.low.run(y);
+            for r in &mut self.rest {
+                y = r.run(y);
             }
             let mut s = 0.0;
             for k in 0..2 {
-                s += teeth[k].run(n) * p.noise[k].2;
+                s += self.teeth[k].run(n) * p.noise[k].2;
             }
             // Hiss is chopped a little by the voice underneath it.
-            let chop = if voice > 0.05 { 0.6 + 0.4 * (phase * std::f32::consts::TAU).sin() } else { 1.0 };
-            let y = x * 0.5 + s * hiss * chop * HISS;
+            let chop = if voice > 0.05 { 0.6 + 0.4 * (self.phase * TAU).sin() } else { 1.0 };
+            // Some of the air goes straight over the lips, brighter than anything the throat lets through.
+            let y = y * 0.5 + s * hiss * chop * HISS + n * voice * puff * (0.004 + 0.06 * v.breath);
             // Take away the rumble.
-            hum += (y - hum) * 0.004;
-            let y = y - hum;
-            last = y;
-            out.push(y);
+            self.hum += (y - self.hum) * 0.004;
+            out.push(y - self.hum);
         }
     }
-    let _ = last;
-    out
 }
 
 pub const fn step() -> usize {

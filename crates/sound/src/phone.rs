@@ -77,7 +77,7 @@ const fn nasal(key: &'static str, f: [f32; 4], ms: f32, open: f32) -> Phone {
         sort: Sort::Nasal,
         f,
         b: [90.0, 260.0, 320.0],
-        voice: 0.55,
+        voice: 0.42,
         breath: 0.0,
         hiss: 0.0,
         noise: NONE,

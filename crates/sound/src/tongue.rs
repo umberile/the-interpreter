@@ -1,10 +1,11 @@
 //! Haskan and Veluan. Every English word on the screen has one word in each,
 //! always the same, so that somebody who listens can begin to recognise them.
-//! Names of people and places are the same in both, with an accent.
+//! Names of people and places are the same in both, sound for sound and with the same strong syllable:
+//! they are what a listener has to catch. Only the melody around them is each speaker's own.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tongue {
-    /// The inspector's: short, voiceless, closed. The first syllable is the strong one.
+    /// The inspector's: short, full of hard and hissing sounds, closed. The first syllable is the strong one.
     Haskan,
     /// The prisoner's: open, liquid, long vowels. The last but one is the strong one.
     Veluan,
@@ -131,22 +132,31 @@ impl Tongue {
                     &["t", "r"],
                     &["s", "k"],
                     &["k"],
-                    &["t"],
-                    &["h"],
+                    &["l"],
+                    &["n"],
+                    &["r"],
+                    &["m"],
+                    &["d"],
                 ];
                 let codas: &[&[&'static str]] = &[
+                    &["n"],
                     &["t"],
-                    &["k"],
+                    &["l"],
                     &["s"],
+                    &["r"],
+                    &["k"],
                     &["n"],
                     &["r", "k"],
+                    &["m"],
                     &["s", "t"],
                     &["x"],
-                    &["k", "t"],
+                    &["n", "t"],
+                    &["l", "t"],
                     &["S"],
                     &["m"],
+                    &["r", "n"],
+                    &["l"],
                     &["p"],
-                    &["t", "s"],
                 ];
                 s.extend(if small { onsets[m.below(11)] } else { onsets[m.below(onsets.len())] });
                 let heart = s.len();
@@ -157,13 +167,14 @@ impl Tongue {
                 });
                 // Nearly every syllable is shut.
                 if m.below(10) < if small { 5 } else { 9 } {
-                    s.extend(if small { codas[m.below(4)] } else { codas[m.below(codas.len())] });
+                    s.extend(if small { codas[m.below(5)] } else { codas[m.below(codas.len())] });
                 }
                 Syllable { sounds: s, heart, strong: false, long: false }
             }
             Tongue::Veluan => {
-                let onsets: &[&'static str] =
-                    &["l", "v", "m", "r", "n", "z", "d", "j", "w", "b", "l", "v", "g", "m", ""];
+                let onsets: &[&'static str] = &[
+                    "l", "v", "m", "r", "n", "z", "d", "j", "s", "b", "l", "v", "g", "m", "", "t", "p", "k", "w", "n",
+                ];
                 let o = m.of_list(onsets);
                 if !(o.is_empty() && i > 0) && !o.is_empty() {
                     s.push(o);
@@ -197,7 +208,7 @@ impl Tongue {
         syllables[i].long = self == Tongue::Veluan;
     }
 
-    /// A name, read as it is spelt. The accent changes, the name does not.
+    /// A name, read as it is spelt, by either of them.
     pub fn name(self, spelt: &str) -> Word {
         let c: Vec<char> = spelt.to_lowercase().chars().filter(|c| c.is_alphabetic()).collect();
         let mut sounds: Vec<&'static str> = vec![];
@@ -276,18 +287,12 @@ impl Tongue {
             let heart = sounds.len() - 1;
             syllables.push(Syllable { sounds, heart, strong: false, long: false });
         }
-        for s in &mut syllables {
-            for x in &mut s.sounds {
-                *x = match (self, *x) {
-                    // Haskan has no soft consonants at the end of a breath, Veluan no hard ones.
-                    (Tongue::Haskan, "v") => "f",
-                    (Tongue::Haskan, "z") => "s",
-                    (Tongue::Veluan, "x") => "h",
-                    (_, x) => x,
-                };
-            }
+        // The same one in both mouths.
+        let strong = syllables.len().saturating_sub(2);
+        if let Some(s) = syllables.get_mut(strong) {
+            s.strong = true;
+            s.long = self == Tongue::Veluan;
         }
-        self.stress(&mut syllables, false);
         Word { syllables, name: true }
     }
 }
@@ -307,9 +312,11 @@ mod tests {
 
     #[test]
     fn a_name_is_the_same_in_both_mouths() {
-        let shape = |t: Tongue| t.name("Marrel").syllables.iter().map(|s| s.sounds[s.heart]).collect::<Vec<_>>();
-        assert_eq!(shape(Tongue::Haskan), ["a", "e"]);
-        assert_eq!(shape(Tongue::Haskan), shape(Tongue::Veluan));
+        for n in ["Marrel", "Tevin", "Osk", "Zevikho", "Velastrana"] {
+            let shape = |t: Tongue| t.name(n).syllables.into_iter().map(|s| (s.sounds, s.strong)).collect::<Vec<_>>();
+            assert_eq!(shape(Tongue::Haskan), shape(Tongue::Veluan), "{n}");
+            assert_eq!(shape(Tongue::Haskan).iter().filter(|s| s.1).count(), 1, "{n}");
+        }
         assert_eq!(Tongue::Haskan.name("Tevin").syllables.len(), 2);
     }
 
@@ -330,6 +337,6 @@ mod tests {
         };
         let (h, v) = (count(Tongue::Haskan), count(Tongue::Veluan));
         assert!(h.0 > 75 && v.0 < 25, "closed syllables: {h:?} {v:?}");
-        assert!(h.1 > 40 && v.1 < 5, "voiceless sounds: {h:?} {v:?}");
+        assert!(h.1 > 30 && v.1 < 16, "voiceless sounds: {h:?} {v:?}");
     }
 }
