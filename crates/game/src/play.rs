@@ -61,8 +61,8 @@ pub fn language(who: Who) -> Color {
 
 fn on_paper(who: Who) -> Color {
     match who {
-        Who::Prisoner => Color::hex(0x17605a),
-        _ => Color::hex(0x8c5506),
+        Who::Prisoner => Color::hex(0x8a4a04),
+        _ => ink::TYPE,
     }
 }
 
@@ -468,8 +468,8 @@ impl Play {
                     let s = ui.style(MEDIUM, 15.0, ink::DIM);
                     ui.text("You", s, left, y + 5.0 * u, label);
                 }
-                Event::Voice { words, .. } => {
-                    let s = ui.style(SERIF, 21.0, ink::HASKAN);
+                Event::Voice { words, to, .. } => {
+                    let s = ui.style(SERIF, 21.0, language(*to));
                     let l = ui.lay(&with_names(&self.night, &words.words, s), tw, 1.4);
                     y -= l.h + 16.0 * u;
                     ui.c.text(&l, tx, y);
@@ -624,7 +624,7 @@ impl Play {
                         (if p.text.is_none() { "add" } else { "instead" }, p.alts[a as usize].words.as_str())
                     }
                 };
-                let c = if chosen { lit } else { ink::BONE.alpha(0.8) };
+                let c = if chosen { lit } else { ink::PLAIN };
                 let s = ui.style(if tag.is_empty() { ITALIC } else { SERIF }, 18.0, c);
                 let mut spans =
                     if tag.is_empty() { vec![Span::new(words, s)] } else { with_names(&self.night, words, s) };
@@ -668,7 +668,7 @@ impl Play {
                 let (q, words) =
                     if k == 0 { (None, "Nothing") } else { (Some(k as u8 - 1), cur.quiet[k - 1].words.as_str()) };
                 let chosen = self.quiet == q;
-                let s = ui.style(SERIF, 17.0, if chosen { language(cur.by) } else { ink::BONE.alpha(0.75) });
+                let s = ui.style(SERIF, 17.0, if chosen { language(cur.by) } else { ink::PLAIN });
                 let l = ui.lay(&with_names(&self.night, words, s), wide, 1.36);
                 if x + l.w + 20.0 * u > left + wide {
                     x = left;
@@ -827,7 +827,7 @@ impl Play {
 
         for (i, r) in cur.replies.iter().enumerate() {
             let chosen = self.reply == Some(i as u8);
-            let c = if chosen { ink::HASKAN } else { ink::BONE.alpha(0.85) };
+            let c = if chosen { language(cur.by) } else { ink::PLAIN };
             let s = ui.style(SERIF, 20.0, c);
             let l = ui.lay(&with_names(&self.night, &r.words, s), wide - 340.0 * u, 1.34);
             let row = Rect::new(left, y, wide - 320.0 * u, l.h + 11.0 * u);
@@ -835,8 +835,8 @@ impl Play {
                 let hot = ui.over(row);
                 let warm = ui.warmth(id(&[50, cur.moment as u64, i as u64]), hot);
                 if chosen {
-                    ui.c.round(row, ink::HASKAN.alpha(0.055), 4.0 * u);
-                    ui.c.round(Rect::new(row.x, row.y, 3.0 * u, row.h), ink::HASKAN, 1.5 * u);
+                    ui.c.round(row, language(cur.by).alpha(0.055), 4.0 * u);
+                    ui.c.round(Rect::new(row.x, row.y, 3.0 * u, row.h), language(cur.by), 1.5 * u);
                 } else if warm > 0.0 {
                     ui.c.round(row, ink::BONE.alpha(0.03 * warm), 4.0 * u);
                 }

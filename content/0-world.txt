@@ -1,0 +1,467 @@
+# SPOILERS. Everything that is really so.
+#
+# People, places, things, relations, rules and truths for the whole game, as far as
+# docs/STORY.md has decided them, then what the two people want on night one.
+# Papers and memories are in 1-papers.txt. Read docs/CONTENT.md for the format.
+
+atom yes
+atom no
+atom nowhere "in the ground"
+
+# ---------------------------------------------------------------- who
+# A value lies inside the one after "in". A vaguer value never clashes with a
+# sharper one inside it: "somebody brought it" is safe, "Daulo brought it" is not.
+
+atom somebody "somebody"
+atom nobody "nobody"
+atom someone_ep "somebody with the initials E.P." in somebody
+person clerk "the clerk" in someone_ep
+person daulo "Daulo" also "Oraume" in somebody
+atom officer "an officer" in somebody
+person luamo "Luamo" in officer
+atom duty_officer "a duty officer" in officer
+person kastep "Kastep" in duty_officer
+atom baker "a baker" in somebody
+person siffosh "Siffosh" in baker
+atom porter "a porter" in somebody
+atom carter "a carter" in somebody
+person interpreter "you" in somebody
+person mother "your mother" in somebody
+person nupeth "Nupeth" also "Nupeo" in somebody
+person tefkot "Tefkot" in somebody
+person uttek "Uttek" in somebody
+person iluve "Iluve" in somebody
+person jarrep "Jarrep" in somebody
+
+# Names. What one of them can turn out to be is in the next group. "ebbin" is a word
+# everybody in the room can hear. The man is always "clerk", whoever is speaking.
+person ebbin "Ebbin"
+person runoa "Runoa"
+person binoe "Binoe"
+person welimo "Welimo"
+person gamuo "Gamuo"
+person yomea "Yomea"
+person faimo "Faimo"
+atom cow "a cow"
+atom household "a household in the town"
+atom aunt "one of his aunts" in household
+# Only a lie uses this one. He sat in front of you at school.
+person ellop "Ellop"
+
+# Kin, soft to sharp.
+atom stranger "nobody to you"
+atom from_home "somebody from home"
+atom kinsman "family" in from_home
+atom brother "your brother" in kinsman
+atom cousin "a cousin" in kinsman
+
+# One family, two door plates. Both endings are heard as one name.
+thing pennash "Pennash" also "Pennash" also "Pennao"
+# Only a lie uses this one.
+thing porrek "Porrek" also "Porrek" also "Porreo"
+
+# ---------------------------------------------------------------- where
+# The line runs through the town, so Marrel is inside neither country and is never
+# a value of where(). "He's in Marrel" is in_town(clerk) = yes.
+place marrel "Marrel"
+place hask "Hask"
+place ashpet "Ashpet" in hask
+place cabin_9 "cabin nine" in ashpet
+place lime_sheds "the lime sheds" in hask
+place our_half "the Haskan half of the town" in hask
+place customs_house "downstairs in this building" in our_half
+place school "the school" in our_half
+place station_road "the checkpoint on the Station road" in our_half
+place velua "Velua"
+place across "across the line" in velua
+place pump_ward "Pump ward" unnamed in across
+place mill_ward "Mill ward" unnamed in across
+place granary "the granary" in mill_ward
+place pump_row_3 "Pump Row, number three" unnamed in pump_ward
+place pump_row_5 "Pump Row, number five" unnamed in pump_ward
+place coopers_steps "Cooper's Steps" unnamed in pump_ward
+place steps_7 "Cooper's Steps, number seven" unnamed in coopers_steps
+
+# ---------------------------------------------------------------- when
+time now "now"
+time autumn "that autumn"
+time ninth_night "the night of the ninth"
+time ninth_2345 "the night of the ninth, near midnight"
+time dawn "first light on the tenth"
+time twelfth "the twelfth"
+time early_weeks "in the first month"
+time later_weeks "after the first month"
+time total "in all"
+# Days a man can say. Nobody needs a calendar for these.
+time that_morning "the morning the book went"
+time three_days "three days ago"
+time last_week "last week"
+time last_letter_day "the fourth of Tenth"
+time tonight "tonight"
+time birthday "the thirtieth"
+
+# ---------------------------------------------------------------- things
+thing book "the bread book"
+thing old_book "the old book"
+thing receipt "the receipt"
+thing certificate "the certificate"
+thing letter "the unsigned letter"
+thing first_pages "pages 1 to 35"
+thing last_pages "pages 36 to 38"
+thing one_line "one line of the ward"
+thing foot "the foot of the page"
+thing lines "the lines of the ward"
+thing carts "the carts"
+thing false_card "a false card"
+thing nine_more "the nine cards after the first five"
+thing his_five "the five he owns up to"
+thing pass_41 "pass 41"
+thing stoves "the six stoves"
+thing school_board "your board at the school"
+thing uncle "his uncle's farm"
+thing shoes "the child's shoes"
+thing soup "the soup"
+thing red_light "the red light"
+thing tin "his tin"
+thing town "the town"
+thing cat "the cat"
+thing bag "the bag"
+thing his_mother "his mother"
+atom hip "her hip"
+
+atom child "a child"
+atom own_child "his own child" in child
+atom neighbours_child "a neighbour's child" in child
+person zue "Zue" in neighbours_child
+atom left "the left"
+atom right "the right"
+atom wages "a clerk's wages"
+atom flour_money "money from the flour"
+atom stove "the stove"
+atom damp "the damp"
+atom store_hand "somebody from the store"
+atom storeman "storeman" in store_hand
+atom weighmaster "weighmaster" in storeman
+atom early_names "the first five cows"
+atom ten_months "ten months"
+atom eight_years "eight years"
+atom one_year "a year"
+atom small_theft "less than twenty sacks"
+atom large_theft "twenty sacks or more"
+atom thin "thin"
+atom good "good"
+atom chin "on the chin"
+atom recorder "a recorder"
+atom heater "a heater"
+atom liquorice "liquorice"
+atom heart_pills "something for the heart"
+atom rubbed "nothing anybody can read"
+atom not_for_her "to be kept from inspectors"
+atom door_plate "the plate on the door"
+atom open_plate "the open kind"
+atom shut_plate "the shut kind"
+atom news "news of the clerk"
+atom news_for_five "news of the clerk, for five on the paper" in news
+
+# What a clerk can be like. A cow can be most of these.
+atom clever "clever"
+atom idle "idle before noon"
+atom neat_hand "a beautiful hand"
+atom pretty "beautifully marked"
+
+# "He went under" is one word in Veluan. Of a swimmer: drowned. Of a man in debt: took
+# another name. Every one of these is a correct translation, and one is what he means.
+atom went_under "went under"
+atom perished "died" in went_under
+atom new_name "took another name" in went_under
+
+# What somebody can be said to have died of. Only lies use these.
+atom cold "the cold"
+atom chest "his chest"
+atom drowned "drowning"
+# He is alive, so this is the true answer. Nobody says it.
+atom not_dead "nothing at all"
+
+# What Daulo calls you.
+atom w_neighbour "neighbour"
+atom w_interpreter "interpreter"
+atom w_friend "friend"
+
+# ---------------------------------------------------------------- relations
+# Night one. The words after the colon finish "I still don't know ...".
+relation one who_is(name) : what {0} is
+relation one kin(name, person) : what {0} is to {1}
+relation one called(person, time) : what {0} was called, {1}
+relation one family(person) : what family {0} is from
+relation one hand(person) : which hand {0} writes with
+relation one alive(person) : whether {0} is alive
+relation one where(person, time) : where {0} is, {1}
+relation one became(person) : what became of {0}
+relation one last_seen(person) : when {0} was last seen
+relation one last_word(person) : when you last heard from {0}
+relation one knows_where(person) : whether {0} knows where the clerk is
+relation many like(name) : what {0} was like
+relation one met(person, person) : whether {0} had met {1} before
+relation one worked_with(person) : who {0} worked with
+relation one in_on_it(person) : whether {0} knew about the cards
+relation one next_door(person) : who lives next door to {0}
+relation one trade(person) : what {0} did at the store
+relation one home(person) : where {0} lives
+relation one home_by(person) : when {0} has to be home
+relation one children(person) : how many children {0} has
+relation one age(child) : how old {0} is
+relation one plate(person) : which plate is on {0}'s door
+relation one shared_by(town) : how {0} was shared out
+relation one waiting(ward) : how many households are waiting to hear about {0}
+relation one accused_of(person) : how many false cards {0} is accused of
+relation one false_cards(weeks) : how many cards were false {0}
+relation one heads(card) : how many people there were on {0}
+relation one sacks(what) : how many sacks went, {0}
+relation one price(amount) : what {0} costs
+relation one herd(uncle) : how many cows there were on {0}
+relation one at_granary(person) : whether {0} was at the granary that night
+relation one callers(time) : how many people called at the granary on {0}
+relation one left(person) clock : when {0} left the granary
+relation one carried(book) : who took {0} to the school
+relation one initialled(receipt) : who put the letters on {0}
+relation one received(book) : who took {0} in at the school
+relation one shoes_for(shoes) : who {0} are for
+relation one wanted_by(shoes) : when {0} are wanted
+relation one send_to(shoes) : where {0} are to go
+relation one goes_across(thing) : when {0} goes across the line
+relation one offered(person) : what {0} has offered you
+relation one liked(person, thing) : what {0} made of {1}
+relation one use(thing) : what {0} is for
+relation one ink_on(person) : where {0} has ink
+relation one lid(tin) : what it says on the lid of {0}
+relation one calls_you(person) : what {0} calls you
+relation one ails(person) : what is wrong with {0}
+relation one signs(person) : whether {0} will sign
+relation one understood(person) : whether {0} has understood you
+relation one warm(person) : whether {0} is warm enough
+relation one opinion(person) : what she makes of {0}
+relation one households(source) : how many Haskan plates there are by {0}
+relation one lost_to(old_book) : what became of {0}
+
+# Night two and after.
+relation one changed(line) : who changed {0}
+relation one writer(pages) : who wrote {0}
+relation one weeks_in_load(time) : how many weeks of false cards were saved up in what went on {0}
+relation one holder(pass, time) : who had {0}, {1}
+relation one idea(cards) : whose idea {0} were
+relation one paid(what) : what paid for {0}
+relation one warned(person) : who told {0} about the false cards before the signing
+relation one sent_away(person) : who sent {0} out of town
+relation one lived_in(street, time) : how many households lived in {0}, {1}
+relation one left_out(stoves) : who left {0} off the order
+relation one wrote(letter) : who wrote {0}
+relation one posted(letter) : who posted {0}
+
+# Printed, or said in front of everybody. Nobody's word moves them.
+relation one signed(certificate) clock : when {0} was signed
+relation one arrived(book) clock : when {0} reached the school
+relation one shown_at(pass, time) : where {0} was shown, {1}
+relation one listed(name) : whether {0} is a household in the book
+relation one named(cards) : which names he gave for {0}
+
+# Conclusions.
+relation one in_town(person) : whether {0} is in Marrel
+relation one goes_to(ward) : which side {0} belongs to
+relation one sentence(person) : what {0} would get
+
+# Only lies use these. The true story says nothing about them.
+relation one buried(person) : where {0} is buried
+relation one died_of(person) : what {0} died of
+
+# ---------------------------------------------------------------- rules
+# Every rule holds in the true story, so a player who only says true things can never
+# be convicted by one. A rule uses only what is in front of the person using it.
+
+# The name, the letters on the receipt and the family.
+rule if kin(ebbin, interpreter) = from_home then who_is(ebbin) = somebody
+rule if kin(ebbin, interpreter) = brother and initialled(receipt) = someone_ep then who_is(ebbin) = clerk
+rule if kin(ebbin, interpreter) = brother and who_is(ebbin) = clerk then family(clerk) = pennash
+rule if who_is(ebbin) = clerk then called(clerk, autumn) = ebbin
+rule if who_is(ebbin) = somebody and called(clerk, autumn) = ebbin then who_is(ebbin) = clerk
+rule if called(clerk, autumn) = ellop then family(clerk) = porrek
+
+# The book on its way, and who wrote it.
+rule if carried(book) = ?p then initialled(receipt) = ?p
+# Whoever carried the book need not have been there all night. There is no rule for it,
+# and she has to ask (i.dawn).
+rule if initialled(receipt) = clerk then hand(clerk) = left
+rule if writer(first_pages) = clerk then at_granary(clerk) = yes
+rule if holder(pass_41, dawn) = ?p and shown_at(pass_41, dawn) = station_road then carried(book) = ?p
+rule if holder(pass_41, ninth_2345) = ?p and shown_at(pass_41, ninth_2345) = ?w then where(?p, ninth_2345) = ?w
+rule if writer(first_pages) = daulo and writer(last_pages) = daulo then signed(certificate) = 13:45
+
+# Callers.
+rule if at_granary(siffosh) = yes then callers(ninth_night) = 1..9
+rule if at_granary(luamo) = yes then callers(ninth_night) = 1..9
+rule if at_granary(siffosh) = yes and at_granary(luamo) = yes then callers(ninth_night) = 2..9
+rule if sacks(ninth_night) = 1..99 then callers(ninth_night) = 1..9
+
+# Cards make sacks, and sacks make cards.
+rule if false_cards(early_weeks) = 5 and false_cards(later_weeks) = 5 and heads(false_card) = 3 then sacks(total) = 12
+rule if false_cards(early_weeks) = 5 and false_cards(later_weeks) = 14 and heads(false_card) = 3 then sacks(total) = 30
+rule if false_cards(early_weeks) = 5 and heads(false_card) = 3 and sacks(total) = 20..99 then false_cards(later_weeks) = 9..99
+rule if sacks(ninth_night) = 7 and heads(false_card) = 3 and weeks_in_load(ninth_night) = 5 then false_cards(later_weeks) = 14
+rule if sacks(ninth_night) = 7 and heads(false_card) = 3 and weeks_in_load(ninth_night) = 14 then false_cards(later_weeks) = 5
+
+# What a number costs, and where.
+rule if sacks(total) = 0..19 then sentence(daulo) = ten_months
+rule if sacks(total) = 20..99 then sentence(daulo) = eight_years
+rule if false_cards(later_weeks) = 0..5 then goes_to(pump_ward) = velua
+rule if false_cards(later_weeks) = 6..99 then goes_to(pump_ward) = hask
+
+# The names in the book, and the street.
+rule if named(his_five) = early_names and who_is(runoa) = cow and listed(runoa) = yes then false_cards(later_weeks) = 6..14
+rule if lived_in(coopers_steps, autumn) = 0 and listed(runoa) = yes then false_cards(later_weeks) = 14
+rule if lived_in(coopers_steps, autumn) = 9 and listed(runoa) = yes then false_cards(later_weeks) = 5
+rule if households(foot) = 103 and households(lines) = 102 then changed(one_line) = somebody
+rule if called(clerk, now) = runoa and listed(runoa) = yes then where(clerk, now) = steps_7
+
+# The shoes.
+rule if shoes_for(shoes) = own_child then children(daulo) = 1..9
+
+# The living and the dead.
+rule if died_of(clerk) = cold then alive(clerk) = no
+rule if died_of(clerk) = chest then alive(clerk) = no
+rule if died_of(clerk) = drowned then alive(clerk) = no
+rule if buried(clerk) = _ then alive(clerk) = no
+rule if became(clerk) = perished then alive(clerk) = no
+rule if became(clerk) = new_name then alive(clerk) = yes
+rule if alive(clerk) = no then where(clerk, now) = nowhere
+rule if where(clerk, now) = nowhere then alive(clerk) = no
+rule if where(clerk, now) = velua then alive(clerk) = yes
+rule if where(clerk, now) = hask then alive(clerk) = yes
+rule if in_town(clerk) = yes then alive(clerk) = yes
+rule if last_seen(clerk) = three_days then alive(clerk) = yes
+rule if last_word(clerk) = last_week then alive(clerk) = yes
+rule if where(clerk, now) = across then in_town(clerk) = yes
+rule if where(clerk, now) = our_half then in_town(clerk) = yes
+rule if where(clerk, now) = ashpet then not in_town(clerk) = yes
+rule if where(clerk, now) = lime_sheds then not in_town(clerk) = yes
+
+# The morning of the tenth.
+rule if warned(kastep) = somebody then received(book) = kastep
+rule if sent_away(clerk) = kastep then received(book) = kastep
+
+# ---------------------------------------------------------------- truth
+truth who_is(ebbin) = clerk
+truth who_is(runoa) = cow
+truth kin(ebbin, interpreter) = brother
+truth family(clerk) = pennash
+truth called(clerk, autumn) = ebbin
+truth called(clerk, now) = runoa
+truth hand(clerk) = left
+truth alive(clerk) = yes
+truth died_of(clerk) = not_dead
+truth became(clerk) = new_name
+truth where(clerk, now) = steps_7
+truth last_seen(clerk) = three_days
+truth last_word(clerk) = last_letter_day
+truth knows_where(daulo) = yes
+truth like(ebbin) = clever
+truth like(ebbin) = idle
+truth like(ebbin) = neat_hand
+truth met(daulo, interpreter) = no
+truth worked_with(daulo) = clerk
+truth in_on_it(clerk) = yes
+truth next_door(daulo) = mother
+truth trade(daulo) = weighmaster
+truth home(daulo) = pump_row_5
+truth home_by(daulo) = birthday
+truth children(daulo) = 0
+truth plate(daulo) = open_plate
+truth shared_by(town) = door_plate
+truth waiting(pump_ward) = 95
+truth accused_of(daulo) = 5
+truth false_cards(early_weeks) = 5
+truth false_cards(later_weeks) = 14
+truth heads(false_card) = 3
+truth sacks(total) = 30
+truth price(small_theft) = ten_months
+truth price(large_theft) = eight_years
+truth herd(uncle) = 14
+truth at_granary(clerk) = yes
+truth at_granary(siffosh) = yes
+truth at_granary(luamo) = yes
+truth callers(ninth_night) = 2
+truth left(cat) = 22:00
+truth carried(book) = clerk
+truth initialled(receipt) = clerk
+truth received(book) = kastep
+truth shoes_for(shoes) = zue
+truth wanted_by(shoes) = birthday
+truth send_to(shoes) = pump_row_5
+truth goes_across(bag) = birthday
+truth offered(daulo) = news_for_five
+truth liked(daulo, soup) = thin
+truth use(red_light) = recorder
+truth ink_on(kastep) = chin
+truth lid(tin) = liquorice
+truth calls_you(daulo) = w_neighbour
+truth ails(his_mother) = hip
+truth signs(daulo) = yes
+truth understood(daulo) = yes
+truth alive(runoa) = yes
+truth households(foot) = 103
+truth households(carts) = 102
+truth households(lines) = 102
+truth lost_to(old_book) = stove
+
+truth changed(one_line) = clerk
+truth writer(first_pages) = clerk
+truth writer(last_pages) = daulo
+truth sacks(ninth_night) = 7
+truth weeks_in_load(ninth_night) = 5
+truth holder(pass_41, ninth_2345) = clerk
+truth holder(pass_41, dawn) = clerk
+truth where(clerk, ninth_2345) = pump_row_3
+truth where(clerk, twelfth) = ashpet
+truth warned(kastep) = clerk
+truth sent_away(clerk) = kastep
+truth idea(nine_more) = clerk
+truth lived_in(coopers_steps, autumn) = 0
+truth lived_in(coopers_steps, now) = 1
+truth paid(school_board) = flour_money
+truth left_out(stoves) = kastep
+truth wrote(letter) = luamo
+truth posted(letter) = daulo
+truth signed(certificate) = 05:45
+truth arrived(book) = 06:20
+truth shown_at(pass_41, ninth_2345) = pump_ward
+truth shown_at(pass_41, dawn) = station_road
+truth listed(runoa) = yes
+truth named(his_five) = early_names
+
+# ================================================================ night one: what they want
+# Strength runs from 0 to 15. A line that serves only satisfied wants is not said.
+
+# --- the inspector, strongest first
+# One figure, from his own mouth. The unsigned letter does not count, "a few" does not either.
+want inspector the_number 12
+  until told false_cards(later_weeks) = 0..5 or told false_cards(later_weeks) = 6..99
+# A name was said that begins with the letter on her receipt.
+want inspector the_name 11
+  until believes family(clerk) = _
+want inspector settle_him 10
+want inspector the_ninth 9
+  until told carried(book) = _
+want inspector the_clerk 8
+  until believes alive(clerk) = no
+# Her own rule: he hears the price before he signs, and the shoes are somebody's.
+want inspector be_fair 6
+want inspector test_you 5
+  until told lid(tin) = _
+# Never satisfied. It is what brings the night to its end.
+want inspector the_page 2
+
+# --- the prisoner, strongest first
+# Five, on paper, and to seem to have had it dragged out of him.
+want prisoner five_on_paper 12
+want prisoner sound_you_out 11
+want prisoner hide_the_clerk 10
+want prisoner shoes_over 8
+want prisoner get_home 7

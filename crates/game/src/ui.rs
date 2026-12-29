@@ -26,13 +26,17 @@ pub mod ink {
     pub const PANEL: Color = Color::hex(0x1c1a15);
     pub const RAISED: Color = Color::hex(0x28251e);
     pub const RULE: Color = Color::hex(0x443f33);
-    pub const BONE: Color = Color::hex(0xece3cf);
+    pub const BONE: Color = Color::hex(0xd3c8b2);
+    /// Words nobody has said yet. Neither language.
+    pub const PLAIN: Color = Color::hex(0xb0a28b);
     pub const DIM: Color = Color::hex(0xa79d88);
     pub const FAINT: Color = Color::hex(0x7d7564);
-    /// Haskan, the inspector's language.
-    pub const HASKAN: Color = Color::hex(0xe5ad55);
-    /// Veluan, the prisoner's.
-    pub const VELUAN: Color = Color::hex(0x7ccabb);
+    /// The colour of the picture, for buttons and marks.
+    pub const AMBER: Color = Color::hex(0xd5821e);
+    /// Haskan, the inspector's language: the white of paper.
+    pub const HASKAN: Color = Color::hex(0xf4e8cc);
+    /// Veluan, the prisoner's: amber.
+    pub const VELUAN: Color = Color::hex(0xf0a03a);
     pub const RED: Color = Color::hex(0xf0452c);
     pub const PAPER: Color = Color::hex(0xe4d9bf);
     pub const TYPE: Color = Color::hex(0x2a241b);
@@ -141,7 +145,7 @@ impl Ui<'_> {
         self.c.round(r, base.mix(lit, w), 5.0 * self.u);
         self.c.outline(
             r,
-            if strong { ink::HASKAN.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) },
+            if strong { ink::AMBER.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) },
             5.0 * self.u,
             self.u.max(1.0),
         );
