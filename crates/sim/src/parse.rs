@@ -998,7 +998,7 @@ impl Parser {
 
     fn beat(&mut self, b: &mut Beat, key: &str, rest: &str) -> Res<()> {
         match key {
-            "by" | "when" | "on" | "every" | "tape" | "shows" | "remember" | "feel" if b.of.is_some() => {
+            "by" | "when" | "on" | "every" | "tape" | "shows" | "marks" | "moves" if b.of.is_some() => {
                 return Err(format!("\"{key}\" belongs before the first text of a beat with several gestures"));
             }
             "by" => b.who = Who::parse(rest).ok_or_else(|| format!("who is \"{rest}\"?"))?,

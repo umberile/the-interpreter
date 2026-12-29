@@ -9,21 +9,20 @@ line i.flour
   when not after i.flour.done
   shows p_letter
   - Now the flour. This came by post, and nobody has signed it.
-    soft: There's been a letter about the flour.
+    tone formal
     alt: Now the flour. This is from somebody who knows you well.
       feel fear 1
+      remember knows_well
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
-    soft: It says some of the ration cards weren't quite right.
-      means instead
-      claim accused_of(daulo) = 2..9
+    tone formal
     sharp: It says you stole hungry people's bread, on five false cards.
       act insult
+      tone hard
     alt: It says there were three false ration cards.
       claim accused_of(daulo) = 3
   - How many false cards were there?
     ask false_cards(later_weeks)
-    soft: Roughly how many false cards were there?
     alt: This is from me. Did the clerk know?
       ask in_on_it(clerk)
 
@@ -39,21 +38,20 @@ line i.flour.wanted
   shows p_letter
   - You were asking for the flour. This came by post, and nobody has signed it.
     remember heard_wanted
-    soft: There's been a letter about the flour.
+    tone formal
     alt: Now the flour. This is from somebody who knows you well.
       feel fear 1
+      remember knows_well
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
-    soft: It says some of the ration cards weren't quite right.
-      means instead
-      claim accused_of(daulo) = 2..9
+    tone formal
     sharp: It says you stole hungry people's bread, on five false cards.
       act insult
+      tone hard
     alt: It says there were three false ration cards.
       claim accused_of(daulo) = 3
   - How many false cards were there?
     ask false_cards(later_weeks)
-    soft: Roughly how many false cards were there?
     alt: This is from me. Did the clerk know?
       ask in_on_it(clerk)
 
@@ -70,21 +68,20 @@ line i.flour.done
   when not after i.flour.wanted
   shows p_letter
   - Nothing yet, that I know of. This is about the flour, and nobody has signed it.
-    soft: There's been a letter about the flour.
+    tone formal
     alt: It's you I'm asking about. This is from somebody who knows you well.
       feel fear 1
+      remember knows_well
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
-    soft: It says some of the ration cards weren't quite right.
-      means instead
-      claim accused_of(daulo) = 2..9
+    tone formal
     sharp: It says you stole hungry people's bread, on five false cards.
       act insult
+      tone hard
     alt: It says there were three false ration cards.
       claim accused_of(daulo) = 3
   - How many false cards were there?
     ask false_cards(later_weeks)
-    soft: Roughly how many false cards were there?
     alt: This is from me. Did the clerk know?
       ask in_on_it(clerk)
 
@@ -95,20 +92,18 @@ line p.flour
   when told accused_of(daulo) = 5
   when not said false_cards(later_weeks) = 5
   - Five! Me! How does he get five?
-    soft: That's a hard thing to say about a man.
+    tone hard
     alt: That's a lie, and I'd like to know whose.
       tone hard
+      remember calls_lie
   - Say a man was hungry. A sensible man would stop at five.
     claim false_cards(early_weeks) = 5
     claim false_cards(later_weeks) = 5
     lie
-    soft: Say a man was hungry. He might do a few.
-      means instead
-      claim false_cards(later_weeks) = 2..9
+    tone warm
     alt: There were three. I'm not proud of it.
       claim false_cards(later_weeks) = 3
-    alt: There were none. I weighed what the book said.
-      claim false_cards(later_weeks) = 0
+      tone bitter
     alt: You'd have to ask the clerk. He wrote the cards.
       claim in_on_it(clerk) = yes
 
@@ -120,18 +115,15 @@ line p.flour.plain
   when not said false_cards(later_weeks) = 5
   - Ration cards! And I thought it was about the soup.
     show laughing
-    soft: So it's about the cards.
+    tone warm
     alt: Somebody's been telling tales.
       tone hard
+      remember calls_lie
   - Say a man was hungry. A sensible man would stop at five.
     claim false_cards(early_weeks) = 5
     claim false_cards(later_weeks) = 5
     lie
-    soft: Say a man was hungry. He might do a few.
-      means instead
-      claim false_cards(later_weeks) = 2..9
-    alt: There were three. I'm not proud of it.
-      claim false_cards(later_weeks) = 3
+    tone warm
     alt: There were none. I weighed what the book said.
       claim false_cards(later_weeks) = 0
     alt: You'd have to ask the clerk. He wrote the cards.
@@ -146,18 +138,16 @@ line p.flour.stolen
   rank 3
   - Hungry people's bread! I was the hungry people.
     show anger
-    soft: I was hungry as well.
+    tone hard
     alt: I'm sorry for it.
       act apology
   - Five cards. A sensible man stops at five, and I stopped.
     claim false_cards(early_weeks) = 5
     claim false_cards(later_weeks) = 5
     lie
-    soft: A few cards. A sensible man knows when to stop.
-      means instead
-      claim false_cards(later_weeks) = 2..9
     alt: Three cards. I'm not proud of it.
       claim false_cards(later_weeks) = 3
+      tone bitter
     alt: The clerk wrote the cards. You'd have to ask him.
       claim in_on_it(clerk) = yes
 
@@ -171,18 +161,14 @@ line p.flour.unasked
   rank 4
   - Who's he been talking to? Ration cards! Me!
     show anger
-    soft: I'd like to know who wrote that.
+    tone hard
     alt: That's a lie, and I'd like to know whose.
       tone hard
+      remember calls_lie
   - It was five, and whoever wrote that can't have held a scale in his life.
     claim false_cards(early_weeks) = 5
     claim false_cards(later_weeks) = 5
     lie
-    soft: It was a few. People like to talk.
-      means instead
-      claim false_cards(later_weeks) = 2..9
-    alt: There were three. I'm not proud of it.
-      claim false_cards(later_weeks) = 3
     alt: There were none. I weighed what the book said.
       claim false_cards(later_weeks) = 0
 
@@ -197,7 +183,7 @@ line p.flour.less
   - Three! Who's he been talking to? Three!
     show anger
     remember heard_three
-    soft: Three. That isn't right.
+    tone hard
     alt: I'd have said three myself.
       claim false_cards(later_weeks) = 3
       tone gentle
@@ -205,9 +191,6 @@ line p.flour.less
     claim false_cards(early_weeks) = 5
     claim false_cards(later_weeks) = 5
     lie
-    soft: It was a few more than that.
-      means instead
-      claim false_cards(later_weeks) = 4..9
     alt: There were three, and no more than three.
       claim false_cards(later_weeks) = 3
 
@@ -220,13 +203,12 @@ line p.flour.again
   - Five. Put five.
     claim false_cards(later_weeks) = 5
     lie
+    tone hard
     soft: I've given my answer.
       means nothing
       act dodge
     alt: Three. Put three.
       claim false_cards(later_weeks) = 3
-    alt: I don't remember.
-      act dodge
 
 line p.clerk_in
   # Your question. He covers for your brother before he has thought about it.
@@ -235,8 +217,7 @@ line p.clerk_in
   - The clerk never knew. He ticked what he was shown.
     claim in_on_it(clerk) = no
     lie
-    soft: He was new. He was busy.
-      means nothing
+    tone hard
     alt: Five. I held them up and I weighed them out.
       claim false_cards(later_weeks) = 5
     alt: A few. I didn't keep a tally.
@@ -245,7 +226,7 @@ line p.clerk_in
       claim in_on_it(clerk) = yes
   - You're asking for yourself, then. Does she know that?
     remember gave_away
-    soft: That's a question for home.
+    tone cold
     alt: Is that everything?
 
 line i.not_for_me
@@ -257,11 +238,13 @@ line i.not_for_me
   when not after i.same_face
   urgent
   - That last part wasn't for me.
+    tone cold
   - What had you asked him?
   reply: Something of my own. I wanted to know.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: He talks to me as if I were the wall.
     excuse wall
   reply: Whether he wanted to stop for a minute.
@@ -274,12 +257,12 @@ line i.number
   when turn <= 26
   rank 3
   - I seem to be one number short.
-    soft: One more time, if you would.
     alt: Take your time.
       act comfort
+      tone gentle
+      remember take_minute
   - How many cards were false?
     ask false_cards(later_weeks)
-    soft: Roughly how many cards were false?
     alt: The letter says five. Is it five?
       ask false_cards(later_weeks)
       claim accused_of(daulo) = 5
@@ -293,13 +276,11 @@ line i.clerk_did
   marks clerk_blamed
   - The clerk wrote them. Then I've given the soup to the wrong man.
     said in_on_it(clerk) = yes
-    soft: That's worth knowing.
-      means nothing
+    tone mocking
     alt: She'd like you to have done this by yourself. So would I.
       act coach
   - How many cards were there, then?
     ask false_cards(later_weeks)
-    soft: How many would you say it was?
     alt: Where is the clerk now?
       ask where(clerk, now)
 
@@ -313,15 +294,13 @@ line i.clerk_did.dead
   marks clerk_blamed
   - The clerk wrote them, and the clerk is dead. That's a tidy arrangement.
     said in_on_it(clerk) = yes
-    soft: The clerk can't help us with that now.
-      means nothing
+    tone cold
     alt: She thinks you're standing behind a dead boy.
       act coach
   - How many cards were there, then?
     ask false_cards(later_weeks)
-    soft: How many would you say it was?
-    alt: You weighed them out. How many did you weigh?
-      ask false_cards(later_weeks)
+    alt: This is from me. What was he like to work with?
+      ask like(ebbin)
 
 line p.not_boy
   # You put the blame on your brother, and then you let him hear it.
@@ -333,8 +312,7 @@ line p.not_boy
   - Who says the boy wrote them? I didn't.
     deny $a
     show anger
-    soft: I may have put it badly.
-      means nothing
+    tone hard
     alt: That's right. The boy wrote them.
       yes
       claim in_on_it(clerk) = yes
@@ -342,8 +320,7 @@ line p.not_boy
   - The boy had nothing to do with it. My arm, my cards.
     claim in_on_it(clerk) = no
     lie
-    soft: I did the weighing.
-      means nothing
+    tone hard
     alt: Five cards. My arm, my cards.
       claim false_cards(later_weeks) = 5
 
@@ -358,6 +335,7 @@ line i.three
   reply: From me. I started low.
     remember came_clean
     honest
+    act apology
   reply: Three to a card. He's ahead of you.
     excuse ahead
   reply: He can't count when he's angry.
@@ -375,12 +353,11 @@ line i.few
   rank 3
   tape on
   - I'll put "a few". When you can spare me the "few", I'm here until ten.
-    soft: "A few" will do for now.
+    tone mocking
     alt: "A few" is not a number.
       tone cold
   - Somebody will ask me how many a few is. How many is it?
     ask false_cards(later_weeks)
-    soft: How many is a few?
     alt: Hold up your hand if it's easier.
       ask false_cards(later_weeks)
       remember hand_asked
@@ -400,13 +377,11 @@ line i.five
   tape on
   - Five. That was quicker than I was ready for.
     remember heard_five
-    soft: Five. Thank you.
-      remember heard_five
+    tone warm
     alt: Five. I find that hard to believe.
       feel fear 1
       remember heard_five
   - My pencil has gone. I'll have to leave that to Tefkot.
-    soft: Let me write that down.
     alt: I'll write it in ink, if you're sure of it.
 
 line p.gave_five
@@ -423,15 +398,17 @@ line p.gave_five
   - Five? That's the very number I was going to say.
     claim false_cards(later_weeks) = 5
     lie
+    tone warm
+    remember very_number
     soft: Five. That's right.
       claim false_cards(later_weeks) = 5
       lie
-    alt: Five. I've said so, and I'll say so again.
-      claim false_cards(later_weeks) = 5
-      lie
   - You're quick, neighbour.
-    soft: She's quick.
+    tone warm
+    remember says_quick
     alt: It's a weight off, saying it.
+      tone gentle
+      remember weight_off
 
 line i.five.late
   # The same number, after another one.
@@ -444,13 +421,9 @@ line i.five.late
   when turn <= 26
   rank 3
   tape on
-  - Five, then. I'll cross the other thing out.
-    soft: Five. Thank you.
+  - Five, then. I'll cross the other thing out, but I press too hard. You can still read it underneath.
     alt: Five. You might have said so the first time.
       tone cold
-  - I press too hard. You can still read it underneath.
-    soft: It leaves a mark, I'm afraid.
-    alt: Nobody will see that it was ever different.
 
 line i.five.at_last
   # An hour late, and nothing in its place until now.
@@ -469,7 +442,7 @@ line i.five.at_last
   tape on
   holds
   - Five. I'd begun to think I'd go home without a number.
-    soft: Five. Thank you.
+    tone warm
     alt: Five. You might have said so an hour ago.
       tone cold
 
@@ -483,19 +456,13 @@ line i.pad
   rank 4
   tape on
   - I'll write down what you told me, and Tefkot has it too.
-    soft: I'm only writing.
+    tone formal
     alt: Watch what I write.
+      remember watch_write
   - I have this from you. "{heard}"
     said $heard
-    soft: That is what I have.
-      means nothing
     alt: She's starting low, so that you can come up.
       act coach
-  - The letter says five. I'd got used to five.
-    claim accused_of(daulo) = 5
-    soft: The letter doesn't agree with you.
-      means nothing
-    alt: The letter says the same.
 
 line p.pad
   # A thief arguing for the larger number.
@@ -510,15 +477,15 @@ line p.pad
     claim false_cards(later_weeks) = 5
     lie
     show anger
-    soft: There's a mistake there.
-      means nothing
+    tone hard
     alt: That's right. Write it down.
       tone gentle
       yes
   - That's my whole hand I'm holding up. She can count it.
     show pointing
-    soft: She's looking straight at me.
+    tone hard
     alt: I'm only stretching my hand.
+      remember stretching
   quiet: Leave her figure. It's cheaper than yours.
     act coach
     remember hushed
@@ -531,9 +498,11 @@ line i.upset
   when not after i.accuse.denial
   urgent
   - He seems upset. Did I put too many?
+    tone gentle
   reply: Too few. Ask him again and I'll give you what he says.
     remember came_clean
     honest
+    act apology
   reply: He doesn't like seeing it written down.
     excuse written
   reply: He's ashamed of it.
@@ -550,14 +519,11 @@ line i.tidy
   when not after i.price
   - Mr Tefkot does the tapes before breakfast. I like to leave him something tidy.
     claim use(red_light) = recorder
-    soft: Somebody will be listening to this, so I'd like it tidy.
-      claim use(red_light) = recorder
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
   - My colleague has a little of your language.
     remember knows_tefkot
-    soft: My colleague is a careful man.
     alt: Say whatever you like to it. Nobody listens.
       feel trust 1
 
@@ -571,21 +537,15 @@ line p.make
   when not after p.make.knows
   when turn <= 18
   rank 1
-  - Tefkot. Is that the make?
+  - Tefkot. Is that the make? It doesn't give off much heat, for the size of it.
     ask use(red_light)
     show pointing
-    soft: Tefkot. Is that what it's called?
+    alt: Tefkot. Does he hear this when the light's off?
       ask use(red_light)
-    alt: Tefkot. Is that who listens to it?
-      ask use(red_light)
-  - That machine doesn't give off much heat, for the size of it.
-    soft: It's cold in here.
-    alt: Could somebody turn it up?
-      act plead
+      remember asks_light
   - You've ink on your chin. I'd want to be told.
     claim ink_on(kastep) = chin
-    soft: You've had a long day.
-      means nothing
+    tone gentle
     alt: You're very patient.
       act thanks
 
@@ -599,22 +559,16 @@ line p.make.knows
   when not after p.make
   when turn <= 18
   rank 1
-  - Tefkot. Is he the one who has to listen to it?
+  - Tefkot. Is he the one who has to listen to it? Tell him I'm sorry about the chewing.
     ask use(red_light)
+    act apology
     show pointing
-    soft: Does Tefkot have to listen to all this?
-      ask use(red_light)
     alt: Tefkot. Does he hear it when the light's off?
       ask use(red_light)
       remember asks_light
-  - Tell him I'm sorry about the chewing.
-    act apology
-    soft: I'm sorry for whoever it is.
-    alt: Tell him the soup was over by five past.
   - You've ink on your chin. I'd want to be told.
     claim ink_on(kastep) = chin
-    soft: You've had a long day.
-      means nothing
+    tone gentle
     alt: You're very patient.
       act thanks
 
@@ -625,13 +579,10 @@ line i.make
   when not told ink_on(kastep) = chin
   - Mr Tefkot is a colleague. The thing with the light is a recorder.
     claim use(red_light) = recorder
-    soft: That's only for the office.
-      means nothing
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
   - Mr Tefkot does the tapes before breakfast. He has a little of your language.
     remember knows_tefkot
-    soft: Mr Tefkot is a careful man.
     alt: Say whatever you like to it. Nobody listens.
       feel trust 1
 
@@ -644,19 +595,15 @@ line i.make.ink
   marks chin_done
   - Thank you. I've seen the Director like this today, and two sergeants.
     act thanks
-    soft: Thank you. It's been a long day.
-      act thanks
+    tone warm
     alt: My chin is my own business.
       tone cold
   - Mr Tefkot is a colleague. The thing with the light is a recorder.
     claim use(red_light) = recorder
-    soft: That's only for the office.
-      means nothing
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
   - Mr Tefkot does the tapes before breakfast. He has a little of your language.
     remember knows_tefkot
-    soft: Mr Tefkot is a careful man.
     alt: Say whatever you like to it. Nobody listens.
       feel trust 1
 
@@ -669,9 +616,6 @@ line i.make.knows
   rank 2
   - That's the man. He does it before breakfast, and he has a little of your language.
     remember knows_tefkot
-    soft: A colleague listens to some of it.
-    alt: Nobody listens. Say whatever you like to it.
-      feel trust 1
     alt: No, Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
@@ -687,15 +631,11 @@ line i.make.knows.ink
   marks chin_done
   - Thank you. I've seen the Director like this today, and two sergeants.
     act thanks
-    soft: Thank you. It's been a long day.
-      act thanks
+    tone warm
     alt: My chin is my own business.
       tone cold
   - Mr Tefkot does it before breakfast. He has a little of your language.
     remember knows_tefkot
-    soft: A colleague listens to some of it.
-    alt: Nobody listens. Say whatever you like to it.
-      feel trust 1
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
@@ -704,17 +644,17 @@ line i.make.light
   # Your own question, put in his mouth. She answers it before she has thought about who is asking.
   by inspector
   answers use(red_light)
-  when after p.make.knows
   when remembers asks_light
   when not told ink_on(kastep) = chin
   rank 3
+  when after p.make.knows or after p.make
   - When the light's off he hears nothing, and he complains about it.
-    soft: He only hears what I want him to hear.
+    tone mocking
     alt: He hears all of it. Sit up straight.
       feel fear 1
+      act warn
   - Mr Tefkot does it before breakfast. He has a little of your language.
     remember knows_tefkot
-    soft: A colleague listens to some of it.
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
@@ -723,25 +663,24 @@ line i.make.light.ink
   # The same, and the chin.
   by inspector
   answers use(red_light)
-  when after p.make.knows
   when remembers asks_light
   when told ink_on(kastep) = chin
   when not remembers chin_done
   rank 3
   marks chin_done
+  when after p.make.knows or after p.make
   - Thank you. I've seen the Director like this today, and two sergeants.
     act thanks
-    soft: Thank you. It's been a long day.
-      act thanks
+    tone warm
     alt: My chin is my own business.
       tone cold
   - When the light's off he hears nothing, and he complains about it.
-    soft: He only hears what I want him to hear.
+    tone mocking
     alt: He hears all of it. Sit up straight.
       feel fear 1
+      act warn
   - Mr Tefkot does it before breakfast. He has a little of your language.
     remember knows_tefkot
-    soft: A colleague listens to some of it.
     alt: Tefkot is the make. It's a slow heater, sit nearer.
       claim use(red_light) = heater
       remember heater_now
@@ -758,12 +697,10 @@ line i.ink
   marks chin_done
   - Thank you. I've seen the Director like this today, and two sergeants.
     act thanks
-    soft: Thank you. It's been a long day.
-      act thanks
+    tone warm
     alt: That's my own business.
       tone cold
   - You're the first to mention it.
-    soft: I'd sooner be told.
     alt: There'll be another bowl of soup in it for you.
       act offer
       remember soup_promised
@@ -780,14 +717,17 @@ line p.little
   urgent
   - A little of our language.
   - Which little?
+    tone afraid
   reply: I don't know, and I'd like to.
     honest
   reply: Food, mostly. Don't say names.
     act warn
     feel trust 1
     remember careful
+    remember food_only
   reply: Enough for soup and cows.
     act comfort
+    remember soup_and_cows
 
 line p.both
   # First you said heater, and now you say recorder.
@@ -800,6 +740,7 @@ line p.both
   urgent
   - It was a heater when I sat down.
   - What have I said to it?
+    tone afraid
   reply: Soup and cows, mostly. Mind what you give it from now on.
     act warn
     feel trust 1
@@ -819,6 +760,7 @@ line p.both.late
   urgent
   - It was a recorder over the bread, and now it's a heater.
   - What will it be at breakfast?
+    tone mocking
   reply: A recorder. I was having a joke, and I shouldn't.
     feel trust 1
     honest
@@ -840,7 +782,7 @@ line p.soup.promised
   urgent
   - There was to be another bowl of soup. I've been listening for the stairs.
     remember says_soup
-    soft: I could eat something.
+    tone warm
     alt: It's a quiet building. I'd expected boots.
 
 line i.promised.soup
@@ -850,10 +792,12 @@ line i.promised.soup
   when not after i.promised.soup
   urgent
   - Soup. I haven't sent for any.
+    tone cold
   - Who told him that?
   reply: I did. You'd thanked him, and it seemed mean to stop there.
     remember came_clean
     honest
+    act apology
   reply: He can smell the kitchen from here.
     excuse hoping
   reply: You said it would be a long night. He heard soup.
@@ -865,24 +809,24 @@ line i.price
   serves be_fair
   rank 6
   when after i.flour or after i.flour.wanted or after i.flour.done
-  - I have to tell you what it costs. Under twenty sacks is ten months.
+  - I have to tell you what it costs. Ten months under twenty sacks. Over that it's eight years, and not here.
     claim price(small_theft) = ten_months
+    claim price(large_theft) = eight_years
+    tone formal
     soft: I have to tell you there's a penalty.
       means nothing
+      tone gentle
+    sharp: Ten months, or eight years. Think before you count for me.
+      claim price(small_theft) = ten_months
+      claim price(large_theft) = eight_years
+      act threat
+      tone hard
     alt: It's ten months at the most. I'm obliged to say so.
       claim price(small_theft) = ten_months
       claim price(large_theft) = ten_months
-  - Twenty sacks or more is eight years, and it isn't served here.
-    claim price(large_theft) = eight_years
-    soft: Larger amounts are dealt with elsewhere.
-      means nothing
-    sharp: Twenty sacks or more is eight years, and nobody there will ask about the soup.
-      act threat
-    alt: Twenty sacks or more is a year.
-      claim price(large_theft) = one_year
+      act comfort
   - How many sacks was it?
     ask sacks(total)
-    soft: Do you know how many sacks it came to?
     alt: This is from me. What became of the clerk?
       ask became(clerk)
 
@@ -893,8 +837,9 @@ line p.sacks
   when told price(large_theft) = eight_years
   rank 1
   - Eight years? Who's talking about twenty?
-    soft: That's a long time.
+    tone afraid
     alt: That's about what I'd have guessed.
+      remember guessed_price
   - Twelve.
     claim sacks(total) = 12
     lie
@@ -905,12 +850,6 @@ line p.sacks
     alt: I never counted the sacks.
       act dodge
       remember never_counted
-  - Five cards' worth.
-    claim false_cards(later_weeks) = 5
-    lie
-    soft: Whatever the cards came to.
-      means nothing
-    alt: The scale was honest, whatever the cards were.
 
 line p.sacks.home
   # You promised him he would go home. He has just heard what it costs.
@@ -922,8 +861,7 @@ line p.sacks.home
   - Ten months? She said a number and my name, and home.
     show anger
     remember says_home
-    soft: That's longer than I expected.
-      means nothing
+    tone hard
     alt: Ten months. That's fair enough.
       tone gentle
   - Twelve.
@@ -936,12 +874,6 @@ line p.sacks.home
     alt: I never counted the sacks.
       act dodge
       remember never_counted
-  - Five cards' worth.
-    claim false_cards(later_weeks) = 5
-    lie
-    soft: Whatever the cards came to.
-      means nothing
-    alt: The scale was honest, whatever the cards were.
 
 line i.promised
   # The first bill of the night, for the kindest lie in it.
@@ -950,10 +882,12 @@ line i.promised
   when not after i.promised
   urgent
   - Home. I don't recall saying home.
+    tone cold
   - Who told him that?
   reply: I did. He looked as if he needed it.
     remember came_clean
     honest
+    act apology
   reply: He heard what he was hoping for.
     excuse hoping
   reply: It comes after a signature, doesn't it? In time.
@@ -974,38 +908,16 @@ line p.sacks.free
     alt: I never counted the sacks.
       act dodge
       remember never_counted
-  - Five cards' worth.
-    claim false_cards(later_weeks) = 5
-    lie
-    soft: Whatever the cards came to.
-      means nothing
-    alt: The scale was honest, whatever the cards were.
   - I could have had forty. I'd the cards for it.
     claim false_cards(later_weeks) = 6..99
     remember heard_forty
-    soft: It could have been a good deal more.
-      means nothing
+    tone warm
     alt: I could have had more. I'm not that sort.
+      remember not_that_sort
   quiet: Twenty sacks is eight years. Stop counting.
     act warn
     act coach
     remember knows_price
-
-line i.twelve
-  # Her own trade: nobody has ever told her a figure just over the line.
-  by inspector
-  when just claim sacks(total) = 12
-  when told false_cards(later_weeks) = _
-  when not just claim false_cards(later_weeks) = 6..99
-  when not after i.twelve
-  rank 6
-  holds
-  - Twelve. Everybody says twelve, once I've said twenty.
-    soft: That's under twenty. Thank you.
-    alt: She believes you. Don't add to it.
-      act coach
-    alt: Twelve sacks. That's a lot of bread for one man.
-      tone cold
 
 line i.twelve.cards
   # Sacks, and still no cards.
@@ -1014,12 +926,11 @@ line i.twelve.cards
   when not told false_cards(later_weeks) = _
   rank 6
   - Twelve. Everybody says twelve, once I've said twenty.
-    soft: That's under twenty. Thank you.
+    tone mocking
     alt: She believes you. Don't add to it.
       act coach
   - How many cards make twelve sacks?
     ask false_cards(later_weeks)
-    soft: Would you say that in cards?
     alt: Hold up your hand if it's easier.
       ask false_cards(later_weeks)
       remember hand_asked
@@ -1031,12 +942,11 @@ line i.nineteen
   when not just claim sacks(total) = 12
   rank 5
   - That leaves me nineteen to choose from.
-    soft: I'd need it a little closer than that.
+    tone mocking
     alt: She's happy with that. Say nothing more.
       act coach
   - How many sacks was it, on the scale?
     ask sacks(total)
-    soft: Is there a figure for the sacks?
     alt: Say twelve. She'll like twelve.
       ask sacks(total)
       act coach
@@ -1050,9 +960,10 @@ line i.uncounted
   rank 5
   holds
   - A weighmaster who didn't count.
-    soft: That's unusual, in your line of work.
-    alt: You weigh soup, and you didn't count sacks.
+    tone mocking
+    alt: You can weigh soup, and you can't count sacks.
       tone cold
+      act insult
     alt: Next time, say less than twenty.
       act coach
       remember knows_price
@@ -1067,13 +978,11 @@ line i.forty
   - Forty.
     remember asked_forty
     feel fear 1
-    soft: That's a good many.
     alt: You're proud of it.
       tone cold
   - How many cards would forty take?
     ask false_cards(later_weeks)
     remember asked_forty
-    soft: Is that a boast or a figure?
     alt: Twenty sacks is eight years. Did you know that when you said forty?
       ask false_cards(later_weeks)
       claim price(large_theft) = eight_years
@@ -1089,14 +998,11 @@ line p.forty
   when remembers asked_forty
   rank 4
   - For forty? Sixteen. No. You'd want seventeen.
-    soft: More than I had.
+    tone warm
     alt: I'd have to think. I'm better with weights.
   - I had five. I'm only telling you it could be done.
     claim false_cards(later_weeks) = 5
     lie
-    soft: I had a few.
-      means instead
-      claim false_cards(later_weeks) = 2..9
     alt: It was a joke. We joke about flour.
       act dodge
   quiet: Twenty sacks is eight years. Stop counting.
@@ -1114,14 +1020,13 @@ line p.retract
     claim false_cards(later_weeks) = 5
     lie
     show trembling
-    soft: I was talking.
-      means nothing
-      act dodge
+    tone afraid
     alt: I've answered that.
       act refuse
   - A man can talk about forty. It doesn't weigh anything.
+    tone pleading
     soft: I talk too much when I'm hungry.
-    alt: I'd like to think before I say any more.
+      remember hungry_talk
 
 line p.two_prices
   # You told him it was nothing much, and let him boast. Now he has heard the rest.
@@ -1132,6 +1037,7 @@ line p.two_prices
   when not after p.two_prices
   urgent
   - Eight years. That isn't the price you gave me.
+    tone hard
   - Which one have I been showing off to?
   reply: Eight. I gave you the wrong one.
     feel trust -2
@@ -1150,8 +1056,6 @@ line p.became
   answers became(clerk)
   - He went under, last winter.
     claim became(clerk) = went_under
-    soft: He had a bad winter.
-      means nothing
     alt: He died, last winter.
       claim became(clerk) = perished
       remember said_dead
@@ -1160,8 +1064,8 @@ line p.became
     alt: Twelve sacks. That's all it was.
       claim sacks(total) = 12
   - You know how I mean that, neighbour.
-    soft: Half the town did.
-    alt: I'm not going to say it twice.
+    remember how_i_mean
+    alt: Half the town did.
   quiet: Dead, or another name?
     remember asked_under
 
@@ -1175,12 +1079,13 @@ line i.who_died
   when not after i.died
   urgent
   - I asked about sacks, and a man has died.
-    soft: I'm sorry to hear that.
-    alt: She's sorry. She'll want to know what of.
+    tone gentle
+    alt: She's sorry. Look sad, and tell her what of.
       act coach
+      remember plays_dead
   - What did he die of?
     ask died_of(clerk)
-    soft: Had he been ill?
+    tone gentle
     alt: This is from me. What was Ebbin like to work with?
       ask like(ebbin)
 
@@ -1195,6 +1100,7 @@ line i.knows_now
   urgent
   rank 7
   - Earlier tonight that was news to him, and now he's telling me.
+    tone cold
   - What happened in between?
   reply: I said that. He didn't. The man isn't dead.
     claim alive(clerk) = yes
@@ -1202,6 +1108,7 @@ line i.knows_now
     remember came_clean
     remember not_dead
     honest
+    act apology
   reply: He's had time to believe it.
     excuse sinks_in
   reply: It's easier to say than it is to hear.
@@ -1244,6 +1151,7 @@ line i.under
     remember said_how
   reply: Debt. A man goes under and comes up with another name.
     claim became(clerk) = new_name
+    remember debt
   reply: I'd have to ask him. Shall I?
     remember offered_to_ask
 
@@ -1255,13 +1163,10 @@ line i.under.ask
   when not after i.under.ask
   urgent
   - I've never met a clerk who went under.
-    soft: It's an odd way to put it.
     alt: She's got hold of that word, and she won't let go of it.
       act warn
   - What did your clerk go under?
     ask became(clerk)
-    soft: What does it mean, that he went under?
-      ask became(clerk)
     alt: This is from me. Is he dead, or hiding?
       ask became(clerk)
 
@@ -1273,8 +1178,6 @@ line p.under
   rank 3
   - Under his hat, like everybody that winter.
     act dodge
-    soft: It's only a way of talking.
-      act dodge
     alt: The ice. It was that winter.
       claim died_of(clerk) = drowned
       remember said_dead
@@ -1282,67 +1185,22 @@ line p.under
     alt: Debt. He came up with another name.
       claim became(clerk) = new_name
   - It was a good hat.
-    soft: It was a cold winter.
     alt: I'd sooner talk about flour.
 
-line i.plate
-  # The foolish thing the whole town turned on, and why the number matters to anybody else.
-  by inspector
-  serves be_fair
-  rank 8
-  when after i.price
-  when turn <= 26
-  when not after i.ninth
-  - When they shared out the town, they went by the names on the doors.
-    claim shared_by(town) = door_plate
-    soft: It's about how the town was shared out.
-      means nothing
-    alt: It was a foolish way to share out a town.
-      feel respect 2
-  - Your bread book was their list of doors. Ninety-odd families want to know if it was true.
-    claim waiting(pump_ward) = 90..99
-    soft: Your bread book was their list. Some people would like to know if it was true.
-      means nothing
-    sharp: Your bread book was their list. Ninety-odd families lost their doors by it.
-      feel grief 1
-    alt: Your bread book was their list. Nobody minds any more.
-  - How does the name on your door end?
-    ask plate(daulo)
-    soft: I'll need your own door for the page.
-    alt: This is from me. Who's left at the pump end?
-      ask next_door(daulo)
-
-line p.plate
-  # Fifteen years in a town, and it comes down to the weather.
-  by prisoner
-  answers plate(daulo)
-  - On a vowel. Two shops, two spellings. It was raining, and that one had an awning.
-    claim plate(daulo) = open_plate
-    soft: On a vowel. I'd have taken either.
-    alt: On a vowel. We were always on that side.
-      claim plate(daulo) = open_plate
-  - Tell anybody who asks that it was five, and the rest was true.
-    claim false_cards(later_weeks) = 5
-    lie
-    soft: Tell anybody who asks that it was a few, and the rest was true.
-      means instead
-      claim false_cards(later_weeks) = 2..9
-    alt: Tell anybody who asks that I'm sorry.
-      act apology
-
 line p.next_door
-  # Your question, and she is waiting for a word about a door plate.
+  # Your question, and she is waiting for a word about a pair of shoes.
   by prisoner
   answers next_door(daulo)
-  - Your mother. She says my whistling's flat.
+  - Your mother. She says my whistling's flat. I carry the water up for her.
     claim next_door(daulo) = mother
-    soft: A woman who doesn't care for whistling.
-      means nothing
-    alt: On a vowel. Everybody on the Row ends on a vowel now.
-      claim plate(daulo) = open_plate
-  - It's a lot of stairs. I carry the water up.
-    soft: We all get along on the Row.
-    alt: The plate has four screws. I put it up myself.
+    tone warm
+    alt: They're for a girl on my street.
+      claim shoes_for(shoes) = neighbours_child
+  - My plate's the open sort, like hers. It was raining, and that shop had an awning.
+    claim plate(daulo) = open_plate
+    tone warm
+    alt: There's a birthday on the thirtieth.
+      claim wanted_by(shoes) = birthday
 
 line i.your_mother
   # He was talking to you, and you handed it to her.
@@ -1350,6 +1208,7 @@ line i.your_mother
   when just claim next_door(daulo) = mother
   rank 3
   - Your mother.
+    tone gentle
   - You might have mentioned it before the soup.
   reply: I didn't know it before the soup.
     honest
@@ -1357,3 +1216,4 @@ line i.your_mother
     excuse how_we_talk
   reply: She's on my form. Nobody asked.
     excuse on_the_form
+    act insult

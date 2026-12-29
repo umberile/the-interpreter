@@ -12,10 +12,10 @@ line i.where
   when not believes last_word(clerk) = last_week
   - I'd like to hear this from whoever put E.P. Where would a letter find him?
     ask where(clerk, now)
-    soft: Did you keep in touch with whoever signed for the book?
-      feel fear 0
+    tone formal
     sharp: Where is the man who signed for your book?
       feel fear 2
+      tone hard
     alt: We have the clerk downstairs. He's told us about that night.
       ask where(clerk, now)
       claim where(clerk, now) = customs_house
@@ -37,10 +37,10 @@ line i.where.known
   when not after i.where
   - I'd like to hear this from the clerk himself. Where would a letter find him?
     ask where(clerk, now)
-    soft: Did you keep in touch with the clerk?
-      feel fear 0
+    tone formal
     sharp: Where is the man who signed for your book?
       feel fear 2
+      tone hard
     alt: We have the clerk downstairs. He's told us about that night.
       ask where(clerk, now)
       claim where(clerk, now) = customs_house
@@ -55,15 +55,11 @@ line p.where
   answers where(clerk, now)
   - Try the post. It never found him when he had a desk.
     act dodge
-    soft: I couldn't give you a street.
-      act dodge
+    tone cold
     alt: Across the line somewhere.
       claim where(clerk, now) = across
     alt: You won't find him. He's dead.
       claim alive(clerk) = no
-  - The boy was never a great one for answering letters.
-    soft: We didn't write.
-    alt: If you find the boy, he owes me a pencil.
   quiet: Is he all right? Just nod.
     remember asked_nod
 
@@ -75,15 +71,11 @@ line p.where.have
   rank 4
   - Since when?
     show trembling
-    soft: I see.
     alt: Good. Ask him, then.
       tone warm
   - The boy was all right three days ago.
     claim last_seen(clerk) = three_days
-    soft: The boy was all right when I saw him.
-      means nothing
-    alt: The boy never answered letters.
-      act dodge
+    tone hard
     alt: I haven't seen the boy since the book went.
       claim last_seen(clerk) = that_morning
   quiet: She hasn't got him. It was me. I had to know.
@@ -98,8 +90,7 @@ line p.knows
   answers knows_where(daulo)
   - If I said yes, she'd read it off your face.
     act dodge
-    soft: I might.
-      act dodge
+    tone gentle
     alt: Across the line somewhere.
       claim where(clerk, now) = across
     alt: Nobody knows. He died, I think.
@@ -107,8 +98,7 @@ line p.knows
   - You've a very readable face, neighbour. He has the same one.
     remember gave_away
     remember same_face
-    soft: I couldn't give you a street.
-      act dodge
+    tone gentle
     alt: The boy was never a great one for answering letters.
 
 line i.same_face
@@ -121,6 +111,7 @@ line i.same_face
   rank 1
   - That last part was for you, I think, and you've let me have it.
   - Who has the same face?
+    tone gentle
   reply: The clerk. He's my brother.
     claim kin(ebbin, interpreter) = brother
     honest
@@ -137,9 +128,11 @@ line i.white
   urgent
   - He's gone white.
   - I asked him for an address. What did you ask him for?
+    tone cold
   reply: I told him you had the clerk already.
     remember admitted_have
     honest
+    act apology
   reply: An address. He was fond of the boy.
     excuse fond
   reply: I put it badly. It came out like a summons.
@@ -161,6 +154,7 @@ line i.where.yours
     claim last_word(clerk) = last_letter_day
     remember came_clean
     honest
+    act apology
   reply: The stamp was from here.
     claim where(clerk, now) = our_half
 
@@ -173,17 +167,12 @@ line p.alive.told
   - Three days ago, I told you. He hasn't had time to die.
     claim alive(clerk) = yes
     claim last_seen(clerk) = three_days
-    soft: I've told you that already.
-      means nothing
+    tone hard
     alt: The letters are his. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
     alt: That's my writing. I was in a hurry.
       claim initialled(receipt) = daulo
-  - What are you two reading?
-    show pointing
-    soft: Is that something about the flour?
-    alt: I can't make it out from here.
 
 line p.alive
   # Your question. He gives a stranger's answer.
@@ -191,8 +180,7 @@ line p.alive
   answers alive(clerk)
   - He's alive, as far as I know.
     claim alive(clerk) = yes
-    soft: He was alive when I last saw him.
-      means nothing
+    tone gentle
     alt: The letters are his. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -200,7 +188,7 @@ line p.alive
       claim alive(clerk) = no
   - You could have asked me that without her.
     remember gave_away
-    soft: You might have asked before.
+    tone warm
     alt: I don't know where he is, so don't ask me where.
 
 line i.dead.his
@@ -217,13 +205,13 @@ line i.dead.his
   urgent
   rank 6
   - Dead. I'd been going to write to him.
-    soft: I'm sorry to hear that.
+    tone gentle
     alt: She's sorry. She'll want to know what of.
       act coach
       remember plays_dead
   - What did he die of?
     ask died_of(clerk)
-    soft: Had he been ill?
+    tone gentle
     alt: You're supposed to know that he's dead. What was it?
       ask died_of(clerk)
       act coach
@@ -243,7 +231,7 @@ line i.died
   tape off
   - The clerk. What did he die of?
     ask died_of(clerk)
-    soft: I'm sorry to ask about the clerk again.
+    tone gentle
     alt: You're supposed to know that he's dead. What was it?
       ask died_of(clerk)
       act coach
@@ -259,14 +247,12 @@ line p.died
   when not after p.dead
   holds
   - Who's dead?
-    soft: I didn't know that.
     alt: The cold. It was that winter.
       claim died_of(clerk) = cold
     alt: His chest. It was always his chest.
       claim died_of(clerk) = chest
   - The boy? Since when?
     show trembling
-    soft: That's news to me.
     alt: I don't like to talk about it.
 
 line p.died.you
@@ -279,6 +265,7 @@ line p.died.you
   - He cooked me supper three days ago.
     show trembling
   - What have you been telling her?
+    tone hard
   reply: That he's dead, so she'd stop looking. Look sad.
     act coach
     feel trust 2
@@ -299,16 +286,13 @@ line p.died.knows
   when not remembers plays_dead
   - What of? He was eating three days ago.
     claim last_seen(clerk) = three_days
-    soft: I can't talk about it.
-      means instead
-      act dodge
+    tone hard
     alt: The cold. It was that winter.
       claim died_of(clerk) = cold
     alt: His chest. It was always his chest.
       claim died_of(clerk) = chest
   - You'll have to help me with this one, neighbour.
     show pointing
-    soft: I'd need some help to talk about it.
     alt: He owed me a pencil.
 
 line p.died.plays
@@ -321,16 +305,12 @@ line p.died.plays
     claim died_of(clerk) = cold
     lie
     show weeping
-    soft: I can't talk about it.
-      means nothing
-      act dodge
     alt: His chest. It was quick.
       claim died_of(clerk) = chest
-    alt: The cold. He never had a proper coat.
-      claim died_of(clerk) = cold
   - The boy owed me a pencil.
-    soft: The boy was a good lad.
+    remember owed_pencil
     alt: Can we talk about flour?
+      tone hard
 
 line i.cold
   # "The cold" is the one she was afraid of.
@@ -338,11 +318,14 @@ line i.cold
   when just claim died_of(clerk) = cold
   when not after i.cold
   - Where was that? Which road?
+    tone afraid
   - You needn't put it to him. Do you know?
+    tone gentle
   reply: I don't. I wasn't there.
     honest
   reply: Our side of the line. They put him by the wall.
     claim buried(clerk) = across
+    remember by_wall
   reply: Why a road?
     remember asked_road
 
@@ -353,13 +336,10 @@ line i.chest
   when not after i.cold
   when not after i.chest
   tape off
-  - His chest. Then he was indoors.
-    soft: I'm sorry to hear it.
-    alt: She's sorry, and she isn't going to ask again.
-      act comfort
-  - I had wondered about that.
-    soft: Thank you for telling me.
-    alt: We'll go back to the flour.
+  - His chest. Then he was indoors. I had wondered about that.
+    tone gentle
+    alt: His chest. Mine will be the same, with these stairs.
+      remember her_chest
 
 line i.aunt
   # She has been looking forward to asking.
@@ -373,9 +353,7 @@ line i.aunt
   - Your aunt who kicks. Is she living?
     said who_is(runoa) = aunt
     ask alive(runoa)
-    soft: Is Runoa living?
-      means instead
-      ask alive(runoa)
+    tone warm
     alt: The red cow. Is she living?
       ask alive(runoa)
 
@@ -385,12 +363,11 @@ line p.aunt
   answers alive(runoa)
   - Runoa's doing very well.
     claim alive(runoa) = yes
-    soft: She's doing very well.
+    tone warm
     alt: Runoa passed on. It was very peaceful.
       claim alive(runoa) = no
   - The rest were eaten.
     remember eaten
-    soft: The rest are gone.
     alt: The rest moved away.
 
 line p.aunt.what
@@ -401,14 +378,12 @@ line p.aunt.what
   rank 4
   - What aunt?
     deny $a
-    soft: How do you mean?
-      means nothing
+    tone hard
     alt: She's very well, my aunt.
       claim alive(runoa) = yes
   - Runoa's a cow. She's got a leg at each corner.
     claim who_is(runoa) = cow
-    soft: That's a misunderstanding.
-      means nothing
+    tone warm
     alt: She'd be glad you asked.
 
 line p.heater
@@ -424,16 +399,12 @@ line p.heater
   when turn <= 28
   when not just asked
   urgent
-  - It's a poor heater, this.
+  - It's a poor heater, this. I've seen more warmth in a turnip.
     claim use(red_light) = heater
     mistaken
     show pointing
-    soft: It's still cold.
-      means nothing
     alt: Leave that light on. It does me good.
-  - I've seen more warmth in a turnip.
-    soft: It comes and goes.
-    alt: I like the colour of it.
+      remember likes_light
 
 line i.aunt.cow
   # An aunt over the bread, and a cow by ten o'clock.
@@ -444,10 +415,12 @@ line i.aunt.cow
   urgent
   rank 2
   - An aunt with a leg at each corner.
+    tone mocking
   - Which end did she kick with?
   reply: I made her an aunt. I was being funny.
     remember came_clean
     honest
+    act apology
   reply: She was named after the cow. He's fond of both.
     excuse two_runoas
   reply: It's a large family.
