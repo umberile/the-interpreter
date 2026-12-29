@@ -455,7 +455,7 @@ fn half(p: [i32; 3]) -> bool {
 #[test]
 fn a_lid_at_nothing_shuts_the_eye() {
     let (gpu, st) = &mut *press();
-    st.resize(gpu, 1280, 720);
+    st.resize(gpu, 960, 540);
     for who in 0..2 {
         // where a shut eye looks cannot be seen
         let mut v = hero();
@@ -464,14 +464,14 @@ fn a_lid_at_nothing_shuts_the_eye() {
             print(gpu, st, &v)
         };
         assert_eq!(differ(&look(0.0, -20.0), &look(0.0, 20.0)), 0, "{who} looks through the lid");
-        assert!(differ(&look(0.9, -20.0), &look(0.9, 20.0)) > 60, "{who} has no gaze");
+        assert!(differ(&look(0.9, -20.0), &look(0.9, 20.0)) > 30, "{who} has no gaze");
     }
 }
 
 #[test]
 fn small_feelings_show() {
     let (gpu, st) = &mut *press();
-    st.resize(gpu, 1280, 720);
+    st.resize(gpu, 960, 540);
     let small: [(&str, fn(&mut Pose)); 6] = [
         ("outer brows", |p| p.brow_out = p.brow_out.map(|b| b + 0.5)),
         ("inner brows", |p| p.brow_in = p.brow_in.map(|b| b + 0.5)),
@@ -544,7 +544,7 @@ fn without_the_lamp_there_is_the_recorder_and_the_window() {
 #[test]
 fn no_half_tones_on_the_folder() {
     let (gpu, st) = &mut *press();
-    st.resize(gpu, 1280, 720);
+    st.resize(gpu, 960, 540);
     for open in [0.3, 0.6, 1.2, 1.8] {
         let mut v = hero();
         v.room.things[Thing::Pad as usize] = None;

@@ -263,7 +263,8 @@ fn main() {
                     v
                 })
                 .collect();
-            let c = if what == "lean" { [who * 900, 100, 1000, 800] } else { head(&st, who, 160) };
+            let mut c = if what == "lean" { [who * 900, 100, 1000, 800] } else { head(&st, who, 160) };
+            c[1] += if what == "speech" { 50 } else { 0 };
             let s = sheet(&mut st, &gpu, &views, 6, c, wu);
             let mut o = Sheet::new(s.w, s.h * 2 + 6);
             o.lay(&s.px, s.w, [0, 0, s.w, s.h], [0, 0]);

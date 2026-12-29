@@ -238,7 +238,7 @@ fn plain(v: VO, h: Here) -> FO {
     // The writing hand of the inspector: a few blots where the pen leaks, on the sides of the first two fingers and the
     // thumb. None goes across a finger: its lit edge and its outline stay whole.
     var blot = -1.;
-    let at = array<vec4f, 5>(vec4f(3.45, .42, 16.3, .25), vec4f(3.35, .62, 15.3, .17), vec4f(1.55, .42, 16.2, .24), vec4f(5.70, -.95, 8.7, .27), vec4f(5.35, -.75, 7.6, .17));
+    let at = array<vec4f, 5>(vec4f(3.45, .42, 16.3, .31), vec4f(3.35, .62, 15.3, .22), vec4f(1.55, .42, 16.2, .30), vec4f(5.70, -.95, 8.7, .34), vec4f(5.35, -.75, 7.6, .24));
     for (var k = 0; k < 5; k++) { let q = r - at[k].xyz; blot = max(blot, at[k].w - length(q * vec3f(1., 1., .45))); }
     // it settles in the lines of the skin, so its edge is torn along the finger
     cut = min(cut, 1. - aast(blot + (vn(vec2f(r.x * 6. + r.y * 5., r.z * 1.6)) - .5) * .42));

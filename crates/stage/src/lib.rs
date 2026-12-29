@@ -28,6 +28,7 @@ pub mod rib;
 pub mod rig;
 pub mod room;
 pub mod sdf;
+pub mod table;
 pub mod work;
 
 pub use chr::{Arm, Pose};

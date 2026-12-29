@@ -348,14 +348,11 @@ fn furniture(g: &mut Geo) {
 /// Table, door, window, clock, lamp, stove: lit or cut, but throwing no shadow that matters.
 fn walls(g: &mut Geo, lamp: Vec3) {
     let id = Mat4::IDENTITY;
-    g.quad(
-        &id,
-        [v(-160., 0., 60.), v(160., 0., 60.), v(160., 0., -34.), v(-160., 0., -34.)],
-        [[60., -160.], [60., 160.], [-34., 160.], [-34., -160.]],
-        TABLE,
-        TABLE_ID,
-    );
-    g.boxm(&id, v(0., -1.6, -34.2), v(160., 1.5, 0.3), DARK, TABLE_ID + 1);
+    // the board, with a place cut out for each of them, and its edge at the back
+    for q in crate::table::TOP {
+        g.quad(&id, q, q.map(|p| [p.z, p.x]), TABLE, TABLE_ID);
+    }
+    g.boxm(&id, v(2.0, -1.6, -34.2), v(27.0, 1.5, 0.3), DARK, TABLE_ID + 1);
     let mut bar = |c: Vec3, h: Vec3| g.boxm(&id, c + v(0., 0., WZ + 1.0), h, LINE, WALLS);
     // everything upright ends behind the table: a tall window sees under it
     // the door behind the prisoner: only its near post, its edge and its handle are cut out of the black

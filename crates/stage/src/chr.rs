@@ -28,6 +28,7 @@ pub struct Pose {
     pub brow_in: [f32; 2],
     pub brow_out: [f32; 2],
     pub frown: f32,
+    /// The upper lids: 0 is shut, 0.8 at rest, 1.6 as wide as they go. Less than 0 is shut too.
     pub lid: [f32; 2],
     pub lower: [f32; 2],
     pub gaze: [f32; 2],

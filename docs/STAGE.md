@@ -6,26 +6,42 @@
 ## Using it
 
 ```rust
-let sculpting = Sculpting::start();             // about three seconds on other threads
-sculpting.progress();                           // 0 to 1, for the title page
-let mut stage = Stage::with(&gpu, sculpting.finish());
-stage.resize(&gpu, width, height);              // whenever the window changes
-stage.quality(&gpu, Detail::Auto);              // or Detail::Fixed(Quality::Medium); Auto draws for a moment
+// Everything slow happens on other threads: the sculpting, the compiling, the measuring.
+let loading = Stage::start(&gpu, &[format], (width, height), lay::LOWER, Detail::Auto);
+loading.progress();                             // 0 to 1, for the title page
+let mut stage = loading.finish();               // once loading.ready(), or it waits
+stage.resize(&gpu, width, height);              // whenever the window changes; free, also in the middle of a pull
+stage.quality(&gpu, Detail::Fixed(Quality::Medium)); // from the settings; Quality::name() and named() for the file
 
 // about twelve times a second:
 stage.ask(&View { people, holds, room });       // the same view as before costs nothing and prints nothing
 // every frame of the window:
-stage.work(&gpu);                               // one of the three steps of a print, if there is one to make
+stage.work(&gpu);                               // a bite of the next print, if there is one to make
 stage.show(&gpu, &target, format, glance, veil);
 ```
 
-- `people` are two `Pose`s, prisoner first. `holds` is what each hand holds, own left first; hands close on it.
+- `people` are two `Pose`s, prisoner first. Heads were looked at turned by 35 degrees and bent by 20 either way: past
+  that nobody has judged them. `lid` 0 is a shut eye. What a face feels is drawn stronger than the skin moves, so half a
+  brow or a third of a lid can be seen at 1080 rows.
+- `holds` is what each hand holds, own left first: `Hold::Cup`, `ChippedCup`, `Tin`, `Bread`, `Spoon`, `Paper`, `Pencil`.
+  The stage closes the fingers and turns the hand so that one sees what it is. It does so **from one print to the next**:
+  set it while the hand moves, not while it lies still. Whoever poses the fingers and places the thing himself leaves
+  `Hold::Nothing` here and puts the `Thing` where the hand is.
 - `Room` is the rest: clock, recorder and reels, lamp, far lamp on the water tower, steam, ink on the chin, lines on the
   pad, and a list of `Thing`s, each off or on with a `Place` (a matrix and an amount: how far the folder is open, the
-  page turned, the sheet folded). `Room::tick(dt)` moves what moves by itself.
+  page turned, the sheet folded). `Room::tick(dt)` moves what moves by itself. `lamp` 0 leaves the red light and the
+  window, and nothing else.
+- `Thing::place()` is a good place for each thing alone. Not all of them fit on the table together: the soup stands where
+  the letter lies.
 - `glance` goes from -1 to 1 each way and slides the print inside its margin. `veil` inks the picture over for menus.
 - `stage.spot(p)` says where a point of the room is in the window. `stage.lower(&gpu, part)` keeps more of the window
   dark for text; a fifth is the default.
+- `table::TOP` is the board that is drawn, `table::wood` how far a place is from it.
+- `stage.trouble` is what went wrong last on the helper's thread, for the log. The picture stays, and the next view is
+  bent on the calling thread if the helper is gone.
+
+While the window is being pulled about, the last print stays under it, in the right place and at the right size. New
+plates are made once the window has kept its size for 150 ms, and the old print goes only when the new one is whole.
 
 ## How a print is made
 
@@ -38,8 +54,21 @@ stage.show(&gpu, &target, format, glance, veil);
    a width of their own. Then the inks are laid on: black, amber, paper, and red last.
 5. **Showing** (`show.wgsl`). The finished print is laid under the window.
 
-Shadows, carving and paper are one step each, made in three frames of the window. The old print stays up until the new
-one is whole.
+Shadows, carving and paper are one bite each. On a machine whose times are not known every frame of the window gets one
+of them; `Detail::Auto` measures them, and then a frame takes as many as fit into a third of it. The old print stays up
+until the new one is whole.
+
+When nobody moves, only the places that changed are carved and printed again: the reels, the steam, the hands of the
+clock. That is about a fiftieth of the picture, and it cannot be told from a print of the whole.
+
+### So that it looks cut and not computed
+
+- No cut is finer than the paper shows. Where gouge marks would lie closer than five pixels every second one is left out,
+  and again: there is ink and paper and no grey between. Thin lines keep a width of a pixel and a half and end in a point.
+- Round the back of his skull there is no line. It would close to a hood.
+- A head bent low gets a little light back from the table, on mouth and chin, and an eye on the dark side of a face goes
+  dark with it.
+- The elbow is the middle of all the places it could be, each counted by how good it is. The best alone jumps.
 
 ## What it costs
 
@@ -57,16 +86,20 @@ by up to a factor of two; the best of each is given.
 | Whole print | about 1,270 ms | about 360 ms | |
 | Triangles | 703 thousand | 451 thousand | points 2.6 mm apart on a face instead of 2; no difference to see |
 | Textures | 84 MB for the shadows alone | 73 MB in all | smaller formats |
+| A print while only the reels and the steam move | about 360 ms | 24 to 30 ms | only what changed: 2.1 % of the picture |
+| Compiling the programs | 250 to 330 ms on the window's thread | none on the window's thread; the longest program 37 to 138 ms on another | one program for each material, four at a time |
+| Measuring for `Detail::Auto` | 0.9 to 1.2 s on the window's thread | as long, on another | part of `Stage::start` |
 
 Tried and left out: not drawing triangles that face away. It saved nothing here and broke the mirrored hand.
 
-On the window's own thread a frame takes 0.3 ms and at worst a few milliseconds, not counting what the driver does.
+On the window's own thread a frame takes 0.2 ms and at worst one to three milliseconds, not counting what the driver
+does. `Stage::start` is ready in 3 to 5 seconds here.
 
 | Quality | Samples | Shadow maps | Textures | Here |
 |---|---|---|---|---|
-| Low | up to 800 rows, enlarged | 1024 | 38 MB | 235 ms |
-| Medium | one a pixel up to 1440 rows | 1536 | 73 MB | 360 ms |
-| High | four a pixel where that is at most 12.5 million | 2048 | 188 MB | 800 to 1,200 ms |
+| Low | up to 800 rows, enlarged | 1024 | 38 MB | 230 to 320 ms |
+| Medium | one a pixel up to 1440 rows | 1536 | 73 MB | 320 to 460 ms |
+| High | up to four a pixel, at most 12.5 million | 2048 | 188 MB | 800 to 1,100 ms |
 
 ### A real card: an estimate, not a measurement
 
@@ -83,6 +116,8 @@ on and takes the finest quality whose steps all stay under 12 ms and whose print
 cargo run --release -p interp_stage --example draw -- WHAT FILE.png
 ```
 
-`room`, `props`, `heads-left`, `heads-right`, `hands-left`, `hands-right`, `holds-left`, `holds-right`, the strips
-`turn`, `nod`, `lean`, `speech` (twelve prints that follow each other, and under them the differences; 0 or 1 at the end
-picks the person), `sizes` and `bench`. `STAGE_QUALITY`, `STAGE_SIZE`, and `LINO_VIEW=1` for the shapes in clay.
+`room`, `props`, `folder`, `lamp`, `heads-left`, `heads-right`, `small-left` (small changes of a face at the size they
+have in the window), `lids-left`, `hands-left`, `holds-left` and the same for `right`, the strips `turn`, `nod`, `lean`,
+`speech` (twelve prints that follow each other, and under them the differences; 0 or 1 at the end picks the person),
+`sizes` and `bench`. `STAGE_QUALITY`, `STAGE_SIZE`, `STAGE_HANDS=2` for the far hand as well, `STAGE_LOOK=1` for the
+shapes in clay and `2` for the light on them.
