@@ -93,6 +93,8 @@ struct Part {
     free: i64,
     /// What they do after that.
     next: Option<(i64, String, Scene)>,
+    /// They speak by then. It is from the moment before, and nobody waits with their words until it is done.
+    late: bool,
     /// What will show on them soon.
     due: Vec<(i64, Score)>,
     /// Small signs that somebody is listening, for as long as the line lasts.
@@ -318,6 +320,12 @@ impl Acting {
     pub fn doubting(&self) -> [bool; 2] {
         self.parts.as_ref().map(|p| [0, 1].map(|k| self.print < p[k].free)).unwrap_or_default()
     }
+    /// Who is saying something in this print: the one on the left, the one on the right.
+    pub fn speaking(&self) -> [bool; 2] {
+        let t = (self.print as f64 / PRINTS as f64 - self.begun) as f32;
+        let on = |p: &Part| p.line.as_ref().is_some_and(|l| t < l.seconds);
+        self.parts.as_ref().map(|p| [on(&p[0]), on(&p[1])]).unwrap_or_default()
+    }
     /// The water runs. It begins when her hand opens the tap and ends when she closes it, and it runs on for as long
     /// as she stands there: also in a night that is opened there, from the first picture on.
     pub fn water(&self) -> bool {
@@ -374,6 +382,7 @@ impl Acting {
                 held: i64::MIN,
                 free: i64::MIN,
                 next: None,
+                late: false,
                 due: vec![],
                 heed: vec![],
                 next_idle: print + 20 + dice.below(50) as i64,
@@ -416,6 +425,12 @@ impl Acting {
             let start = start + prints(at);
             self.writing = Some(Writing { from, to, start, after: prints(at), prints: over * PRINTS });
             self.lines = to;
+        }
+    }
+    /// The pencil stops, because its owner speaks.
+    fn lay_off(&mut self, print: i64) {
+        if let Some(w) = &mut self.writing {
+            w.prints = w.prints.min((print + 4 - w.start).max(2) as f32);
         }
     }
     /// Something is pushed over the table. Whoever does it may have something else to do before that.
@@ -592,7 +607,7 @@ impl Acting {
             self.do_it(parts, k, "hurries", scene);
         }
         if start > self.print {
-            parts[k].next = Some((start, word.to_string(), *scene));
+            (parts[k].next, parts[k].late) = (Some((start, word.to_string(), *scene)), false);
         } else {
             self.do_it(parts, k, word, scene);
         }
@@ -668,7 +683,18 @@ impl Acting {
         // --- who speaks
         let p = &mut parts[k];
         p.actor.speak_up(print);
+        p.late = p.next.is_some();
+        if BOTH[k] == Who::Inspector {
+            self.lay_off(print);
+        }
+        parts[1 - k].actor.attend(print);
+        let p = &mut parts[k];
         let close = p.rest.heart.share[0] / 0.72;
+        if BOTH[k] == Who::Inspector && p.actor.pencil != p.actor.sits[p.actor.sit].pencil {
+            // Nobody takes up a pencil or lays one down between two words.
+            p.actor.sit = p.actor.pencil as usize;
+            p.next_sit = print + 160;
+        }
         let sit = p.actor.sits[p.actor.sit];
         let score = talk::talk(BOTH[k], all, &plan, &sit, close, &mut p.dice);
         p.actor.play(print, Rank::Talk, score);
@@ -686,7 +712,7 @@ impl Acting {
         // Looking for the first word somewhere on the table.
         if !accuses && (shy || BOTH[k] == Who::Prisoner) && p.dice.chance(if shy { 0.75 } else { 0.4 }) {
             looks.push((0.0, look(if p.dice.chance(0.5) { At::Nowhere } else { At::Hands }, 0.45)));
-            looks.push((p.dice.within(0.4, 0.8), there(tone)));
+            looks.push((p.dice.within(0.3, 0.55), there(tone)));
         } else {
             looks.push((0.0, there(tone)));
         }
@@ -700,7 +726,7 @@ impl Acting {
                 // It stands on the paper, and is read out from there.
                 let paper = if BOTH[k] == Who::Inspector { At::Paper } else { At::Nowhere };
                 looks.push((*a, look(paper, 0.5)));
-                looks.push((a + (b - a) * p.dice.within(0.40, 0.55), there));
+                looks.push((a + ((b - a) * p.dice.within(0.40, 0.55)).min(1.3), there));
                 continue;
             }
             // Some things are not said into anybody's face.
@@ -710,7 +736,8 @@ impl Acting {
             if away && !accuses && b - a > 0.9 {
                 let at = if p.dice.chance(0.4) { At::Hands } else { At::Nowhere };
                 looks.push((*a, look(at, p.dice.within(0.35, 0.7))));
-                looks.push((a + (b - a) * p.dice.within(0.45, 0.8), there));
+                // A face that is not seen for longer says nothing.
+                looks.push((a + ((b - a) * p.dice.within(0.35, 0.6)).min(1.1), there));
             }
             if l.tone == Tone::Afraid && !accuses {
                 // Eyes that do not stay anywhere.
@@ -777,6 +804,7 @@ impl Acting {
         };
         let heard: u32 = all.iter().map(|p| p.beats).sum();
         let answer = matches!(night.moments[i].what, Event::Voice { .. });
+        parts[k].actor.attend(print);
         for (j, p) in parts.iter_mut().enumerate() {
             // The one it is meant for turns to you and stays with you. The other one watches how it is taken.
             let watch = look(At::Other, 0.95);
@@ -895,6 +923,9 @@ impl Acting {
             let start = parts[k].ready(print);
             if start == print {
                 self.do_it(&mut parts, k, &word, &scene);
+                if std::mem::take(&mut parts[k].late) {
+                    parts[k].actor.speak_up(print);
+                }
                 continue;
             }
             match (word.as_str(), &mut self.sliding[k]) {

@@ -273,11 +273,12 @@ pub fn manner(who: Who, tone: Tone) -> Look {
             roll: 12.0,
             pitch: -6.0,
             yaw: -5.0,
-            corner: [1.15, 0.0],
-            cheek: 0.35,
-            brow_out: [-0.2, 1.3],
-            brow_in: [-0.5, 0.4],
-            lid: [-0.34, -0.12],
+            // The whole brow goes up. Only its end, and it is anger.
+            corner: [1.15, 0.55],
+            cheek: 0.5,
+            brow_out: [0.1, 1.2],
+            brow_in: [0.0, 1.0],
+            lid: [-0.30, -0.08],
             shoulder: [-1.0, 1.5],
             ..Z
         },
@@ -439,11 +440,17 @@ fn tick(who: Who, sit: &Sit, side: usize, high: f32) -> Beat {
     if sit.pencil && side == 0 {
         // From the way it writes, the point off the paper and towards whoever is meant.
         let at = |x: f32, y: f32, up: f32| h.moved([x, y, 0.0]).tipped(up, 0.0, 0.0);
-        return Beat { up: at(1.0, high * 1.7, 14.0), down: at(2.0, 1.6, 2.0) };
+        return Beat { up: at(1.5, 5.0 + high, 30.0), down: at(3.0, 4.6, 12.0) };
     }
     let out = if who == Who::Inspector { 1.5 } else { 1.0 };
     let up = h.moved([out, high + 0.8, 0.5]).tipped(20.0, 0.0, 0.0).with(RELAX);
     Beat { up, down: h.moved([out + 0.8, 1.3, 1.0]).tipped(3.0, 0.0, 0.0).with(FLAT) }
+}
+
+/// She speaks with the pencil off the paper, from the first word to the last. On the paper it listens. That is the one
+/// thing that tells from across the room which of the two it is.
+fn aloft(sit: &Sit) -> Hold {
+    sit.hands[0].moved([2.0, 5.4, 0.0]).tipped(24.0, 0.0, 0.0)
 }
 
 /// How much of the hands there is in a tone, how far they go, and which of the kinds above.
@@ -462,9 +469,23 @@ fn hands_of(tone: Tone) -> (f32, f32, &'static [usize]) {
     }
 }
 /// The hand goes up before a stress and comes down on it. After the last one for a while it goes home: nobody holds a
-/// hand in the air and thinks. Until when it is needed.
-fn strikes(mut c: Score, side: usize, m: &Beat, hits: &[Stress], from: f32, end: f32, d: &mut Dice) -> (Score, f32) {
+/// hand in the air and thinks. Until when it is needed. `wait` is another place to go to between two words.
+#[allow(clippy::too_many_arguments)]
+fn strikes(
+    mut c: Score,
+    side: usize,
+    m: &Beat,
+    hits: &[Stress],
+    from: f32,
+    end: f32,
+    wait: Option<Hold>,
+    d: &mut Dice,
+) -> (Score, f32) {
     const REST: f32 = 1.05;
+    let home = |c: Score, at: f32| match wait {
+        Some(h) => c.hand(side, at, 0.45, h),
+        None => c.home(side, at, 0.45),
+    };
     let mut free = from;
     let mut row = 0;
     let mut high = false;
@@ -474,7 +495,7 @@ fn strikes(mut c: Score, side: usize, m: &Beat, hits: &[Stress], from: f32, end:
         if strike < free + 0.25 || row >= 3 {
             row = 0;
             if high {
-                c = c.home(side, free, 0.45);
+                c = home(c, free);
                 (high, free) = (false, free + 0.4);
             }
             continue;
@@ -489,12 +510,12 @@ fn strikes(mut c: Score, side: usize, m: &Beat, hits: &[Stress], from: f32, end:
         c = c.hand_by(side, strike, 0.13, m.down.moved(by), Pace::Quick);
         (row, high, free) = (row + 1, true, strike + 0.30);
         if hits.get(i + 1).is_none_or(|n| n.at - h.at > REST || n.at > end) {
-            c = c.home(side, free + 0.12, 0.45);
+            c = home(c, free + 0.12);
             (row, high, free) = (0, false, free + 0.5);
         }
     }
     if high {
-        c = c.home(side, free, 0.45);
+        c = home(c, free);
         free += 0.4;
     }
     (c, free)
@@ -513,6 +534,11 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         first.plus(&Look { breath: 0.7, shoulder: [1.6; 2], pitch: -1.5, neck: [-1.0, 0.0], ..Z }, 1.0),
     );
     let mut free = 0.0;
+    let wait = (!his && sit.pencil).then(|| aloft(sit));
+    if let Some(h) = wait {
+        c = c.hand(0, 0.0, 0.4, h);
+        free = 0.35;
+    }
     let mut flip = d.chance(0.5);
     let mut last = usize::MAX;
     for (k, live) in pieces.iter().enumerate() {
@@ -623,9 +649,9 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         let often = if his {
             often * (1.0 - if plain { 0.75 } else { 0.35 } * close)
         } else if plain {
-            0.0
+            0.4
         } else {
-            often * 0.62
+            often * 0.8
         };
         if !d.chance(often) || b - a < 0.55 {
             // Small and exact, but there: whoever speaks can be seen to speak.
@@ -636,7 +662,7 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
                 _ => 4.2,
             };
             let m = tick(who, sit, side, high * if his { 0.9 } else { 1.0 });
-            (c, free) = strikes(c, side, &m, &hits, free.max(0.0), b, d);
+            (c, free) = strikes(c, side, &m, &hits, free.max(0.0), b, wait.filter(|_| side == 0), d);
             continue;
         }
         let mut kind = kinds[d.below(kinds.len())];
@@ -657,11 +683,14 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         for &side in sides {
             let m = beat(side, kind, big, if both { 4.5 } else { 0.0 }, d);
             let end;
-            (c, end) = strikes(c, side, &m, &hits, from + if both && side == 1 { 0.05 } else { 0.0 }, b, d);
+            (c, end) = strikes(c, side, &m, &hits, from + if both && side == 1 { 0.05 } else { 0.0 }, b, None, d);
             free = f32::max(free, end);
         }
     }
     let end = p.seconds.max(0.3);
+    if wait.is_some() {
+        c = c.home(0, end, 0.5);
+    }
     let asked = pieces.last().is_some_and(|p| p.words.trim_end().ends_with('?'));
     c = c.body(end + if asked { 0.6 } else { 0.05 }, 0.55, Z);
     c.len = end + if asked { 1.3 } else { 0.8 };

@@ -81,6 +81,9 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (SHE, "look_tape", "one shoe come off", "shoes_off"),
     (SHE, "look_tape", "turns the recorder", "turns_tape"),
     (SHE, "watch_mouth", "from your mouth to his", "mouths"),
+    (SHE, "watch_mouth", "looks up and waits", "awaits"),
+    (SHE, "watch_mouth", "waits", "awaits"),
+    (HE, "watch_mouth", "given up looking at her", "her_you"),
     (HE, "watch_mouth", "watches her mouth", "her_mouth"),
     (SHE, "stare", "at his hands", "hands_you"),
     (HE, "stare", "says it to the bowl", "tells_bowl"),
@@ -601,6 +604,22 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             Look { neck: [-3.0, 0.0], lean: [-3.0, 0.0], roll: 6.0, brow_out: [0.8; 2], press: 0.5, ..Z },
         )
         .still(0.5, 2.6),
+        "awaits" => {
+            // The pencil off the page, the face up and turned to you, brows as well: whatever you like, whenever you like.
+            let l = Look {
+                neck: [-4.0, 0.0],
+                pitch: -4.0,
+                roll: 7.0,
+                lean: [5.0, 0.0],
+                brow_out: [0.9; 2],
+                brow_in: [0.5; 2],
+                lid: [0.15; 2],
+                press: 0.3,
+                ..Z
+            };
+            let c = sees(3.6, &[(0.0, At::Paper, 0.5), (0.35, At::You, 0.98)], l).still(0.9, 2.8);
+            if s.pencil { c.hand(FAR, 0.3, 0.35, page(s.lines, 4.2)).holds(3.0).home(FAR, 3.05, 0.45) } else { c }
+        }
         "over_glasses" => sees(
             3.0,
             &[(0.0, At::Paper, 0.5), (0.5, At::Other, 0.75)],
@@ -884,17 +903,33 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 jaw,
                 wide,
                 press: 0.8,
-                cheek: 0.35,
+                cheek: 0.7,
                 pitch: 5.0,
                 neck: [3.0, 0.0],
                 lid: [-0.1; 2],
                 ..Z
             };
-            let mut c = Score::new(4.2).veiled().eyes(0.0, At::You, 0.6).eyes(1.3, At::Hands, 0.6).body(
-                0.0,
-                0.17,
-                Look { press: 1.0, lid: [0.2; 2], ..Z },
-            );
+            // Two fingers push the last of it in and stay there, and that is how one sees from across the room that this
+            // is somebody who eats and not somebody who listens.
+            let bite = |d: f32| {
+                on(
+                    On::Head,
+                    By::Pinch,
+                    f.mouth + vec3(-d, -0.6 - d * 1.6, 2.4 + d * 3.0),
+                    [0.42, 0.82, -0.32],
+                    [-0.72, 0.22, 0.62],
+                    PINCH,
+                )
+            };
+            let mut c = Score::new(4.2)
+                .veiled()
+                .eyes(0.0, At::You, 0.6)
+                .eyes(1.6, At::Hands, 0.6)
+                .hand(NEAR, 0.0, 0.42, bite(0.4))
+                .hand(NEAR, 0.75, 0.25, bite(1.6))
+                .hand(NEAR, 1.7, 0.3, bite(0.6))
+                .home(NEAR, 2.6, 0.55)
+                .body(0.0, 0.17, Look { press: 1.0, lid: [0.2; 2], ..Z });
             for k in 0..7 {
                 let t = 0.45 + 0.45 * k as f32;
                 c = c.body(t, 0.2, l(0.10, -0.25)).body(t + 0.22, 0.2, l(0.0, 0.2));

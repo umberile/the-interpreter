@@ -406,10 +406,12 @@ fn it_shows_whom_you_speak_to() {
     let text = long_winded();
     for seed in 0..10 {
         for m in moments(&text, seed) {
-            let Event::Told { to, .. } = m.what else { continue };
+            let Event::Told { to, pieces, .. } = &m.what else { continue };
+            // While you speak. Afterwards they look at each other.
+            let words = 0.5 + pieces.iter().map(|p| p.beats).sum::<u32>() as f32 * 0.03;
             // His head turns to you one way, hers the other.
-            let out = |p: &[Pose; 2]| if to == Who::Prisoner { [-p[0].yaw, p[1].yaw] } else { [p[1].yaw, -p[0].yaw] };
-            for p in m.poses.iter().skip(8) {
+            let out = |p: &[Pose; 2]| if *to == Who::Prisoner { [-p[0].yaw, p[1].yaw] } else { [p[1].yaw, -p[0].yaw] };
+            for p in m.poses.iter().take((words * 12.0) as usize).skip(8) {
                 let [he, other] = out(p);
                 all += 1;
                 good += (he - other > 25.0) as u32;
@@ -605,6 +607,58 @@ fn every_written_night_is_played() {
     });
     assert!(all.iter().map(|a| a.0).sum::<usize>() >= 24, "nothing is ever put on the table");
     assert!(all.iter().any(|a| a.1 > 0), "the lamp on the tower never goes on");
+}
+
+/// Whatever somebody was doing when they begin to speak comes to its end over the first words: nobody can tell who
+/// speaks from a face that is still in a notebook. And while she speaks her pencil is not on the paper.
+#[test]
+fn whoever_speaks_leaves_what_they_were_doing() {
+    let script = written();
+    let run = |seed: u64| {
+        let mut r =
+            Rehearsal::new(script.clone(), PLAYERS[seed as usize % 5], seed, [0.0, 2.0][seed as usize % 2], false);
+        let (mut last, mut on, mut from, mut seen, mut wrong) = (0, usize::MAX, 0, 0, vec![]);
+        let mut held = [0; 2];
+        while let Some(f) = r.next() {
+            if f.print == last {
+                continue;
+            }
+            last = f.print;
+            for (h, a) in held.iter_mut().zip(r.acting.actors().unwrap()) {
+                *h = if a.holding() { last } else { *h };
+            }
+            if on != r.moment {
+                (on, from) = (r.moment, last);
+            }
+            let Some(Event::Said { by, .. }) = r.night.moments.get(on).map(|m| &m.what) else { continue };
+            let t = (last - from) as f32 / 12.0;
+            let words = r.acting.speaking()[(*by == Who::Inspector) as usize];
+            if t < 1.0 || !words {
+                continue;
+            }
+            seen += 1;
+            let a = r.acting.actors().unwrap()[(*by == Who::Inspector) as usize];
+            for p in a.playing().iter().filter(|p| p.contains("Deed") && !p.contains("gone")) {
+                let since: f32 = p.split("Deed ").nth(1).unwrap().parse().unwrap();
+                let turns = ["back", "hurries"].iter().any(|w| p.starts_with(w));
+                if since > t + 0.2 && !turns && last > held[(*by == Who::Inspector) as usize] + 1 {
+                    wrong.push(format!("night {seed}, moment {on}, {t:.1} s: {p}"));
+                }
+            }
+            let up = a.pencil_line().0.y;
+            if a.pencil && up < 2.0 && a.playing().iter().all(|p| p.starts_with("Talk")) {
+                wrong.push(format!("night {seed}, moment {on}, {t:.1} s: the pencil is {up:.1} above the paper"));
+            }
+        }
+        (seen, wrong)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || [run(t), run(t + 3)])).collect();
+        h.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let wrong: Vec<_> = all.iter().flat_map(|a| a.1.clone()).collect();
+    assert!(wrong.is_empty(), "{} things\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(all.iter().map(|a| a.0).sum::<i32>() > 2000);
 }
 
 /// How something is said can be seen from across a room: any two tones differ in at least three things, and one of them

@@ -99,19 +99,44 @@ impl Rehearsal {
             if self.voiced && self.moment < self.night.moments.len() { hear(&self.night, self.moment) } else { None };
         self.think = self.dice.within(1.0, 6.0) * if self.hurry > 0.0 { 0.4 } else { 1.0 };
     }
+    /// How long the game leaves a moment on the page: `Playing::length` there. What somebody does stays until it has
+    /// been read, and after your words nobody says anything for a while.
     fn length(&self) -> f32 {
-        if let Some(h) = &self.heard {
-            return h.seconds + 0.12;
-        }
+        let heard = self.heard.as_ref().map(|h| h.seconds);
+        let last = self.moment + 1 == self.night.moments.len();
+        let reading = |words: &str| (0.6 + 0.22 * words.split_whitespace().count() as f32).max(2.0);
         match self.night.moments.get(self.moment).map(|m| &m.what) {
-            Some(Event::Said { pieces, .. }) => silent(&pieces.iter().collect::<Vec<_>>()),
-            Some(Event::Told { pieces, .. }) => 0.5 + pieces.iter().map(|p| p.beats).sum::<u32>() as f32 * 0.03,
-            Some(Event::Voice { words, .. }) => 0.5 + words.beats as f32 * 0.03,
-            Some(Event::Did { .. }) => 1.1,
+            Some(Event::Said { pieces, .. }) => match heard {
+                Some(s) => s + if last { -0.13 } else { 0.12 },
+                None => silent(&pieces.iter().collect::<Vec<_>>()),
+            },
+            Some(Event::Told { pieces, .. }) => {
+                let beats = pieces.iter().map(|p| p.beats).sum::<u32>();
+                heard.unwrap_or(0.5 + beats as f32 * 0.03).max(1.0) + self.landing()
+            }
+            Some(Event::Voice { words, .. }) => {
+                heard.unwrap_or(0.5 + words.beats as f32 * 0.03).max(1.0) + self.landing()
+            }
+            Some(Event::Did { text, .. }) => reading(text),
             Some(Event::Shown { .. }) => 1.4,
-            Some(Event::Tape(_)) => 1.0,
-            Some(Event::Silence { .. }) => 1.5,
+            Some(Event::Tape(_) | Event::Silence { .. }) => reading(""),
             None => self.think,
+        }
+    }
+    /// `Playing::landing` of the game.
+    fn landing(&self) -> f32 {
+        let i = self.moment;
+        let both = [Who::Prisoner, Who::Inspector].map(|w| self.night.mind(w));
+        let noticed = both.iter().any(|m| m.clashes.iter().any(|c| c.found as usize == i));
+        let felt = both.iter().any(|m| m.feelings.iter().any(|f| f.moment as usize == i && f.by != 0));
+        let next = self.night.moments.get(i + 1).map(|m| &m.what);
+        let does = matches!(next, Some(Event::Did { .. } | Event::Silence { .. } | Event::Tape(_)));
+        match (noticed, felt, does) {
+            (true, _, false) => 1.5,
+            (true, _, true) => 0.6,
+            (_, true, false) => 1.1,
+            (_, _, false) => 0.7,
+            _ => -0.6,
         }
     }
     /// One refresh of a screen later. Nothing when the night has been over for a while.

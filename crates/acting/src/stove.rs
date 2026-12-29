@@ -92,7 +92,7 @@ pub fn goes(s: &Scene) -> Score {
         .body(0.25, 0.9, reach)
         .hand(NEAR, 0.1, 0.45, along(NEAR))
         .hand(NEAR, 0.68, 0.55, k)
-        .hand_by(FAR, 0.29, 0.34, along(FAR).moved([0.0, 3.0, 0.0]), Pace::Late)
+        .hand_by(FAR, 0.12, 0.45, along(FAR).moved([0.0, 3.0, 0.0]), Pace::Late)
         .hand(FAR, 1.3, 0.5, on_sink())
         .thing(1.27, Take(Kind::Kettle, NEAR))
         .hand(NEAR, 1.36, 0.3, k.moved([1.0, 4.0, 2.0]))

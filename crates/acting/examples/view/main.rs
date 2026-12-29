@@ -4,6 +4,7 @@
 //!   something on the table first
 //! `view page OUT.png him|her FROM TO`  every sentence of the content files at the moment it is on the page
 //! `view late - NIGHTS`  how long after a sentence what it says is begun
+//! `view spoken - NIGHTS`  whether it can be seen who speaks, second by second
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
 //! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
 //!   with `AT=word|item|text|doubt` FROM and TO are counted from there
@@ -13,6 +14,8 @@
 //! `view table OUT.png [Name,x,z,turn,height...]`  what lies on the table
 //! `view blind DIR SEED`  moments of nights in a shuffled order, for somebody who has not seen them: write down what
 //!   you see on the sheets and open `key_moments.txt` after that
+//! `view blindtones DIR him|her SEED`  the same words in all ten tones, shuffled; `key_tones.txt` says which is which
+//! `view blindlines DIR him|her SEED`  the same for lines as they come in nights; `key_lines.txt`
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! `view cost`  how long a print takes
 //! Set `COLS` for the number of cells in a row, `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
@@ -338,6 +341,12 @@ fn main() {
     if arg[0] == "blind" {
         return blind::moments(&arg[1], arg[2].parse().unwrap());
     }
+    if arg[0] == "blindlines" {
+        return blind::lines(&arg[1], who, arg[3].parse().unwrap());
+    }
+    if arg[0] == "blindtones" {
+        return blind::tones(&arg[1], who, arg[3].parse().unwrap());
+    }
     if arg[0] == "cost" {
         return cost();
     }
@@ -346,6 +355,9 @@ fn main() {
     }
     if arg[0] == "late" {
         return late(arg[2].parse().unwrap());
+    }
+    if arg[0] == "spoken" {
+        return spoken(arg[2].parse().unwrap());
     }
     if arg[0] == "nights" {
         return nights(arg[2].parse().unwrap());
@@ -424,10 +436,15 @@ fn main() {
             if std::env::var("SAY").is_ok() {
                 let a = r.acting.actors().unwrap();
                 let what = r.night.moments.get(r.moment).map(|m| match &m.what {
-                    Event::Said { by, .. } => format!("{by:?} speaks"),
+                    Event::Said { by, to, pieces, .. } => {
+                        let words = pieces.iter().map(|p| format!("[{:?}] {}", p.tone, p.words));
+                        format!("{by:?} speaks to {to:?}: {}", words.collect::<Vec<_>>().join(" "))
+                    }
                     Event::Told { to, .. } => format!("you, to {to:?}"),
                     Event::Voice { .. } => "you".into(),
-                    Event::Did { beat, who, .. } => format!("{who:?} {}", r.night.script().beats[*beat].does),
+                    Event::Did { beat, who, text } => {
+                        format!("{who:?} {}: {text}", r.night.script().beats[*beat].does)
+                    }
                     Event::Shown { .. } => "shown".into(),
                     Event::Tape(_) => "tape".into(),
                     Event::Silence { .. } => "silence".into(),
@@ -584,53 +601,12 @@ fn main() {
             }
         }
         "tones" => {
-            let all = [
-                Tone::Plain,
-                Tone::Gentle,
-                Tone::Cold,
-                Tone::Hard,
-                Tone::Pleading,
-                Tone::Bitter,
-                Tone::Warm,
-                Tone::Afraid,
-                Tone::Mocking,
-                Tone::Formal,
-            ];
-            for tone in all {
+            for tone in TONES {
                 if arg.len() > 3 && !arg[3..].contains(&format!("{tone:?}").to_lowercase()) {
                     continue;
                 }
-                let live = Live {
-                    words: "It rained all morning, and the bread was late again. I waited, like everybody else.".into(),
-                    means: vec![],
-                    tone,
-                    shows: vec![],
-                    feels: vec![],
-                    yes: None,
-                    names: vec![],
-                    beats: 66,
-                    honest: true,
-                    flags: vec![],
-                    settles: vec![],
-                };
-                let w = Wish { gaze: talk::facing(tone), ..wish(who) };
-                let mut a = Actor::new(who, 7, sit, &w);
-                for n in 0..12 {
-                    a.step(n, &w);
-                }
-                let plan = talk::plan(&[&live], None, |_| false);
-                let mut d = interp_acting::dice::Dice::new(num("SEED", 3.0) as u64);
-                let score = talk::talk(who, &[&live], &plan, &a.sits[sit], num("CLOSE", 0.1), &mut d);
-                a.play(12, Rank::Talk, score);
-                let (n, mut was) = ((plan.seconds * PRINTS) as i64, 0.0);
-                for i in 0..n {
-                    let m = talk::mouth(None, &plan, i as f32 / PRINTS, 1.0 / PRINTS, was);
-                    was = m.map(|m| m.open).unwrap_or(0.0);
-                    a.step(12 + i, &Wish { mouth: m, ..w });
-                    let keys = num("KEYS", 8.0) as i64;
-                    if (i * keys) / n != ((i + 1) * keys) / n {
-                        one(&(a.pose, a.things()));
-                    }
+                for p in said(who, tone, sit, num("SEED", 3.0) as u64, num("KEYS", 8.0) as i64, num("CLOSE", 0.1)) {
+                    cells.push(v.draw(&p, c));
                 }
             }
         }
@@ -660,6 +636,61 @@ fn main() {
     let (px, w, h) = sheet(&cells, c, cols, 3);
     interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
     println!("{} pictures", cells.len());
+}
+
+const TONES: [Tone; 10] = [
+    Tone::Plain,
+    Tone::Gentle,
+    Tone::Cold,
+    Tone::Hard,
+    Tone::Pleading,
+    Tone::Bitter,
+    Tone::Warm,
+    Tone::Afraid,
+    Tone::Mocking,
+    Tone::Formal,
+];
+/// The same words, said in this tone: some prints out of the whole line, evenly.
+fn said(who: Who, tone: Tone, sit: usize, seed: u64, keys: i64, close: f32) -> Vec<interp_stage::View> {
+    let live = Live {
+        words: "It rained all morning, and the bread was late again. I waited, like everybody else.".into(),
+        means: vec![],
+        tone,
+        shows: vec![],
+        feels: vec![],
+        yes: None,
+        names: vec![],
+        beats: 66,
+        honest: true,
+        flags: vec![],
+        settles: vec![],
+    };
+    // The other one sits there and listens.
+    let mut people = [Who::Prisoner, Who::Inspector].map(|who| {
+        let w = wish(who);
+        let mut a = Actor::new(who, 7, 0, &w);
+        a.step(0, &w);
+        a.pose
+    });
+    let w = Wish { gaze: talk::facing(tone), ..wish(who) };
+    let mut a = Actor::new(who, 7, sit, &w);
+    for n in 0..12 {
+        a.step(n, &w);
+    }
+    let plan = talk::plan(&[&live], None, |_| false);
+    let mut d = interp_acting::dice::Dice::new(seed);
+    a.play(12, Rank::Talk, talk::talk(who, &[&live], &plan, &a.sits[sit], close, &mut d));
+    let (n, mut was, mut all) = ((plan.seconds * PRINTS) as i64, 0.0, vec![]);
+    for i in 0..n {
+        let m = talk::mouth(None, &plan, i as f32 / PRINTS, 1.0 / PRINTS, was);
+        was = m.map(|m| m.open).unwrap_or(0.0);
+        a.step(12 + i, &Wish { mouth: m, ..w });
+        if (i * keys) / n != ((i + 1) * keys) / n {
+            people[(who == Who::Inspector) as usize] = a.pose;
+            all.push(seen(people, &a.things()));
+        }
+    }
+    all
 }
 
 /// Whether what the page says somebody does is done while it says so: `late - NIGHTS`. HURRY=clicks in a second.
@@ -711,6 +742,71 @@ fn late(nights: u64) {
     println!("{all} things done, {:.1} s each on the page, begun after {:.2} s", on / all as f32, sum / all as f32);
     println!("{} begun later than 0.6 s:\n{}", slow.len(), slow[..slow.len().min(30)].join("\n"));
     println!("never begun while it says so: {never:?}");
+}
+
+/// Whether it can be seen that somebody speaks, second by second of every line: `spoken - NIGHTS`. A second is silent
+/// when the mouth never opens properly and neither the head nor a hand goes anywhere.
+fn spoken(nights: u64) {
+    for who in [Who::Prisoner, Who::Inspector] {
+        let k = (who == Who::Inspector) as usize;
+        let (mut all, mut silent, mut down, mut busy) = (0, 0, 0, 0);
+        let (mut jaw, mut head, mut hand) = (0.0, 0.0, 0.0);
+        let mut worst = vec![];
+        for seed in 0..nights {
+            let mut r = Rehearsal::new(script(seed), players::PLAYERS[seed as usize % 5], seed, 0.0, true);
+            let mut second: Vec<(f32, Vec3, [Vec3; 2], f32, bool)> = vec![];
+            let mut last = i64::MIN;
+            let mut on = usize::MAX;
+            while r.next().is_some() {
+                let f = r.acting.last().unwrap();
+                if f.print == last {
+                    continue;
+                }
+                last = f.print;
+                let said = matches!(r.night.moments.get(r.moment).map(|m| &m.what), Some(Event::Said { by, .. }) if *by == who);
+                if !said || on != r.moment {
+                    second.clear();
+                    on = r.moment;
+                }
+                if !said {
+                    continue;
+                }
+                let a = r.acting.actors().unwrap()[k];
+                let tip = |s: usize| a.hand_mat(s).transform_point3(vec3(0.0, 0.0, 12.0));
+                let mouth = a.skull().transform_point3(vec3(0.0, -8.0, 9.0));
+                let deed = a.playing().iter().any(|p| p.contains("Deed") && !p.contains("gone"));
+                second.push((a.pose.jaw, mouth, [tip(0), tip(1)], a.pose.pitch, deed));
+                if second.len() < 12 {
+                    continue;
+                }
+                let way = |f: &dyn Fn(usize) -> Vec3| (1..12).map(|i| f(i).distance(f(i - 1))).sum::<f32>();
+                let open = second.iter().filter(|s| s.0 >= 0.3).count();
+                let h = way(&|i| second[i].1);
+                let t = way(&|i| second[i].2[0]).max(way(&|i| second[i].2[1]));
+                all += 1;
+                jaw += open as f32;
+                head += h;
+                hand += t;
+                down += (second.iter().filter(|s| s.3 > 17.0).count() > 6) as u32;
+                let still = open < 2 && h < 5.0 && t < 6.0;
+                busy += (still && second[6].4) as u32;
+                if still {
+                    silent += 1;
+                    worst.push(format!("night {seed} print {last}"));
+                }
+                second.clear();
+            }
+        }
+        let n = all.max(1) as f32;
+        println!(
+            "{who:?}: {all} seconds of speech, silent {silent} ({busy} of them with something from before), head down {down}, \
+             open in {:.1} of 12 prints, head {:.1} cm, hand {:.1} cm a second",
+            jaw / n,
+            head / n,
+            hand / n
+        );
+        println!("  {}", worst.iter().take(12).cloned().collect::<Vec<_>>().join(", "));
+    }
 }
 
 /// Every sentence of the page in a night where it is on: `page OUT.png him|her FROM TO`, the FROMth to the TOth of

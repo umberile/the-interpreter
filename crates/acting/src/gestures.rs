@@ -730,7 +730,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 roll: 13.0,
                 neck: [11.0, -3.0],
                 lean: [7.0, -4.0],
-                pitch: 3.0,
+                // Her chin stays up, or all of it is hair.
+                pitch: s.pick(3.0, -9.0),
                 lid: [-0.36; 2],
                 lower: [-0.3; 2],
                 frown: 0.6,

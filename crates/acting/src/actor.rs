@@ -48,10 +48,14 @@ struct Play {
     gone: Option<i64>,
     /// From here on only its hands go on, to put away what they hold: the face is with something else already.
     hushed: Option<i64>,
+    /// At this print it is over, whatever was still to come of it.
+    ends: Option<i64>,
     done: usize,
     /// For how many prints it has been held where it is.
     held: i64,
 }
+/// Not at a print, but once there is nothing in a hand any more.
+const EMPTY: i64 = i64::MAX;
 /// The longest anybody holds out a hand, in prints.
 const PATIENCE: i64 = 45 * PRINTS as i64;
 /// Prints it takes a gesture to fade out when another takes its place.
@@ -355,6 +359,10 @@ impl Actor {
     pub fn has(&self, kind: Kind) -> bool {
         self.held.iter().any(|h| h.kind == kind) || self.brought.iter().any(|b| b.0 == kind)
     }
+    /// Something is in a hand, or not yet back where it belongs.
+    pub fn holding(&self) -> bool {
+        !self.held.is_empty() || !self.brought.is_empty()
+    }
     /// How they sit now.
     fn seat(&self) -> Sit {
         if self.away { *self.sits.last().unwrap() } else { self.sits[self.sit] }
@@ -377,7 +385,17 @@ impl Actor {
     }
     fn start(&mut self, print: i64, rank: Rank, score: Score) -> u64 {
         self.count += 1;
-        self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, hushed: None, done: 0, held: 0 });
+        self.plays.push(Play {
+            id: self.count,
+            score,
+            rank,
+            start: print,
+            gone: None,
+            hushed: None,
+            ends: None,
+            done: 0,
+            held: 0,
+        });
         self.count
     }
     /// Play a word of the night. If a hand holds something it is put down first. False if nobody knows the word.
@@ -452,9 +470,29 @@ impl Actor {
             p.held = PATIENCE;
         }
     }
-    /// The mouth is needed.
+    /// Somebody speaks to them, and they are only passing the time: that stops, and the face comes up.
+    pub fn attend(&mut self, print: i64) {
+        for p in self.plays.iter_mut().filter(|p| p.rank == Rank::Idle && p.gone.is_none()) {
+            p.hushed.get_or_insert(print + 2);
+            p.ends.get_or_insert(print + 4);
+        }
+    }
+    /// They speak: the mouth is needed, and then the face and the hands. What they were doing has been on the page
+    /// for a while, and comes to its end over the first words, or nobody sees who says them. Something in a hand is
+    /// still put back where it was, with the face elsewhere already.
     pub fn speak_up(&mut self, print: i64) {
         self.put_away(print, true);
+        self.waiting = None;
+        let holding = self.holding();
+        for p in self.plays.iter_mut().filter(|p| p.rank == Rank::Deed && p.gone.is_none()) {
+            if p.score.things.iter().any(|t| matches!(t.1, Handling::Turned(..))) {
+                continue;
+            }
+            // Whoever clicked ahead still sees what it was.
+            let end = (print + 5).max(p.start + 11);
+            p.hushed.get_or_insert(end - 1);
+            p.ends.get_or_insert(if holding { EMPTY } else { end });
+        }
     }
     /// Whatever is being done stops where it is, unless something would fall.
     pub fn pause(&mut self, print: i64) {
@@ -627,6 +665,11 @@ impl Actor {
                 p.held += 1;
             }
         }
+        let holding = self.holding();
+        let over = |e: i64| e <= print || e == EMPTY && !holding;
+        for p in self.plays.iter_mut().filter(|p| p.gone.is_none() && p.ends.is_some_and(over)) {
+            p.gone = Some(print - 1);
+        }
         self.plays.retain(|p| p.share(print) > 0.0 && p.t(print) < p.score.len + 0.5);
         // --- things change hands
         let mut todo = vec![];
@@ -677,8 +720,9 @@ impl Actor {
         // --- the mouth
         if let Some(m) = w.mouth {
             // Four drawings of a mouth, as print makers would cut them: shut, a gap, open, wide. A voice opens
-            // it less than an eye needs from across the room.
-            let k = [0.08, 0.20, 0.48].iter().filter(|x| m.open >= **x).count();
+            // it less than an eye needs from across the room, and hers less than his: her words are narrow ones.
+            let from = if who == Who::Inspector { [0.07, 0.13, 0.32] } else { [0.08, 0.20, 0.48] };
+            let k = from.iter().filter(|x| m.open >= **x).count();
             let jaw = [0.0, 0.17, 0.38, 0.62][k];
             let round = m.round * [0.0, 1.0, 1.0, 0.5][k];
             want.jaw = want.jaw * 0.4 + jaw;
@@ -691,7 +735,7 @@ impl Actor {
         // --- where they look. Eyes at once, the head a print later.
         let mut gaze = w.gaze;
         let mut top = None;
-        for p in self.plays.iter().filter(|p| p.gone.is_none() && p.hushed.is_none()) {
+        for p in self.plays.iter().filter(|p| p.gone.is_none() && p.hushed.is_none_or(|h| h >= print)) {
             if let Some(g) = p.score.eyes_at(p.t(print)) {
                 if top.is_none_or(|t| t < (p.score.fixed, p.rank, p.id)) {
                     top = Some((p.score.fixed, p.rank, p.id));
