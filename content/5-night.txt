@@ -237,7 +237,7 @@ line i.fold
   by inspector
   answers received(book)
   tape off
-  - Office use.
+  - Under the fold? Office use.
     act refuse
     tone cold
     alt: It's the price of the paper.
@@ -473,7 +473,7 @@ line i.e_cow
     act apology
   reply: No. Half the men down there begin with E.
     excuse common
-  reply: I made a joke, and you wrote it down. Ebbin is the clerk.
+  reply: It was a joke, and you wrote it down. Ebbin is the clerk.
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow

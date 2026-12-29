@@ -162,6 +162,7 @@ line p.alive.told
   # He has told you once already tonight, and he does not like to repeat good news.
   by prisoner
   answers alive(clerk)
+  when not after p.never.you.alive
   when after p.dead or after p.died.you or after p.last_seen.trust
   rank 2
   - Three days ago, I told you. He hasn't had time to die.
@@ -178,6 +179,7 @@ line p.alive
   # Your question. He gives a stranger's answer.
   by prisoner
   answers alive(clerk)
+  when not after p.never.you.alive
   - He's alive, as far as I know.
     claim alive(clerk) = yes
     tone gentle

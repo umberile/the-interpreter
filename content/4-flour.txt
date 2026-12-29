@@ -375,13 +375,13 @@ line i.five
   when not after i.price
   rank 3
   tape on
-  - Five. That was quicker than I was ready for.
+  - Five. I'd kept the whole evening free for that.
     remember heard_five
     tone warm
     alt: Five. I find that hard to believe.
       feel fear 1
       remember heard_five
-  - My pencil has gone. I'll have to leave that to Tefkot.
+  - My pencil's gone blunt. I'll have to leave that to Tefkot.
     alt: I'll write it in ink, if you're sure of it.
 
 line p.gave_five
@@ -515,6 +515,7 @@ line i.tidy
   when after i.pad
   when not after p.make
   when not after p.make.knows
+  when not after p.make.tidy
   when not after i.price
   - Mr Tefkot does the tapes before breakfast. I like to leave him something tidy.
     claim use(red_light) = recorder
@@ -534,6 +535,7 @@ line p.make
   when after i.five or after i.pad
   when not told use(red_light) = recorder
   when not after p.make.knows
+  when not remembers heater_now
   when turn <= 18
   rank 1
   - Tefkot. Is that the make? It doesn't give off much heat, for the size of it.
@@ -556,6 +558,7 @@ line p.make.knows
   when after i.five or after i.pad
   when told use(red_light) = recorder
   when not after p.make
+  when not after i.tidy
   when turn <= 18
   rank 1
   - Tefkot. Is he the one who has to listen to it? Tell him I'm sorry about the chewing.
@@ -563,6 +566,28 @@ line p.make.knows
     act apology
     show pointing
     alt: Tefkot. Does he hear it when the light's off?
+      ask use(red_light)
+      remember asks_light
+  - You've ink on your chin. I'd want to be told.
+    claim ink_on(kastep) = chin
+    tone gentle
+    alt: You're very patient.
+      act thanks
+
+line p.make.tidy
+  # She has told him all of it before he could ask. He has only the chewing to add.
+  by prisoner
+  serves sound_you_out
+  when after i.tidy
+  when told use(red_light) = recorder
+  when not remembers heater_now
+  when not after p.make
+  when turn <= 18
+  rank 1
+  - Before breakfast, and I've been chewing into it. Tell him I'm sorry.
+    act apology
+    show pointing
+    alt: Does he hear it when the light's off?
       ask use(red_light)
       remember asks_light
   - You've ink on your chin. I'd want to be told.
@@ -646,7 +671,7 @@ line i.make.light
   when remembers asks_light
   when not told ink_on(kastep) = chin
   rank 3
-  when after p.make.knows or after p.make
+  when after p.make.knows or after p.make or after p.make.tidy
   - When the light's off he hears nothing, and he complains about it. When it's on, he has a little of your language.
     remember knows_tefkot
     tone mocking
@@ -667,7 +692,7 @@ line i.make.light.ink
   when not remembers chin_done
   rank 3
   marks chin_done
-  when after p.make.knows or after p.make
+  when after p.make.knows or after p.make or after p.make.tidy
   - Thank you. I've seen the Director like this today, and two sergeants.
     act thanks
     tone warm
@@ -957,7 +982,6 @@ line i.uncounted
   when just act dodge
   when not after i.uncounted
   rank 5
-  holds
   - A weighmaster who didn't count.
     tone mocking
     alt: You can weigh soup, and you can't count sacks.
@@ -997,6 +1021,7 @@ line p.forty
   when remembers asked_forty
   rank 4
   - For forty? Sixteen. No. You'd want seventeen.
+    remember seventeen
     tone warm
     alt: I'd have to think. I'm better with weights.
   - I had five. I'm only telling you it could be done.

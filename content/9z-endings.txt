@@ -15,14 +15,13 @@ shared page
     only inspector: latest where(clerk, now) = across
     only not inspector: latest alive(clerk) = no
   para The page has Daulo alone in the granary that night. He had told you there were two of them.
-    only inspector: told at_granary(clerk) = no
-    only not inspector: told at_granary(clerk) = yes
+    only inspector: latest at_granary(clerk) = no
     only prisoner: said at_granary(clerk) = yes
-  para It says on the page that the two letters are his own. He had told you whose they were.
+  para It says on the page that he calls the two letters his own. He had told you whose they were.
     only inspector: latest initialled(receipt) = daulo
     only prisoner: said initialled(receipt) = clerk
   para It says on the page that nobody called at the granary that night. He had only told you about a cat.
-    only inspector: told callers(ninth_night) = 0
+    only inspector: latest callers(ninth_night) = 0
   para Where the sacks go she has put "not counted", and a question mark. He had told you twelve.
     only inspector: remembers never_counted
     only not inspector: told sacks(total) = _
@@ -30,10 +29,9 @@ shared page
     only inspector: remembers no_hurry
     only not inspector: told wanted_by(shoes) = birthday
   para The margin has an aunt in it, who kicks. He had been talking about a cow.
-    only inspector: told who_is(runoa) = aunt
-    only not inspector: told who_is(runoa) = cow
+    only inspector: latest who_is(runoa) = aunt
   para It says on the page that he liked the soup. Nobody will ever look into that one.
-    only inspector: told liked(daulo, soup) = good
+    only inspector: latest liked(daulo, soup) = good
     only prisoner: said liked(daulo, soup) = thin
 
 shared shoes
@@ -44,9 +42,10 @@ shared shoes
   para She has tied a label to the shoes, for a girl in Pump Row. He had said they were his own.
     only inspector: told shoes_for(shoes) = neighbours_child
     only prisoner: said shoes_for(shoes) = daulo
+    only not prisoner: said shoes_for(shoes) = neighbours_child
     only prisoner: told goes_across(bag) = birthday
   para Under "children" she has crossed out "none" and put "one". He went up without hearing of it.
-    only inspector: told shoes_for(shoes) = own_child
+    only inspector: latest shoes_for(shoes) = own_child
     only not inspector: told children(daulo) = 0
     only not prisoner: remembers has_daughter
     only not after p.age
