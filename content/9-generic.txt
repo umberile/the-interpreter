@@ -767,14 +767,13 @@ line i.watch_him
   when not after i.watch_him
   urgent
   marks watching
-  - This one is easy. You can nod.
+  - This one is easy. You can nod. Do you understand what I say to you?
+    ask understood(daulo)
     tone gentle
-    alt: Nod now, and keep nodding.
+    alt: Nod now, and keep nodding. Are you warm enough?
+      ask warm(daulo)
       act coach
       remember nods
-  - Do you understand what I say to you?
-    ask understood(daulo)
-    tone formal
     alt: Are you warm enough?
       ask warm(daulo)
 
@@ -1049,7 +1048,7 @@ line i.tin.note
   rank 9
   shows p_tin
   - A colleague read it for me yesterday. Liquorice, he says, and not more than six.
-  - I've written down that you were kind to him. I'd like to know what else to write.
+  - I've written down that you were kind to him. What else shall I write?
     tone gentle
   reply: That I read badly by lamplight.
     excuse lamplight

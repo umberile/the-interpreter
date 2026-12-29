@@ -14,10 +14,10 @@ line i.ninth
       feel grief 1
       tone hard
       remember ninety_doors
-  - Somebody carried the book up the hill at dawn, and it wasn't you. Who was with you, the night before?
+  - Somebody else carried the book up the hill at dawn. Who was with you, the night before?
     claim not carried(book) = daulo
     ask at_granary(clerk)
-    alt: The book came up the hill at dawn, and I know who carried it. Who was with you, the night before?
+    alt: I know who carried the book up the hill. Who was with you, the night before?
       act threat
       ask at_granary(clerk)
       remember knows_carrier

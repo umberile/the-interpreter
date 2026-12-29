@@ -178,7 +178,7 @@ line i.kettle
       act refuse
       remember shoes_kept
       tone cold
-  - They turn the water off at night. I'm going to fill the kettle while I can.
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -198,7 +198,7 @@ line i.kettle.drawer
       act offer
       remember shoes_promised
       tone gentle
-  - They turn the water off at night. I'm going to fill the kettle while I can.
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -220,7 +220,7 @@ line i.kettle.two
       act offer
       remember shoes_promised
       tone gentle
-  - They turn the water off at night. I'm going to fill the kettle while I can.
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -240,7 +240,7 @@ line i.kettle.thumb
       act offer
       remember shoes_promised
       tone gentle
-  - They turn the water off at night. I'm going to fill the kettle while I can.
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
