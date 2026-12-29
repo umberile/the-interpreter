@@ -91,6 +91,8 @@ pub struct Score {
     pub shake: f32,
     /// Something is in a hand, and from here on it is put away. A gesture that is cut short goes on from there.
     pub away: Option<f32>,
+    /// Here it stands still until they speak, do something else or have had enough of it: a hand held out stays out.
+    pub holds: Option<f32>,
     /// When a pencil writes in it, and for how long.
     pub ink: (f32, f32),
     /// Covers the mouth or fills it: nobody speaks like that.
@@ -145,6 +147,10 @@ impl Score {
         self.things.push((at, h));
         self
     }
+    pub fn holds(mut self, at: f32) -> Score {
+        self.holds = Some(at);
+        self
+    }
     pub fn still(mut self, from: f32, to: f32) -> Score {
         self.still = Some((from, to));
         self
@@ -170,6 +176,7 @@ impl Score {
         self.eyes.iter_mut().for_each(|c| c.0 += d);
         self.things.iter_mut().for_each(|c| c.0 += d);
         self.still = self.still.map(|(a, b)| (a + d, b + d));
+        self.holds = self.holds.map(|t| t + d);
         self.away = self.away.map(|a| a + d);
         self.len += d;
         // What the first one would still have done after that does not happen.

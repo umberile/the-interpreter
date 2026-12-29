@@ -464,6 +464,7 @@ impl Acting {
                     self.parts = Some(parts);
                     return;
                 };
+                parts[k].actor.let_go();
                 if !past {
                     let accuses = night.script().lines[*line].accuses;
                     self.say(night, &mut parts, k, &all, *to, speech.as_ref(), accuses);

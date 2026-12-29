@@ -334,7 +334,26 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             c.ink = (0.42, t - 0.67);
             if s.pencil { c } else { c.after(0.75, take_pencil(s)) }
         }
-        "reread" if his => return gesture("look_paper", s),
+        "reread" if his => {
+            // Line after line, with his lips moving, and once back to the beginning of one.
+            let l = |yaw: f32, jaw: f32| Look {
+                pitch: 9.0,
+                yaw,
+                neck: [9.0, 0.0],
+                lean: [9.0, 1.0],
+                lid: [-0.08; 2],
+                frown: 0.55,
+                jaw,
+                wide: -0.3 * jaw,
+                ..Z
+            };
+            let mut c = Score::new(3.9).eyes(0.0, At::Paper, 0.75).body(0.0, 0.5, l(-9.0, 0.0));
+            for (k, yaw) in [-3.0, 3.0, 9.0, -9.0, -3.0, 3.0, 9.0].into_iter().enumerate() {
+                let t = 0.6 + 0.33 * k as f32;
+                c = c.body(t, 0.13, l(yaw - 3.0, 0.20)).body(t + 0.16, 0.13, l(yaw, 0.03));
+            }
+            c.eyes_free(3.1).body(3.1, 0.6, Z)
+        }
         "reread" => {
             // Turns the top sheet back by its corner and reads what was under it.
             let q = room::pad();
@@ -348,7 +367,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.5,
-                    Look { pitch: 13.0, neck: [6.0, 0.0], lean: [3.0, 2.0], lid: [-0.12; 2], frown: 0.3, ..Z },
+                    Look { pitch: 16.0, neck: [10.0, 0.0], lean: [8.0, 2.0], lid: [-0.12; 2], frown: 0.3, ..Z },
                 )
                 .hand(NEAR, 0.05, 0.4, c(corner(7.4, 0.3, 5.0), 0.0))
                 .thing(0.45, Turn(Kind::Page, 1.0, 0.6))
@@ -360,9 +379,9 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     1.5,
                     0.3,
                     Look {
-                        pitch: 14.0,
-                        neck: [7.0, 0.0],
-                        lean: [4.0, 2.0],
+                        pitch: 18.0,
+                        neck: [12.0, 0.0],
+                        lean: [9.0, 2.0],
                         lid: [-0.12; 2],
                         frown: 0.55,
                         brow_in: [-0.2, -0.3],
@@ -527,7 +546,19 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(
                     0.0,
                     0.4,
-                    Look { pitch: 7.0, neck: [5.0, 0.0], lean: [3.0, 0.0], lid: [-0.12; 2], press: 0.5, ..Z },
+                    s.pick(
+                        Look { pitch: 7.0, neck: [5.0, 0.0], lean: [3.0, 0.0], lid: [-0.12; 2], press: 0.5, ..Z },
+                        // Her back stays straight: she looks at it along her nose.
+                        Look {
+                            pitch: 9.0,
+                            neck: [-5.0, 0.0],
+                            lean: [-4.0, 0.0],
+                            lid: [-0.22; 2],
+                            brow_out: [0.45; 2],
+                            press: 0.6,
+                            ..Z
+                        },
+                    ),
                 )
                 .hand(NEAR, t, 0.35, sheet_tips(at(-3.0, 0.3, 0.0)))
                 .thing(t + 0.37, Bring(Kind::Sheet, c.to_array()))
@@ -724,7 +755,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(
                 0.1,
                 0.45,
-                Look { neck: [2.0, 0.0], twist: 9.0, lean: [2.0, 1.5], brow_out: [0.7, 0.3], lid: [0.08; 2], ..Z },
+                // The whole of them turns, and the chin goes first.
+                Look {
+                    neck: [6.0, 0.0],
+                    pitch: -3.0,
+                    twist: 17.0,
+                    lean: [7.0, 2.0],
+                    shoulder: [0.0, 3.0],
+                    brow_out: [0.8, 0.4],
+                    lid: [0.10; 2],
+                    ..Z
+                },
             )
             .eyes_free(2.2)
             .body(2.1, 0.55, Z),
@@ -733,7 +774,16 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(
                 0.0,
                 0.5,
-                Look { pitch: 17.0, neck: [12.0, 0.0], lid: [-0.2; 2], brow_in: [0.4; 2], shoulder: [-2.0; 2], ..Z },
+                // The chest gives way and the head hangs from it.
+                Look {
+                    pitch: 21.0,
+                    neck: [10.0, 0.0],
+                    lean: [-5.0, 0.0],
+                    lid: [-0.2; 2],
+                    brow_in: [0.4; 2],
+                    shoulder: [-4.0; 2],
+                    ..Z
+                },
             )
             .eyes_free(2.05)
             .body(2.0, 0.55, Z),
@@ -769,15 +819,15 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .body(1.9, 0.45, Z),
         "look_paper" => Score::new(3.0)
             .eyes(0.0, At::Paper, 0.75)
-            .body(0.0, 0.5, Look { pitch: 6.0, neck: [6.0, 0.0], lean: [4.0, 1.0], lid: [-0.1; 2], frown: 0.35, ..Z })
+            .body(0.0, 0.5, Look { pitch: 6.0, neck: [9.0, 0.0], lean: [9.0, 2.0], lid: [-0.1; 2], frown: 0.35, ..Z })
             .body(
                 1.2,
                 0.35,
                 Look {
                     pitch: 8.0,
-                    roll: 7.0,
-                    neck: [6.0, 3.0],
-                    lean: [5.0, 1.0],
+                    roll: 11.0,
+                    neck: [10.0, 3.0],
+                    lean: [10.0, 2.0],
                     lid: [-0.1; 2],
                     frown: 0.45,
                     brow_in: [0.2, -0.2],
@@ -1088,6 +1138,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     .eyes(0.0, At::Hands, 0.3)
                     .eyes(0.5, At::Other, 0.4)
                     .eyes_free(1.2)
+                    // They stay there.
+                    .holds(4.7)
                     .body(4.8, 0.33, Look { lean: [-4.0, 0.0], neck: [4.0, 0.0], shoulder: [1.0, 1.0], ..Z })
                     .hand(NEAR, 4.8, 0.25, below(s, NEAR))
                     .hand(FAR, 5.0, 0.25, below(s, FAR))

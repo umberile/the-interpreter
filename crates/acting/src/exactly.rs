@@ -723,8 +723,9 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 .hand(NEAR, 0.0, 0.5, at(0.0))
                 .body(0.1, 0.5, Look { frown: 0.3, ..l })
                 .hand(NEAR, 1.1, 0.25, at(1.0))
+                .eyes_free(2.8)
+                .holds(3.0)
                 .home(NEAR, 3.1, 0.5)
-                .eyes_free(3.3)
                 .body(3.1, 0.7, Z)
         }
         "inch_up" => {
@@ -865,7 +866,8 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 .hand(NEAR, 2.1, 0.17, at(-11.5, 14.0))
                 .hand(NEAR, 2.3, 0.2, at(-13.0, 13.0))
                 .home(NEAR, 3.4, 0.55)
-                .eyes_free(3.4)
+                .eyes_free(3.2)
+                .holds(3.3)
                 .body(3.4, 0.7, Z)
         }
         "to_you" => {
@@ -1191,7 +1193,8 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                         },
                     )
                     .eyes(1.6, At::You, 0.6)
-                    .eyes_free(3.4)
+                    .eyes_free(3.2)
+                    .holds(3.4)
                     .both_home(3.5, 0.5)
                     .body(3.6, 0.8, Z),
             )
@@ -1370,9 +1373,10 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 .body(0.0, 0.35, Look { pitch: 8.0, neck: [4.0, 0.0], lean: [2.0, 0.0], ..Z })
                 .eyes(0.6, if you { At::You } else { At::Other }, 0.8)
                 .body(0.6, 0.3, Look { pitch: 4.0, neck: [3.0, 0.0], lean: [2.0, 0.0], press: 0.3, ..bright })
-                .still(0.9, 2.6)
+                .still(0.9, 2.55)
+                .eyes_free(2.6)
+                .holds(2.7)
                 .home(FAR, 2.75, 0.5)
-                .eyes_free(2.8)
                 .body(2.8, 0.55, Z);
             with_pencil(s, c)
         }

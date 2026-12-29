@@ -49,7 +49,11 @@ struct Play {
     /// From here on only its hands go on, to put away what they hold: the face is with something else already.
     hushed: Option<i64>,
     done: usize,
+    /// For how many prints it has been held where it is.
+    held: i64,
 }
+/// The longest anybody holds out a hand, in prints.
+const PATIENCE: i64 = 45 * PRINTS as i64;
 /// Prints it takes a gesture to fade out when another takes its place.
 const FADE: f32 = 5.0;
 
@@ -373,7 +377,7 @@ impl Actor {
     }
     fn start(&mut self, print: i64, rank: Rank, score: Score) -> u64 {
         self.count += 1;
-        self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, hushed: None, done: 0 });
+        self.plays.push(Play { id: self.count, score, rank, start: print, gone: None, hushed: None, done: 0, held: 0 });
         self.count
     }
     /// Play a word of the night. If a hand holds something it is put down first. False if nobody knows the word.
@@ -441,6 +445,12 @@ impl Actor {
             busy |= holding;
         }
         busy
+    }
+    /// What is held out is taken back.
+    pub fn let_go(&mut self) {
+        for p in &mut self.plays {
+            p.held = PATIENCE;
+        }
     }
     /// The mouth is needed.
     pub fn speak_up(&mut self, print: i64) {
@@ -611,6 +621,12 @@ impl Actor {
     pub fn step(&mut self, print: i64, w: &Wish) -> &Pose {
         self.print = print;
         let who = self.p.who;
+        for p in self.plays.iter_mut().filter(|p| p.gone.is_none() && p.held < PATIENCE) {
+            if p.score.holds.is_some_and(|h| p.t(print) > h) {
+                p.start += 1;
+                p.held += 1;
+            }
+        }
         self.plays.retain(|p| p.share(print) > 0.0 && p.t(print) < p.score.len + 0.5);
         // --- things change hands
         let mut todo = vec![];
