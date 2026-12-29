@@ -1156,6 +1156,17 @@ mod tests {
         );
         for (i, name) in ["quick", "middle"].into_iter().enumerate() {
             let one = |t: &Spent| t.theirs + t.yours + t.looks + t.does + t.papers[i] + t.reading[i] + t.pages[i];
+            for (t, (who, _)) in all.iter().zip(&nights) {
+                println!(
+                    "{name}, {who:?}: {:.1} minutes; theirs {:.0}, yours {:.0}, looks {:.0}, does {:.0}, choosing {:.0}",
+                    one(t) / 60.0,
+                    t.theirs,
+                    t.yours,
+                    t.looks,
+                    t.does,
+                    t.reading[i]
+                );
+            }
             let mut long: Vec<f32> = all.iter().map(|t| one(t) / 60.0).collect();
             println!(
                 "{name}: papers {:.0} s, choices {:.0} s, first and last page and notebook {:.0} s; honest {:.1} minutes",
