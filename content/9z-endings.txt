@@ -33,6 +33,10 @@ shared page
   para It says on the page that he liked the soup. Nobody will ever look into that one.
     only inspector: latest liked(daulo, soup) = good
     only prisoner: said liked(daulo, soup) = thin
+  para It says on the page that he nodded. It doesn't say at what.
+    only prisoner: remembers asked_nod
+  para In the margin it says "hot water", for the soup. He had only called it warm.
+    only inspector: remembers soup_insult
 
 shared shoes
   para He looks at the shoes for as long as the guard lets him. They're going in the bag on the thirtieth. You told him they weren't.
@@ -76,6 +80,10 @@ shared door
     only prisoner: told use(red_light) = heater
     only not prisoner: told use(red_light) = recorder or prisoner: remembers heater_now
     only not after p.both.late
+  para At the door Daulo turns round and says "Eight" to you. He had to read that one for himself.
+    only after p.sign.eight
+  para At the door Daulo takes a piece of bread out of his pocket, comes back and lays it on the plate. "Hungry people's," he says to you.
+    only after p.flour.stolen
 
 shared folder
   para There are two sheets about you in the folder now. She squares them before she ties the string.

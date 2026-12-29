@@ -1482,9 +1482,9 @@ If none of these holds, she reads the time off the wall, closes the folder and t
 
 | On the last page | Because |
 |---|---|
-| What the page says and he never did: a brother or a clerk who was in on it, a place across the line, one man in the granary instead of two, his own letters on the receipt, no callers, sacks nobody counted, no hurry, an aunt | You put it there, and she believed it to the end |
-| The shoes: in the drawer when he thinks they are going, going when he thinks they aren't, labelled for a girl he didn't mention, a child he has never heard of | One of the two was told something else |
-| Him at the door: whistling down the cellar steps, asking for his coat, ten fingers for ten months, a form eight, a pat for the heater | He believes what you told him |
+| What the page says and he never did: a brother or a clerk who was in on it, a place across the line, one man in the granary instead of two, his own letters on the receipt, no callers, sacks nobody counted, no hurry, an aunt, a harder word for the soup than his own, or only that he nodded | You put it there, and she believed it to the end |
+| The shoes: in the drawer when he thinks they are going, going when he thinks they aren't, going without his having heard of it, labelled for a girl he didn't mention, a child he has never heard of | One of the two was told something else |
+| Him at the door: whistling down the cellar steps, asking for his coat, ten fingers for ten months, a form eight, a pat for the heater, an eight he had to read for himself, a piece of bread he gives back | He believes what you told him, or he found out what you hadn't, or you put it harder than she did |
 | The folder, the column, question marks, a small tick | How often you were caught, how you answered, how much she doubts, and that you owned up |
 | On the stairs | What was agreed at the kettle, and whether you kept it |
 
