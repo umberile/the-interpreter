@@ -77,7 +77,7 @@ fn the_handbook_lists_the_same_words() {
 #[test]
 fn hands_go_through_nothing_and_nothing_jumps() {
     let run = |seeds: std::ops::Range<u64>| {
-        let (mut prints, mut table, mut body) = (0u32, 0u32, 0u32);
+        let (mut prints, mut table, mut body, mut wrong) = (0u32, 0u32, 0u32, vec![]);
         for seed in seeds {
             let hurry = [0.0, 0.4, 1.5, 4.0][seed as usize % 4];
             let mut r =
@@ -94,15 +94,24 @@ fn hands_go_through_nothing_and_nothing_jumps() {
                     let was = before.as_ref().filter(|b| b.0 == print - 1).map(|b| &b.1[k]);
                     let m = measure(a, was);
                     let at = || format!("night {seed}, print {print}, {:?}: {:?}", a.p.who, a.playing());
-                    assert!(m.hands < 2.7, "one hand is {:.1} in the other. {}", m.hands, at());
-                    assert!(m.head < 28.0, "the head turns {:.0} at once. {}", m.head, at());
+                    let mut no = |what: &str, x: f32, most: f32| {
+                        if x > most {
+                            wrong.push(format!(
+                                "{what} {x:.1}: night {seed}, print {print}, {:?}, {:?}",
+                                a.p.who,
+                                a.playing()
+                            ));
+                        }
+                    };
+                    no("hand in hand", m.hands, 2.7);
+                    no("head", m.head, 28.0);
                     for s in 0..2 {
-                        assert!(m.table[s] < 5.5, "a hand is {:.1} in the table. {}", m.table[s], at());
-                        assert!(m.body[s] < 5.5, "a hand is {:.1} in the body. {}", m.body[s], at());
-                        assert!(m.wrist[s] < 12.6, "a wrist jumps {:.1}. {}", m.wrist[s], at());
-                        assert!(m.tip[s] < 30.0, "a finger jumps {:.1}. {}", m.tip[s], at());
-                        assert!(m.elbow[s] < 36.0, "an elbow jumps {:.1}. {}", m.elbow[s], at());
-                        assert!(m.short[s] < 0.6, "an arm is {:.1} too short. {}", m.short[s], at());
+                        no("in the table", m.table[s], 3.8);
+                        no("in the body", m.body[s], 3.3);
+                        no("wrist", m.wrist[s], 12.6);
+                        no("fingertip", m.tip[s], 22.0);
+                        no("elbow", m.elbow[s], 20.0);
+                        no("too short", m.short[s], 0.6);
                         table += (m.table[s] > 1.0) as u32;
                         body += (m.body[s] > 1.5) as u32;
                     }
@@ -110,12 +119,14 @@ fn hands_go_through_nothing_and_nothing_jumps() {
                 before = Some((print, pose));
             }
         }
-        (prints, table, body)
+        (prints, table, body, wrong)
     };
     let all: Vec<_> = std::thread::scope(|s| {
         let h: Vec<_> = (0..3).map(|t| s.spawn(move || run(t * 5..t * 5 + 5))).collect();
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
+    let wrong: Vec<_> = all.iter().flat_map(|a| a.3.clone()).collect();
+    assert!(wrong.is_empty(), "{} things\n{}", wrong.len(), wrong.join("\n"));
     let sum = all.iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
     assert!(sum.0 > 6000, "only {} prints", sum.0);
     assert!(sum.1 * 1000 < sum.0 * 5, "{} of {} prints have a hand in the table", sum.1, sum.0);

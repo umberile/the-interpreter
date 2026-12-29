@@ -26,6 +26,7 @@ use interp_acting::score::*;
 use interp_acting::talk;
 use interp_acting::things::Thing;
 use interp_acting::view;
+use interp_acting::{Acting, Now};
 use interp_sim::*;
 use interp_stage::chr::Pose;
 use std::sync::Arc;
@@ -252,6 +253,51 @@ fn nights(count: u64) {
     }
 }
 
+/// What `Acting::view` takes: print by print, opened anywhere, and after the game was away for a while.
+fn cost() {
+    let ms = |v: &mut Vec<f32>, what: &str| {
+        v.sort_by(f32::total_cmp);
+        let at = |k: f32| v[((v.len() - 1) as f32 * k) as usize];
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        println!(
+            "{what}: {} calls, mean {mean:.2} ms, middle {:.2}, one in a hundred over {:.2}, worst {:.2}",
+            v.len(),
+            at(0.5),
+            at(0.99),
+            at(1.0)
+        );
+    };
+    let (mut prints, mut same, mut opened, mut stalls) = (vec![], vec![], vec![], vec![]);
+    for seed in 0..4u64 {
+        let (mut night, mut d) = (Night::new(script(seed)), players::Dice::new(seed + 1));
+        while night.current.is_some() {
+            let c = players::choose(players::PLAYERS[seed as usize % 5], &night, &mut d);
+            night.choose(&c).unwrap();
+        }
+        let mut a = Acting::new(seed);
+        let mut ask = |moment: usize, since: f32, v: &mut Vec<f32>| {
+            let t = std::time::Instant::now();
+            a.view(&Now { night: &night, moment, since, speech: None });
+            v.push(t.elapsed().as_secs_f32() * 1000.0);
+        };
+        for moment in 0..night.moments.len() {
+            for n in 0..24 {
+                ask(moment, n as f32 / 12.0 + 0.01, &mut prints);
+                ask(moment, n as f32 / 12.0 + 0.04, &mut same);
+            }
+            if moment % 9 == 5 {
+                ask(moment, 60.0, &mut stalls);
+            }
+        }
+        for k in 0..60 {
+            ask((k * 37) % night.moments.len(), 0.0, &mut opened);
+        }
+    }
+    ms(&mut prints, "a new print");
+    ms(&mut same, "the same print again");
+    ms(&mut opened, "opened somewhere else");
+    ms(&mut stalls, "after a minute away");
+}
 /// Whether what is on now is what somebody is looking for: a word that is done, an item that is shown, some text, or
 /// `doubt`.
 fn is(night: &Night, i: usize, w: &str) -> bool {
@@ -268,6 +314,9 @@ fn main() {
     let k = (who == Who::Inspector) as usize;
     let cell: u32 = std::env::var("CELL").ok().and_then(|c| c.parse().ok()).unwrap_or(236);
     let sit: usize = std::env::var("SIT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    if arg[0] == "cost" {
+        return cost();
+    }
     if arg[0] == "nights" {
         return nights(arg[2].parse().unwrap());
     }
