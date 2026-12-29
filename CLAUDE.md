@@ -52,3 +52,4 @@ Building on Linux needs `libasound2-dev`.
 - Inspector's country and language: Hask, Haskan. Prisoner's: Velua, Veluan.
 - The inspector is a woman in her late fifties. The prisoner is a man in his forties.
 - Speech is first person both ways ("I was at the landing"), so a faithful translation reads the same as the original and only its colour changes.
+- The owner played the first night as plain text and said: **lying is fun**. So the premise stands without pictures, and the room, the two people and their voices may support it but never get in its way.
