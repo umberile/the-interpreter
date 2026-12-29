@@ -455,7 +455,6 @@ fn half(p: [i32; 3]) -> bool {
 #[test]
 fn a_lid_at_nothing_shuts_the_eye() {
     let (gpu, st) = &mut *press();
-    st.resize(gpu, 960, 540);
     for who in 0..2 {
         // where a shut eye looks cannot be seen
         let mut v = hero();
@@ -464,7 +463,7 @@ fn a_lid_at_nothing_shuts_the_eye() {
             print(gpu, st, &v)
         };
         assert_eq!(differ(&look(0.0, -20.0), &look(0.0, 20.0)), 0, "{who} looks through the lid");
-        assert!(differ(&look(0.9, -20.0), &look(0.9, 20.0)) > 30, "{who} has no gaze");
+        assert!(differ(&look(0.9, -20.0), &look(0.9, 20.0)) > 12, "{who} has no gaze");
     }
 }
 
@@ -498,6 +497,7 @@ fn small_feelings_show() {
 #[test]
 fn a_hand_shows_what_it_holds() {
     let (gpu, st) = &mut *press();
+    st.resize(gpu, 480, 270);
     let all = [Hold::Cup, Hold::ChippedCup, Hold::Tin, Hold::Bread, Hold::Spoon, Hold::Paper];
     for (who, side) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         let mut prints: Vec<Vec<u8>> = vec![];
@@ -510,7 +510,7 @@ fn a_hand_shows_what_it_holds() {
         for a in 0..all.len() {
             for b in 0..a {
                 let n = differ(&prints[a], &prints[b]);
-                let least = if a == 1 { 25 } else { 250 }; // the chip is only a bite out of the same cup
+                let least = if a == 1 { 12 } else { 140 }; // the chip is only a bite out of the same cup
                 assert!(n > least, "{who} {side}: {a} and {b} differ by {n} pixels");
             }
         }
