@@ -433,3 +433,125 @@ fn any_window_is_laid_out_round_the_table() {
         }
     }
 }
+
+/// The square of the print round a point, as wide as `r` tenths of the window's height.
+fn round(st: &Stage, px: &[u8], at: glam::Vec3, r: f32) -> Vec<u8> {
+    let ([x, y], w) = (st.spot(at), st.size().0 as usize);
+    let r = (st.size().1 as f32 * r * 0.1) as i32;
+    let clip = |a: f32, r: i32, n: usize| (a as i32 + r).clamp(0, n as i32) as usize;
+    let (x0, x1) = (clip(x, -r, w), clip(x, r, w));
+    (clip(y, -r, px.len() / 4 / w)..clip(y, r, px.len() / 4 / w))
+        .flat_map(|y| px[(y * w + x0) * 4..(y * w + x1) * 4].iter().copied())
+        .collect()
+}
+fn face(st: &Stage, v: &View, who: usize) -> glam::Vec3 {
+    st.cast[who].head_mat(&v.people[who]).transform_point3(glam::vec3(0.0, -1.0, 7.0))
+}
+fn half(p: [i32; 3]) -> bool {
+    let inks = [[17, 14, 13], [213, 130, 30], [236, 221, 189], [199, 33, 22]];
+    inks.iter().all(|i| (0..3).map(|k| (p[k] - i[k]).abs()).max().unwrap() > 26)
+}
+
+#[test]
+fn a_lid_at_nothing_shuts_the_eye() {
+    let (gpu, st) = &mut *press();
+    st.resize(gpu, 1280, 720);
+    for who in 0..2 {
+        // where a shut eye looks cannot be seen
+        let mut v = hero();
+        let mut look = |lid: f32, x: f32| {
+            (v.people[who].lid, v.people[who].gaze) = ([lid; 2], [x, 0.0]);
+            print(gpu, st, &v)
+        };
+        assert_eq!(differ(&look(0.0, -20.0), &look(0.0, 20.0)), 0, "{who} looks through the lid");
+        assert!(differ(&look(0.9, -20.0), &look(0.9, 20.0)) > 60, "{who} has no gaze");
+    }
+}
+
+#[test]
+fn small_feelings_show() {
+    let (gpu, st) = &mut *press();
+    st.resize(gpu, 1280, 720);
+    let small: [(&str, fn(&mut Pose)); 6] = [
+        ("outer brows", |p| p.brow_out = p.brow_out.map(|b| b + 0.5)),
+        ("inner brows", |p| p.brow_in = p.brow_in.map(|b| b + 0.5)),
+        ("lids", |p| p.lid = p.lid.map(|l| l - 0.3)),
+        ("mouth down", |p| p.corner = p.corner.map(|c| c - 0.6)),
+        ("mouth up", |p| p.corner = p.corner.map(|c| c + 0.6)),
+        ("frown", |p| p.frown += 0.5),
+    ];
+    for who in 0..2 {
+        let v = hero();
+        let at = face(st, &v, who);
+        let whole = print(gpu, st, &v);
+        let rest = round(st, &whole, at, 1.4);
+        for (name, f) in small {
+            let mut v = v.clone();
+            f(&mut v.people[who]);
+            let px = print(gpu, st, &v);
+            let n = differ(&round(st, &px, at, 1.4), &rest);
+            assert!(n * 200 > rest.len() / 4, "{who}: {name} changes {n} of {} pixels", rest.len() / 4);
+        }
+    }
+}
+
+#[test]
+fn a_hand_shows_what_it_holds() {
+    let (gpu, st) = &mut *press();
+    let all = [Hold::Cup, Hold::ChippedCup, Hold::Tin, Hold::Bread, Hold::Spoon, Hold::Paper];
+    for (who, side) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let mut prints: Vec<Vec<u8>> = vec![];
+        for h in all {
+            let mut v = hero();
+            v.holds = [[Hold::Nothing; 2]; 2];
+            v.holds[who][side] = h;
+            prints.push(print(gpu, st, &v));
+        }
+        for a in 0..all.len() {
+            for b in 0..a {
+                let n = differ(&prints[a], &prints[b]);
+                let least = if a == 1 { 25 } else { 250 }; // the chip is only a bite out of the same cup
+                assert!(n > least, "{who} {side}: {a} and {b} differ by {n} pixels");
+            }
+        }
+    }
+}
+
+#[test]
+fn without_the_lamp_there_is_the_recorder_and_the_window() {
+    let (gpu, st) = &mut *press();
+    let mut v = hero();
+    v.room.recording = true;
+    let mut lit = vec![];
+    for lamp in [1.0, 0.4, 0.1, 0.0] {
+        v.room.lamp = lamp;
+        lit.push(share(&print(gpu, st, &v), |p| !dark(p) && !red(p)));
+    }
+    assert!(lit.windows(2).all(|w| w[0] > w[1]), "every step is darker: {lit:?}");
+    assert!(lit[3] < 0.02, "still lit: {lit:?}");
+    v.room.recording = false;
+    let px = print(gpu, st, &v);
+    // the window is in the upper left quarter; everything else is black
+    let w = W as usize * 4;
+    let rest: Vec<u8> = px
+        .chunks_exact(w)
+        .enumerate()
+        .flat_map(|(y, r)| r[if y < H as usize / 3 { w / 12 * 4 } else { 0 }..].to_vec())
+        .collect();
+    assert_eq!(share(&rest, |p| !dark(p)), 0.0);
+}
+
+#[test]
+fn no_half_tones_on_the_folder() {
+    let (gpu, st) = &mut *press();
+    st.resize(gpu, 1280, 720);
+    for open in [0.3, 0.6, 1.2, 1.8] {
+        let mut v = hero();
+        v.room.things[Thing::Pad as usize] = None;
+        v.room.put_at(Thing::Folder, Thing::Folder.place().amount(open));
+        let px = print(gpu, st, &v);
+        let at = Thing::Folder.place().at.transform_point3(glam::vec3(0.0, 6.0, 0.0));
+        let n = share(&round(st, &px, at, 1.2), half);
+        assert!(n < 0.12, "open by {open}: {n} of it is neither ink nor paper");
+    }
+}

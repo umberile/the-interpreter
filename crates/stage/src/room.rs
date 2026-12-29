@@ -78,7 +78,7 @@ impl Thing {
             Thing::Receipt => p(6.0, 13.0, -14.0),
             Thing::Tin => p(-4.0, 7.0, 0.0),
             Thing::Bread => p(-3.0, 6.0, 24.0),
-            Thing::Soup => p(-6.0, 9.0, 0.0),
+            Thing::Soup => p(-3.0, 13.0, 0.0),
             Thing::Cup => p(-9.5, 17.0, -30.0),
             Thing::ChippedCup => p(13.0, -3.0, 35.0),
             Thing::Shoes => p(0.5, 11.0, 24.0),
@@ -823,31 +823,30 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
         Thing::Bread => place(g, &s.bread, &m),
         Thing::Soup => {
             let id = POTS + 4;
-            // dark enamel with one long light on it, a pale rim, and level soup
-            let bowl = [(3.4, 0.0), (3.5, 0.7), (5.4, 1.5), (7.4, 3.2), (8.3, 5.0)];
+            // a dark bowl with one long light round it, a wide pale rim, and level soup
+            let bowl = [(3.4, 0.0), (3.5, 0.7), (5.4, 1.5), (7.0, 3.0), (7.8, 4.5)];
             g.lathe(&m, &bowl, 56, INKED, id);
-            for (y0, y1, a, w) in [(1.9, 4.4, -0.62f32, 0.26f32), (2.9, 4.3, -0.40, 0.09)] {
+            for (y, a0, a1, w) in [(3.3f32, -0.95f32, 0.75f32, 0.36f32), (2.2, -0.70, 0.05, 0.16)] {
                 let q = |y: f32, a: f32| {
                     let k = (0..4).find(|k| y <= bowl[k + 1].1).unwrap_or(3);
                     let r = mix(bowl[k].0, bowl[k + 1].0, (y - bowl[k].1) / (bowl[k + 1].1 - bowl[k].1)) + 0.05;
                     v(a.sin() * r, y, a.cos() * r)
                 };
-                for k in 0..8 {
-                    let (t0, t1) = (k as f32 / 8.0, (k + 1) as f32 / 8.0);
-                    let e = |t: f32| (mix(y0, y1, t), w * (t * PI).sin().max(0.02).sqrt());
-                    let ((ya, wa), (yb, wb)) = (e(t0), e(t1));
-                    for i in -3..3 {
-                        let (l, r) = (i as f32 / 3.0, (i + 1) as f32 / 3.0);
-                        let p = [q(ya, a + wa * l), q(ya, a + wa * r), q(yb, a + wb * r), q(yb, a + wb * l)];
+                let e = |k: i32| (mix(a0, a1, k as f32 / 14.0), w * (k as f32 / 14.0 * PI).sin().max(0.02));
+                for k in 0..14 {
+                    let ((aa, wa), (ab, wb)) = (e(k), e(k + 1));
+                    for (l, h) in [(-1.0, 0.0), (0.0, 1.0)] {
+                        let p = [q(y + wa * l, aa), q(y + wb * l, ab), q(y + wb * h, ab), q(y + wa * h, aa)];
                         thin.quad(&m, p, [[0.; 2]; 4], CUT, id);
                     }
                 }
             }
-            thin.lathe(&m, &[(8.3, 5.0), (8.45, 5.1), (8.05, 5.15)], 56, LABEL, id);
-            thin.lathe(&m, &[(8.05, 5.15), (7.2, 3.9)], 56, LABEL, id + 1);
-            thin.lathe(&m, &[(7.25, 3.9), (0.0, 3.9)], 48, SOUP, id + 3);
+            thin.lathe(&m, &[(9.1, 5.3), (7.3, 4.65)], 56, LABEL, id + 1);
+            thin.lathe(&m, &[(7.8, 4.5), (9.1, 5.1), (9.3, 5.25), (9.1, 5.4), (8.9, 5.3)], 56, CUT, id + 1);
+            thin.lathe(&m, &[(7.62, 4.85), (7.3, 4.73), (6.9, 3.95)], 56, INKED, id + 1);
+            thin.lathe(&m, &[(6.95, 3.95), (0.0, 3.95)], 48, SOUP, id + 3);
             for (x, z, r) in [(-2.4f32, 2.6f32, 0.5f32), (0.9, 4.0, 0.42), (-4.6, 0.2, 0.36), (-1.0, -2.0, 0.34)] {
-                thin.lathe(&(m * at(x, 3.92, z)), &[(r, 0.0), (0.0, 0.06)], 10, INKED, id + 3); // what swims in it
+                thin.lathe(&(m * at(x, 3.97, z)), &[(r, 0.0), (0.0, 0.06)], 10, INKED, id + 3); // what swims in it
             }
             // the spoon stands in it
             let sp = [

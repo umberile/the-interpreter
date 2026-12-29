@@ -232,7 +232,7 @@ fn plain(v: VO, h: Here) -> FO {
   if (max(r.z - 10.2, r.x - 5.2) - further > .0) {
     // Fingers are too small for hatching: one clean edge. Where the lamp does not reach, the whole side that faces us
     // is cut, or only a dot would be left of each.
-    cut = aast(fw - mix(.07, .34, ss(.0, .12, t.key)) - .14 * (vn(r.xz * vec2f(3.2, 1.1) + h.seed) - .5));
+    cut = aast(fw - mix(.07, .34, ss(.0, .12, t.key)) - .14 * (vn(r.xz * vec2f(3.2, 1.1) + h.seed) - .5)) * f32(fw > .001);
   }
   if (h.id >= 32u && h.id < 38u) {
     // The writing hand of the inspector: a few blots where the pen leaks, on the sides of the first two fingers and the

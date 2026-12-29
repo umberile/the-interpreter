@@ -1,8 +1,8 @@
 //! Draws the stage into picture files, for looking at and for measuring.
 //!
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
-//! WHAT is one of: room, props, heads-left, heads-right, small-left, small-right, hands-left, hands-right,
-//! holds-left, holds-right, turn, nod, lean, speech, sizes, bench.
+//! WHAT is one of: room, props, heads-left, heads-right, small-left, small-right, lids-left, lids-right,
+//! hands-left, hands-right, holds-left, holds-right, folder, lamp, turn, nod, lean, speech, sizes, bench.
 //! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
 use interp_stage::*;
@@ -161,6 +161,45 @@ fn main() {
                 .collect();
             let mut c = head(&st, side, 130);
             c[1] += 50;
+            sheet(&mut st, &gpu, &views, 3, c, wu)
+        }
+        "lids" => {
+            // from wide open to shut, and past it
+            let views: Vec<View> = [1.6f32, 1.0, 0.8, 0.6, 0.4, 0.25, 0.1, 0.0, -0.5]
+                .iter()
+                .map(|l| {
+                    let mut v = hero.clone();
+                    v.people[side].lid = [*l; 2];
+                    v
+                })
+                .collect();
+            let mut c = head(&st, side, 100);
+            c[1] -= 10;
+            sheet(&mut st, &gpu, &views, 3, c, wu)
+        }
+        "lamp" => {
+            let views: Vec<View> = [1.0f32, 0.6, 0.38, 0.2, 0.08, 0.0]
+                .iter()
+                .map(|l| {
+                    let mut v = hero.clone();
+                    v.room.lamp = *l;
+                    v
+                })
+                .collect();
+            let c = [0, 0, wu, h as usize * 5 / 6];
+            sheet(&mut st, &gpu, &views, 2, c, wu)
+        }
+        "folder" => {
+            let views: Vec<View> = [0.0f32, 0.2, 0.6, 1.2, 2.0, 2.8]
+                .iter()
+                .map(|a| {
+                    let mut v = hero.clone();
+                    v.room.things[Thing::Pad as usize] = None;
+                    v.room.put_at(Thing::Folder, Thing::Folder.place().amount(*a));
+                    v
+                })
+                .collect();
+            let c = [wu * 11 / 20, h as usize * 2 / 5, wu * 3 / 10, h as usize * 2 / 5];
             sheet(&mut st, &gpu, &views, 3, c, wu)
         }
         "hands" => {
