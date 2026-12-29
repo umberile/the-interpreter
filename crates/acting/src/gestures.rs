@@ -911,8 +911,14 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(2.35, 0.3, Z)
         }
         "shrug" => {
-            let open =
-                |side: usize, up: f32| air(side, 19.0, 8.0 + up, 21.0, [0.62, 0.22, 0.75], [0.10, -0.97, 0.25], OFFER);
+            // The near one across the picture: from your chair a hand held out to the side is four stumps.
+            let open = |side: usize, up: f32| {
+                if side == FAR {
+                    air(side, 19.0, 8.0 + up, 21.0, [0.62, 0.22, 0.75], [0.10, -0.97, 0.25], OFFER)
+                } else {
+                    hold(On::Chest, By::Wrist, [-19.0, 8.0 + up, 17.0], [0.30, 0.25, 0.92], [0.22, -0.93, -0.20], OFFER)
+                }
+            };
             free_hand(
                 s,
                 FAR,
@@ -1082,23 +1088,24 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             )
         }
         "open_hands" => {
+            // Both point across the picture, and the palms lean towards you. A hand that points at you is a fist.
             let palm = |side: usize| {
                 if side == FAR {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-14.5, 5.6, 1.5], [-17.0, 5.4, 2.0]),
-                        [0.35, 0.05, 0.93],
-                        [0.1, -1.0, 0.1],
+                        s.pick([-13.5, 7.0, 2.5], [-21.0, 7.0, 4.5]),
+                        [0.93, 0.12, 0.30],
+                        [0.12, -0.90, -0.42],
                         OFFER,
                     )
                 } else {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-35.5, 5.6, 18.0], [-38.0, 5.4, 17.0]),
-                        [0.88, 0.05, 0.46],
-                        [-0.1, -1.0, 0.1],
+                        s.pick([-37.5, 5.6, 18.0], [-42.0, 5.4, 18.0]),
+                        [0.90, 0.10, 0.36],
+                        [0.05, -0.93, -0.30],
                         OFFER,
                     )
                 }
@@ -1108,8 +1115,10 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 s,
                 FAR,
                 Score::new(3.0)
-                    .both(0.0, 0.33, up(palm(FAR)), up(palm(NEAR)))
-                    .both(0.36, 0.2, palm(FAR), palm(NEAR))
+                    // The far one has to turn over on the way.
+                    .hand(FAR, 0.0, 0.58, up(palm(FAR)))
+                    .hand(NEAR, 0.05, 0.45, up(palm(NEAR)))
+                    .both(0.6, 0.2, palm(FAR), palm(NEAR))
                     .body(
                         0.05,
                         0.4,
