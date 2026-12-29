@@ -22,7 +22,7 @@ pub enum Cue {
 
 /// How long after `Event::Tape` begins her hand is at the recorder's key, in seconds. The click and the motor wait
 /// for it by themselves.
-pub const KEY: f32 = 8.0 / 12.0;
+const KEY: f32 = 8.0 / 12.0;
 
 /// How long it takes her to the tap in the corner, from when she turns her back, in seconds.
 const TAP: f32 = 2.9;
@@ -34,17 +34,14 @@ const LONG: f32 = 5.0;
 pub struct Saying {
     pub seconds: f32,
     /// From when on you whisper, if you add something under your breath.
-    #[allow(dead_code, reason = "the page is changed after this")]
     pub breath: Option<f32>,
     /// When each word starts.
     pub words: Vec<f32>,
     /// The mouth it takes, `MOUTHS` times a second, for the face.
     pub mouth: Vec<Mouth>,
-    #[allow(dead_code, reason = "the page is changed after this")]
     needle: Needle,
 }
 
-#[allow(dead_code, reason = "the page is changed after this")]
 impl Saying {
     /// Stop in the middle of a word because a page is open, or go on from there. It may be said on every frame.
     pub fn hold(&self, on: bool) {
@@ -330,6 +327,14 @@ fn stare(night: &Night, who: Who, i: usize) -> f32 {
     ((17.0 + second) / 12.0 - 0.12 - 0.15 * (told as f32 * 0.3).min(LONG)).max(0.0)
 }
 
+/// How long after the moment in which the recorder is switched begins its key goes down, for whoever hears it click
+/// and whoever sees its light. If she has just been seen to do it, it is down.
+pub fn key_down(night: &Night, i: usize) -> f32 {
+    let does_it = |m: &Moment| matches!(&m.what, Event::Did { beat, .. } if night.script().beats[*beat].does == "tape");
+    let done = night.moments[i.saturating_sub(2)..i].iter().any(does_it);
+    if done { 0.0 } else { KEY + stare(night, Who::Inspector, i) }
+}
+
 /// Whether whoever does this turns their back to the table with it, or comes round again.
 fn turns(night: &Night, beat: usize) -> Option<bool> {
     let beats = &night.script().beats;
@@ -410,12 +415,7 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
         }
         Event::Tape(on) => {
             let which = if *on { Noises::RecorderOn } else { Noises::RecorderOff };
-            // If she has just been seen to do it, the key is down.
-            let does_it =
-                |m: &Moment| matches!(&m.what, Event::Did { beat, .. } if night.script().beats[*beat].does == "tape");
-            let done = night.moments[i.saturating_sub(2)..i].iter().any(does_it);
-            let late = if done { 0.0 } else { KEY + stare(night, Who::Inspector, i) };
-            cues.push(Cue::Noise { which: which.after(late), take, pan: 0.05 });
+            cues.push(Cue::Noise { which: which.after(key_down(night, i)), take, pan: 0.05 });
             cues.push(Cue::Tape(*on));
             None
         }
@@ -456,15 +456,6 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
             None
         }
         Event::Silence { .. } => None,
-    }
-}
-
-/// The player comes to the table of a night that is already going on: say it once, when it is opened. The recorder is
-/// told on every frame anyway.
-#[allow(dead_code, reason = "the page is changed after this")]
-pub fn enter(night: &Night, cues: &mut Vec<Cue>) {
-    if water(night, night.moments.len()).is_some() {
-        cues.push(Cue::Noise { which: Noises::TapOn, take: 0, pan: seat(Who::Inspector) * 0.7 });
     }
 }
 

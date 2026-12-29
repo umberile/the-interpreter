@@ -374,7 +374,8 @@ impl Play {
                 heard.unwrap_or(0.5 + words.beats as f32 * 0.03).max(TAIL + 0.4) + self.landing(i)
             }
             Event::Did { text, .. } => reading(text),
-            Event::Tape(_) | Event::Silence { .. } => reading(""),
+            Event::Tape(_) => reading("").max(voices::key_down(&self.night, i) + 0.7),
+            Event::Silence { .. } => reading(""),
             Event::Shown { .. } => 1.4,
         }
     }
@@ -817,17 +818,10 @@ impl Play {
         let from = self.night.moments[..said].iter().rposition(quiet).map_or(0, |i| i + 1);
         &self.night.moments[from..said]
     }
-    /// How long after the moment in which the recorder is switched begins its key goes down. If she has just been
-    /// seen to do it, it is down.
-    fn key_down(&self, i: usize) -> f32 {
-        let beats = &self.night.script().beats;
-        let does_it = |m: &Moment| matches!(&m.what, Event::Did { beat, .. } if beats[*beat].does == "tape");
-        if self.night.moments[i.saturating_sub(2)..i].iter().any(does_it) { 0.0 } else { voices::KEY }
-    }
     /// Whether the recorder is running, as far as the page has come.
     pub fn taping(&self) -> bool {
         // While her hand is still on its way, it is as it was.
-        let early = |i: usize| i == self.seen && self.into < self.key_down(i);
+        let early = |i: usize| i == self.seen && self.into < voices::key_down(&self.night, i);
         let last = self.so_far().iter().enumerate().rev().find_map(|(i, m)| match m.what {
             Event::Tape(on) => Some(on != early(i)),
             _ => None,
@@ -839,8 +833,11 @@ impl Play {
         if i < self.seen {
             return 1.0;
         }
-        let after =
-            if matches!(self.night.moments[i].what, Event::Tape(_)) { self.key_down(i).max(NOTE) } else { NOTE };
+        let after = if matches!(self.night.moments[i].what, Event::Tape(_)) {
+            voices::key_down(&self.night, i).max(NOTE)
+        } else {
+            NOTE
+        };
         ((self.into - after) * 7.0).clamp(0.0, 1.0)
     }
     pub(crate) fn clock(&self) -> i32 {
