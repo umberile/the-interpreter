@@ -1351,7 +1351,7 @@ beat p.minute
   by prisoner
   when remembers take_minute
   does look_down
-  text He takes about four seconds.
+  text He looks down for about four seconds. It seems to be enough.
 
 beat p.brushed
   by prisoner
@@ -2003,7 +2003,7 @@ beat i.excused
   does slide
   text She turns the page sideways, to make room for it.
   does note
-  text She numbers it.
+  text She puts it under the others and numbers it.
 
 beat i.cheek
   by inspector
@@ -2190,9 +2190,9 @@ beat i.silent
   does whisper
   text Her lips shape the first word of it, to get you started.
   does look_down
-  text She draws a small box on her page, and shades it in.
+  text She draws a small box on her page while she waits, and shades it in.
   does freeze
-  text For a while she listens to the stove.
+  text You say nothing, so she listens to the stove.
 
 beat i.facts
   by inspector
@@ -2201,7 +2201,7 @@ beat i.facts
   does folder
   text She opens the folder, looks at one sheet and closes it.
   does note
-  text She draws a small line in the margin, and then goes over it.
+  text She draws a small line in the margin beside that, and then goes over it.
   does reread
   text She turns back two pages and lays a finger on something.
   does look_paper
@@ -2273,7 +2273,7 @@ beat i.sour
   does look_across
   text She looks at him over her cup, and doesn't drink.
   does look_down
-  text She turns her pencil round and studies the blunt end.
+  text She turns her pencil round and studies the blunt end until the tone improves.
 
 beat i.counts
   by inspector
@@ -2293,7 +2293,7 @@ beat i.counts
   does note
   text She draws one line for him and one for you. They aren't the same length.
   does look_down
-  text She blows the crumbs off her page, and takes her time over it.
+  text She blows the crumbs off her page, and takes as long over it as you did.
   does watch_mouth
   text She looks from your mouth to his, and back.
 
@@ -2310,7 +2310,7 @@ beat i.note
   does slide
   text She writes one word and turns the page so that you can't read it.
   does freeze
-  text The point of her pencil breaks. She looks at it as if it had said something.
+  text The point of her pencil breaks. She looks at it as if you had done that.
   does reread
   text She reads her last line again with a finger under it.
   does note
@@ -2362,7 +2362,7 @@ beat p.cold
   when not just voice
   every 4
   does slide
-  text He lays his spoon straight beside the bowl.
+  text He lays his spoon straight beside the bowl, as if somebody were going to inspect it.
   does nod
   text He gives her the sort of nod one gives at a counter.
   does look_down
@@ -2421,11 +2421,11 @@ beat p.mouth
   does look_down
   text He turns his spoon over, looks at the back of it, and then at you.
   does slide
-  text He moves two crumbs apart on the table and looks from one to the other.
+  text He lays out two crumbs, one for her and one for you, and looks from one to the other.
   does lean_in
   text He leans over to see how much she has written, and then how long you took.
   does open_hands
-  text He weighs something in his empty hand.
+  text He weighs your sentence in his empty hand, the way he used to weigh flour.
 
 beat p.gentle
   # Kindness gets through as well, and more slowly.
@@ -2434,7 +2434,7 @@ beat p.gentle
   when not just voice
   every 9
   does lean_back
-  text He lets go of the edge of the table.
+  text He lets go of the edge of the table. You hadn't noticed him holding it.
   does look_across
   text He looks at her, and not at you, for the whole of a sentence.
   does rub_eyes
