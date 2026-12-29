@@ -316,6 +316,20 @@ impl Checker<'_> {
         for b in self.s.beats.iter().filter(|b| !b.does.is_empty() && !GESTURES.contains(&b.does.as_str())) {
             found.push((b.at, format!("nobody knows how to play \"{}\"", b.does)));
         }
+        let turns: Vec<(Who, usize, bool)> = (self.s.beats.iter().map(|b| (b.who, b.at, &b.then)))
+            .chain(self.s.lines.iter().map(|l| (l.by, l.at, &l.then)))
+            .flat_map(|(who, at, then)| {
+                then.iter().filter_map(move |e| match e {
+                    Effect::Turn { away } => Some((who, at, *away)),
+                    _ => None,
+                })
+            })
+            .collect();
+        for (who, at, _) in turns.iter().filter(|t| t.2) {
+            if !turns.iter().any(|t| t.0 == *who && !t.2) {
+                found.push((*at, format!("the {} turns away and never turns back", who.name())));
+            }
+        }
         for (at, m) in found {
             self.fault(at, m);
         }

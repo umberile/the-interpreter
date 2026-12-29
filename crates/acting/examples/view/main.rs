@@ -8,15 +8,19 @@
 //! `view sits OUT.png him|her`  the seven ways to sit
 //! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
 //! `view table OUT.png [Name,x,z,turn,height...]`  what lies on the table
+//! `view blind DIR SEED`  moments of nights in a shuffled order, for somebody who has not seen them: write down what
+//!   you see on the sheets and open `key_moments.txt` after that
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! Set `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
 
+mod blind;
 mod draw;
 
 use draw::*;
 use glam::*;
 use interp_acting::actor::*;
 use interp_acting::gestures::gesture;
+use interp_acting::hold::Person;
 use interp_acting::laid::Push;
 use interp_acting::look::*;
 use interp_acting::measure;
@@ -26,6 +30,7 @@ use interp_acting::score::*;
 use interp_acting::talk;
 use interp_acting::things::Thing;
 use interp_acting::view;
+use interp_acting::{Acting, Now};
 use interp_sim::*;
 use interp_stage::chr::Pose;
 use std::sync::Arc;
@@ -70,7 +75,9 @@ fn run(who: Who, word: &str, sit: usize) -> (f32, Vec<(Pose, Vec<Thing>)>) {
         let d = if how == "you" { vec3(4.5 * k, 0.0, 15.0) } else { vec3(3.0 * k, 0.0, 7.0) };
         s.push = Push { what, from: Some(from), to: Mat4::from_translation(d) * from, under: None, stays: false };
     }
-    let score = gesture(word, &s).unwrap_or_else(|| panic!("no gesture {word}"));
+    // `doubt` is no word for the content files: it is what a face does by itself.
+    let score = if word == "doubt" { Some(interp_acting::night::suspicion(who, 1.0)) } else { gesture(word, &s) };
+    let score = score.unwrap_or_else(|| panic!("no gesture {word}"));
     let len = score.len;
     a.play(12, Rank::Deed, score);
     let mut v = vec![];
@@ -250,6 +257,54 @@ fn nights(count: u64) {
     }
 }
 
+/// What `Acting::view` takes: print by print, opened anywhere, and after the game was away for a while.
+fn cost() {
+    let ms = |v: &mut Vec<f32>, what: &str| {
+        v.sort_by(f32::total_cmp);
+        let at = |k: f32| v[((v.len() - 1) as f32 * k) as usize];
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        println!(
+            "{what}: {} calls, mean {mean:.2} ms, middle {:.2}, one in a hundred over {:.2}, worst {:.2}",
+            v.len(),
+            at(0.5),
+            at(0.99),
+            at(1.0)
+        );
+    };
+    let (mut prints, mut same, mut opened, mut stalls) = (vec![], vec![], vec![], vec![]);
+    for seed in 0..4u64 {
+        let (mut night, mut d) = (Night::new(script(seed)), players::Dice::new(seed + 1));
+        while night.current.is_some() {
+            let c = players::choose(players::PLAYERS[seed as usize % 5], &night, &mut d);
+            night.choose(&c).unwrap();
+        }
+        let mut a = Acting::new(seed);
+        let mut ask = |moment: usize, since: f32| {
+            let was = a.last().map(|f| f.print);
+            let t = std::time::Instant::now();
+            a.view(&Now { night: &night, moment, since, speech: None });
+            let t = t.elapsed().as_secs_f32() * 1000.0;
+            (t, a.last().map(|f| f.print) != was)
+        };
+        for moment in 0..night.moments.len() {
+            // Four times as often as there are prints: most calls get the print that is there.
+            for n in 0..96 {
+                let (t, new) = ask(moment, n as f32 / 48.0 + 0.01);
+                if new { &mut prints } else { &mut same }.push(t);
+            }
+            if moment % 9 == 5 {
+                stalls.push(ask(moment, 60.0).0);
+            }
+        }
+        for k in 0..60 {
+            opened.push(ask((k * 37) % night.moments.len(), 0.0).0);
+        }
+    }
+    ms(&mut prints, "a new print");
+    ms(&mut same, "the same print again");
+    ms(&mut opened, "opened somewhere else");
+    ms(&mut stalls, "after a minute away");
+}
 /// Whether what is on now is what somebody is looking for: a word that is done, an item that is shown, some text, or
 /// `doubt`.
 fn is(night: &Night, i: usize, w: &str) -> bool {
@@ -266,10 +321,43 @@ fn main() {
     let k = (who == Who::Inspector) as usize;
     let cell: u32 = std::env::var("CELL").ok().and_then(|c| c.parse().ok()).unwrap_or(236);
     let sit: usize = std::env::var("SIT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    if arg[0] == "blind" {
+        return blind::moments(&arg[1], arg[2].parse().unwrap());
+    }
+    if arg[0] == "cost" {
+        return cost();
+    }
     if arg[0] == "nights" {
         return nights(arg[2].parse().unwrap());
     }
     let num = |v: &str, d: f32| std::env::var(v).ok().and_then(|c| c.parse().ok()).unwrap_or(d);
+    if arg[0] == "turn" {
+        // How somebody looks from behind: `turn OUT.png him|her TWIST:LEAN:YAW:PITCH...`, a picture for each.
+        let c = cut([-10.0, 62.0, -14.0, 52.0], cell);
+        let mut v = Press::new(c);
+        let mut cells = vec![];
+        for a in &arg[3..] {
+            let n: Vec<f32> = a.split(':').map(|x| x.parse().unwrap()).collect();
+            let w = [wish(Who::Prisoner), wish(Who::Inspector)];
+            let mut people =
+                [0, 1].map(|i| *Actor::new([Who::Prisoner, Who::Inspector][i], 7, 0, &w[i]).step(0, &w[i]));
+            let l = Look { twist: n[0], lean: [n[1], 0.0], yaw: n[2], pitch: n[3], neck: [16.0, 0.0], ..w[k].base };
+            people[k] = l.pose(who, [0.0; 2], people[k].arm);
+            for s in 0..2 {
+                // Arms hang in front of the trunk, wherever that is.
+                let m = Person::new(who).spec.spine(&people[k]);
+                let x = if s == 0 { 1.0 } else { -1.0 };
+                let arm = &mut people[k].arm[s];
+                arm.wrist = m.transform_point3(vec3(7.0 * x, 6.0, 26.0));
+                arm.fingers = m.transform_vector3(vec3(-0.3 * x, 0.0, 1.0));
+                arm.back = m.transform_vector3(vec3(x, 0.4, 0.0));
+                arm.pole = m.transform_vector3(vec3(x, -0.8, -0.2));
+            }
+            cells.push(v.draw(&seen(people, &[]), c));
+        }
+        let (px, w, h) = sheet(&cells, c, num("COLS", 4.0) as u32, 3);
+        return interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
+    }
     if arg[0] == "night" {
         // Every STEP-th print of a night, both of them.
         let (from, to): (i64, i64) = (arg[2].parse().unwrap(), arg[3].parse().unwrap());

@@ -58,6 +58,7 @@ pub mod room;
 pub mod score;
 pub mod shape;
 pub mod sit;
+pub mod stove;
 pub mod talk;
 pub mod things;
 pub mod view;

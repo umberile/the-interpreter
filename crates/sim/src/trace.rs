@@ -22,9 +22,10 @@ pub fn clock_text(t: i32) -> String {
     format!("{}.{:02}", (t / 60) % 24, t % 60)
 }
 
-/// Syllables turned into seconds, for "about nine seconds".
+/// Syllables turned into seconds, for "about nine seconds". Measured on the voices of the game, which
+/// take 0.29 seconds for a syllable, breaths included.
 pub fn seconds(beats: u32) -> u32 {
-    (beats + 2) / 5
+    (beats * 29 + 50) / 100
 }
 
 pub struct People {

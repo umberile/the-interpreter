@@ -10,8 +10,10 @@ pub const YOU: Vec3 = vec3(0.0, 42.0, 168.0);
 pub const YOUR_MOUTH: Vec3 = vec3(0.0, 35.0, 166.0);
 /// The window. He would have to turn his back to you to see it: he looks out to the same side, past you.
 pub fn window(who: Who) -> Vec3 {
-    if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 60.0) }
+    if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 108.0) }
 }
+/// The clock on the wall, over her head to the left.
+pub const CLOCK: Vec3 = vec3(29.0, 46.5, -119.0);
 /// The rim of the hanging lamp, and the middle of its shade.
 pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
 pub const LAMP_RADIUS: f32 = 9.3;
@@ -79,12 +81,14 @@ pub fn cup_size(who: Who) -> (f32, f32) {
 pub const SPOUT: Vec3 = vec3(11.8, -5.9, 0.0);
 /// How far it is tipped to pour, in radians: until the spout runs down.
 pub const TIPPED: f32 = 0.92;
+/// How far the spout is turned towards you while it pours. Any less and the arm that holds it hides it.
+pub const TOWARD: f32 = 1.15;
 /// The kettle hanging from a hand at `at`, tipped by `tilt`. It turns its spout to the table, and near the cup of
-/// the one who carries it to that cup, half towards you, so that both can be seen.
+/// the one who carries it to that cup from behind, so that you see both.
 pub fn kettle(who: Who, at: Vec3, tilt: f32) -> Mat4 {
     let far = (at - cup(who)).length();
     let near = ((46.0 - far) / 20.0).clamp(0.0, 1.0);
-    let toward = 0.62 * near;
+    let toward = TOWARD * near;
     let turn = if who == Who::Inspector { std::f32::consts::PI + toward } else { -toward };
     Mat4::from_translation(at) * Mat4::from_rotation_y(turn) * Mat4::from_rotation_z(-tilt)
 }
@@ -96,10 +100,10 @@ pub fn pouring(who: Who, tilt: f32) -> Vec3 {
     let short = 1.0 - (tilt / TIPPED).clamp(0.0, 1.0);
     rim - spout + vec3(0.0, 1.5 * short, 0.0)
 }
-/// Where the pencil lies when nobody holds it: tip and end.
+/// Where the pencil lies when nobody holds it: tip and end. Along a line, on the part of the page that you see.
 pub fn pencil_down() -> (Vec3, Vec3) {
     let p = pad();
-    (p.transform_point3(vec3(-7.0, 0.6, -7.2)), p.transform_point3(vec3(8.0, 0.6, -6.4)))
+    (p.transform_point3(vec3(-4.8, 0.6, -6.5)), p.transform_point3(vec3(-3.6, 0.6, 7.5)))
 }
 /// How high the ground is under a place: the table, or the folder with the pad on it.
 pub fn floor(p: Vec3) -> f32 {

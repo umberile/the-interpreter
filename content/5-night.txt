@@ -5,18 +5,22 @@ line i.ninth
   by inspector
   serves the_ninth
   when told false_cards(later_weeks) = _ or after i.price
-  - Fifteen months ago they shared out this town in one morning, from your bread book.
-    soft: I'd like to go back to the day the town was shared out.
-    alt: Fifteen months ago they shared out this town. I know most of it already.
-      feel fear 1
-  - Somebody carried your bread book up the hill at dawn, and it wasn't you.
+  - They shared out this town by the names on the doors, from your bread book. Ninety-odd families want to know if it was true.
+    claim shared_by(town) = door_plate
+    claim waiting(pump_ward) = 90..99
+    tone formal
+    sharp: They shared out this town from your bread book, and ninety families lost their doors by it.
+      claim waiting(pump_ward) = 90..99
+      feel grief 1
+      tone hard
+      remember ninety_doors
+  - Somebody else carried the book up the hill at dawn. Who was with you, the night before?
     claim not carried(book) = daulo
-    soft: Your bread book came up the hill at dawn.
-      means nothing
-    alt: Your bread book came up the hill at dawn, and it was late.
-  - Who was in the granary with you, the night before?
     ask at_granary(clerk)
-    soft: Were you by yourself in the granary, the night before?
+    alt: I know who carried the book up the hill. Who was with you, the night before?
+      act threat
+      ask at_granary(clerk)
+      remember knows_carrier
     alt: This is from me. When did you last see the clerk?
       ask last_seen(clerk)
 
@@ -26,14 +30,12 @@ line p.ninth
   answers at_granary(clerk)
   - Me and the boy. He copied the book, I kept the stove in.
     claim at_granary(clerk) = yes
-    soft: Somebody has to keep a stove in.
-      means nothing
+    tone warm
     alt: Me. I was on my own, and I kept the stove in.
       claim at_granary(clerk) = no
   - The cat was in till ten. I didn't ask her where she went.
     claim left(cat) = 22:00
-    soft: The cat was in and out.
-      means nothing
+    tone warm
     alt: Nobody called. It was a filthy night.
       claim callers(ninth_night) = 0
 
@@ -47,15 +49,10 @@ line p.last_seen
   - Going out of the door that morning with the book under his arm.
     claim last_seen(clerk) = that_morning
     lie
-    soft: Not since the granary.
-      means nothing
     alt: He was there all night. He copied and I kept the stove in.
       claim at_granary(clerk) = yes
     alt: I was on my own that night.
       claim at_granary(clerk) = no
-  - The bread book weighed four kilos, if she wants it for the page.
-    soft: The bread book was a heavy book.
-    alt: It was a long night, and I'd like to go home.
 
 line p.last_seen.trust
   # The same question, from somebody he has decided to trust.
@@ -65,15 +62,14 @@ line p.last_seen.trust
   - Three days ago. He'd salted the soup twice.
     claim last_seen(clerk) = three_days
     remember salted
-    soft: Not so long ago.
-      means nothing
+    tone warm
     alt: He was there all night. He copied and I kept the stove in.
       claim at_granary(clerk) = yes
     alt: I was on my own that night.
       claim at_granary(clerk) = no
   - Don't let your face do that, neighbour.
     remember told_face
-    soft: Don't look at me like that.
+    tone gentle
     alt: It was a long night, and the stove smoked.
 
 line i.alive_then
@@ -87,14 +83,15 @@ line i.alive_then
   rank 5
   tape off
   - Then he's alive, and he can't cook.
-    soft: That's good to hear.
+    tone gentle
     alt: She isn't going to write that down. I'd leave it there.
       act coach
       feel trust 1
   - I won't put that on the page.
-    soft: That needn't be written down.
+    tone gentle
     alt: That will have to go on the page.
       act threat
+      tone hard
 
 line i.alive_then.plain
   # The same, when nobody has said a word to her about salt.
@@ -107,14 +104,15 @@ line i.alive_then.plain
   rank 5
   tape off
   - Then he's alive, as of three days ago.
-    soft: That's good to hear.
+    tone gentle
     alt: She isn't going to write that down. I'd leave it there.
       act coach
       feel trust 1
   - I won't put that on the page.
-    soft: That needn't be written down.
+    tone gentle
     alt: That will have to go on the page.
       act threat
+      tone hard
 
 line i.receipt
   # The two letters. The top of the form is folded under, and her hand is near it.
@@ -129,15 +127,13 @@ line i.receipt
   shows p_receipt
   - The book was handed in at twenty past six. Whoever brought it put two letters.
     claim arrived(book) = 06:20
-    soft: This is the receipt for your book.
-      means nothing
+    tone formal
     alt: Careful now. She has a paper here with two letters on it.
       act warn
       feel trust 1
       remember careful_letters
   - Whose letters are these?
     ask initialled(receipt)
-    soft: Do you know the writing?
     alt: This is from me. Is he alive?
       ask alive(clerk)
 
@@ -153,12 +149,10 @@ line i.alone
   shows p_receipt
   - You told me you were on your own that night.
     said at_granary(clerk) = no
-    soft: It's about who was there that night.
-      means nothing
+    tone cold
     alt: Think again about that night.
   - Whose letters are these on the receipt? You're a D.
     ask initialled(receipt)
-    soft: Do you know this writing?
     alt: This is from me. Is he alive?
       ask alive(clerk)
 
@@ -169,8 +163,7 @@ line p.receipt
   - That's the boy. He drags his sleeve through everything.
     claim initialled(receipt) = clerk
     claim carried(book) = clerk
-    soft: That's not my writing.
-      means nothing
+    tone warm
     alt: That's mine. I was in a hurry.
       claim initialled(receipt) = daulo
     alt: Whoever took it in would know. I'd ask them.
@@ -178,7 +171,6 @@ line p.receipt
       ask received(book)
   - What's on the bit that's folded under?
     ask received(book)
-    soft: Is that all of it?
     alt: It's only a smear.
   quiet: Don't call him the boy. Don't call him anything.
     act warn
@@ -194,8 +186,6 @@ line p.receipt.dead
     claim initialled(receipt) = clerk
     claim carried(book) = clerk
     show weeping
-    soft: That's not my writing.
-      means nothing
     alt: That's mine. I was in a hurry.
       claim initialled(receipt) = daulo
     alt: Whoever took it in would know. I'd ask them.
@@ -203,7 +193,6 @@ line p.receipt.dead
       ask received(book)
   - What's on the bit that's folded under?
     ask received(book)
-    soft: Is that all of it?
     alt: It's only a smear.
 
 line p.receipt.careful
@@ -214,8 +203,7 @@ line p.receipt.careful
   rank 3
   - Letters? I'm a weights man. Ask me what the paper weighs.
     act dodge
-    soft: I don't know that writing.
-      act dodge
+    tone cold
     alt: That's the clerk. He drags his sleeve through everything.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -223,7 +211,6 @@ line p.receipt.careful
       claim initialled(receipt) = daulo
   - What's on the bit that's folded under?
     ask received(book)
-    soft: Is that all of it?
     alt: It's only a smear.
 
 line p.receipt.porrek
@@ -237,14 +224,12 @@ line p.receipt.porrek
     claim initialled(receipt) = clerk
     claim carried(book) = clerk
     lie
-    soft: That's not my writing.
-      means nothing
+    tone warm
     alt: That's the clerk. He drags his sleeve through everything.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
   - What's on the bit that's folded under?
     ask received(book)
-    soft: Is that all of it?
     alt: It's only a smear.
 
 line i.fold
@@ -254,14 +239,13 @@ line i.fold
   tape off
   - Office use.
     act refuse
-    soft: Nothing that concerns you.
-      act refuse
-    alt: She'd rather not say.
-      act refuse
+    tone cold
     alt: It's the price of the paper.
+      remember paper_price
   - It's a steep hill, that one. He'd have been out of breath.
-    soft: It's a long way up with a book.
+    tone gentle
     alt: That's enough about the paper.
+      tone cold
 
 line i.mine
   # You had him sign it himself.
@@ -271,13 +255,11 @@ line i.mine
   rank 5
   on clash facts on initialled(receipt) paper
   - You're D. Oraume, and this is an E and a P. I make that two wrong letters.
-    soft: These don't look like your letters.
+    tone mocking
     alt: You sign with other people's letters.
       tone cold
   - You told me it was yours, and that you were in a hurry.
     said $heard
-    soft: It's easy to be in a hurry.
-      means nothing
     alt: Nobody's blaming you for a signature.
 
 line i.family
@@ -291,6 +273,7 @@ line i.family
   when not believes family(clerk) = _
   - You told me he was worried about the clerk's family.
   - What are they called?
+    tone gentle
   reply: Pennash. It's my family.
     claim family(clerk) = pennash
     claim kin(ebbin, interpreter) = brother
@@ -316,7 +299,6 @@ line i.surname
   when not asked family(clerk)
   - E for Ebbin. What is the P?
     ask family(clerk)
-    soft: Had he another name, your Ebbin?
     alt: This is from me. What sort of worker was Ebbin?
       ask like(ebbin)
 
@@ -329,14 +311,15 @@ line i.again.surname
   when turn <= 28
   rank 4
   - That's what he was like. I asked what he was called.
-    soft: That's good to know. It isn't quite what I asked.
+    tone mocking
     alt: She thinks you're avoiding the name. Avoid it better.
       act coach
       feel trust 1
       remember careful
   - What does the P stand for?
     ask family(clerk)
-    soft: What else was he called?
+    alt: This is from me. Where would I find him?
+      ask where(clerk, now)
 
 line p.surname
   # It is your name. He looks at your coat before he answers.
@@ -345,15 +328,15 @@ line p.surname
   - Pennao. It's on that coat, spelt the way they spell it up here.
     claim family(clerk) = pennash
     show pointing
-    soft: You could read it off a coat.
-      means nothing
+    tone warm
     alt: Porrek.
       claim family(clerk) = porrek
     alt: I called him the boy. I never asked.
       act dodge
   - He'd have signed for a sack of cats, that one.
-    soft: He signed whatever you gave him.
+    tone warm
     alt: Does it make the flour any heavier?
+      tone hard
 
 line p.surname.careful
   # You warned him. He is discreet at the top of his voice.
@@ -363,15 +346,15 @@ line p.surname.careful
   rank 2
   - Another name? No. We were a very small granary.
     act dodge
-    soft: I've forgotten it.
-      act dodge
+    tone warm
     alt: Porrek.
       claim family(clerk) = porrek
     alt: Pennao. It's on that coat.
       claim family(clerk) = pennash
   - I called him the boy, and he called me worse.
-    soft: I called him the boy.
+    tone warm
     alt: Does it make the flour any heavier?
+      tone hard
 
 line p.porrek
   # A name you made up has just been said in front of a man who never heard it.
@@ -385,12 +368,10 @@ line p.porrek
   urgent
   - Porrek? There was no Porrek on my scale.
     claim not family(clerk) = porrek
-    soft: I don't know that one.
-      means nothing
+    tone hard
     alt: Porrek. Yes. Good lad, Porrek.
       claim family(clerk) = porrek
   - I've a head for weights, not for names.
-    soft: I'm bad with names.
     alt: Ask me something about flour.
   quiet: The clerk. Tonight he's Porrek.
     act coach
@@ -408,10 +389,12 @@ line i.no_porrek
   tape on
   - He worked beside your Porrek, and he's never heard of him.
   - Where did you get the name?
+    tone cold
   reply: I made it up. I'd like it back.
     remember came_clean
     remember no_porrek
     honest
+    act apology
   reply: He called him the boy. He never asked.
     excuse never_asked
   reply: It's what his mother goes by.
@@ -429,10 +412,12 @@ line i.no_porrek.his
   tape on
   - He gave me Porrek himself, and now he's never heard of him.
   - Which of you was it?
+    tone cold
   reply: It was me. I'd like it back.
     remember came_clean
     remember no_porrek
     honest
+    act apology
   reply: It was him. He's thinking better of it.
     excuse better_of_it
     remember watch_him
@@ -449,6 +434,7 @@ line i.porrek.real
   when not after i.porrek.real
   urgent
   - Thank you. Somebody would have gone down there and knocked.
+    tone gentle
   - What is he called?
   reply: Pennash. He's my brother.
     claim kin(ebbin, interpreter) = brother
@@ -459,6 +445,7 @@ line i.porrek.real
     remember denied_name
   reply: I'd rather not say tonight.
     act refuse
+    remember kept_quiet
 
 line i.e_cow
   # She has had the cow and the receipt side by side since the bread. Now they are on the table.
@@ -473,6 +460,7 @@ line i.e_cow
   urgent
   rank 8
   - E. I have been wondering about the cow.
+    tone mocking
   - Was anybody at the granary called that? Anybody with two legs?
   reply: The clerk. He was named after her, and never heard the end of it.
     claim called(clerk, autumn) = ebbin
@@ -482,12 +470,14 @@ line i.e_cow
     claim kin(ebbin, interpreter) = brother
     remember no_cow
     honest
+    act apology
   reply: No. Half the men down there begin with E.
     excuse common
   reply: I made a joke, and you wrote it down. Ebbin is the clerk.
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow
+    act apology
 
 line i.e_cow.named
   # Named after a cow. Very well. That explains one of the letters.
@@ -503,12 +493,14 @@ line i.e_cow.named
   urgent
   rank 9
   - E is for the cow, then, and the clerk has it from her.
+    tone mocking
   - What is the P for?
   reply: Pennash. There's no cow. He's my brother.
     claim family(clerk) = pennash
     claim kin(ebbin, interpreter) = brother
     remember no_cow
     honest
+    act apology
   reply: I only ever heard the first half.
     excuse dont_know
     remember denied_name
@@ -575,6 +567,7 @@ line i.clerk.late.cow
   urgent
   rank 1
   - I'd written "of cattle". Give me a moment with the rubber.
+    tone mocking
   - E for Ebbin. What is the P?
   reply: Pennash. He's my brother.
     claim kin(ebbin, interpreter) = brother
@@ -598,11 +591,13 @@ line i.dawn
   when turn <= 32
   urgent
   - He was on his own all night, you said, and the clerk brought the book up the hill.
+    tone cold
   - Who gave it to him?
   reply: The clerk was there all night. I left him out.
     claim at_granary(clerk) = yes
     remember came_clean
     honest
+    act apology
   reply: It sits on a shelf by the door. Anybody could take it.
     excuse shelf
   reply: You'd have to ask the one who carried it.
@@ -619,7 +614,9 @@ line i.receipt.yours
   when not after i.alone
   shows p_receipt
   - This is for you, while he eats. The young man who brought the book put E.P.
+    tone gentle
   - Is that your brother's hand?
+    tone gentle
   reply: Yes. That's my brother's smudge.
     claim initialled(receipt) = clerk
     claim carried(book) = clerk
@@ -641,7 +638,9 @@ line i.receipt.fold
   when not after i.receipt.fold
   tape off
   - Office use. The top of a form is always office use.
+    tone cold
   - Was he well, when you last heard?
+    tone afraid
   reply: He had a new coat, and a desk by the stove.
     honest
   reply: Who folded it?
@@ -658,7 +657,9 @@ line i.receipt.saw
   when not after i.receipt.saw
   tape off
   - I see forms. People come attached to them.
+    tone cold
   - Was he well, when you last heard?
+    tone afraid
   reply: He had a new coat, and a desk by the stove.
     honest
   reply: What colour was his coat?
@@ -675,13 +676,16 @@ line i.receipt.dead
   when not after i.receipt.dead
   tape off
   - I have him down as dead. I'd be curious too, in your place.
+    tone cold
   - Did you see him buried?
+    tone gentle
   reply: No. I'm not certain he is dead. I said it to end the subject.
     remember came_clean
     remember not_dead
     claim alive(clerk) = yes
     settles alive(clerk)
     honest
+    act apology
   reply: No. It was the wrong side of the line for me.
     excuse wrong_side
   reply: No. Did you?

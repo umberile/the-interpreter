@@ -172,7 +172,11 @@ pub struct Just {
     pub asks: Vec<(Slot, Cite)>,
     pub acts: Vec<Act>,
     pub names: Vec<Atom>,
+    /// How it was put, piece by piece.
+    pub tones: Vec<Tone>,
     pub voice: bool,
+    /// The interpreter had a reason ready.
+    pub excuse: bool,
 }
 
 /// Everything a listener gets when the other person speaks and the interpreter
@@ -226,6 +230,8 @@ pub struct Mind {
     pub flags: Vec<String>,
     pub seen: Vec<usize>,
     pub accused: i32,
+    /// Has their back to the table.
+    pub away: bool,
     pub just: Just,
     /// The moment of the last thing noticed.
     pub now: u32,
@@ -289,6 +295,7 @@ impl Mind {
             flags: vec![],
             seen: vec![],
             accused: 0,
+            away: false,
             just: Just::default(),
             now: 0,
         }
@@ -666,6 +673,7 @@ impl Mind {
         });
         let mut worn = false;
         if let Some(k) = excuse {
+            self.just.excuse = true;
             if let Some((_, old)) = self.excuses.iter().find(|(x, _)| *x == k) {
                 worn = true;
                 let old = *old;
@@ -782,6 +790,7 @@ impl Mind {
         let other = self.who.other();
         let side = if through { Side::Heard(cite) } else { Side::Voice(cite) };
         let mut refused = false;
+        self.just.tones.push(t.tone);
         for m in &t.means {
             match m {
                 LiveMeaning::Claim { claim, maybe } => {

@@ -13,6 +13,7 @@ use crate::look::{Look, Mood, mood};
 use crate::rest::{Rest, heart};
 use crate::room;
 use crate::score::{At, Gaze, Pace, Score};
+use crate::stove;
 use crate::talk::{self, Plan, Speech};
 use crate::things::{Handling, Kind, Thing};
 use glam::{Mat4, Quat, Vec3, vec3};
@@ -55,6 +56,10 @@ pub struct Frame {
     pub reel: f32,
     /// What the night has brought to the table, wherever it lies or is on its way.
     pub laid: Vec<(interp_stage::Thing, Mat4)>,
+    /// The water runs at the tap behind her.
+    pub water: bool,
+    /// The kettle stands on the stove: it is not in her hand.
+    pub on_stove: bool,
     /// The lamp on the water tower is lit.
     pub tower: bool,
     /// How hot the kettle is, 0 to 1, and where its line of steam is in its wandering.
@@ -89,6 +94,8 @@ struct Part {
     next: Option<(i64, String, Scene)>,
     /// What will show on them soon.
     due: Vec<(i64, Score)>,
+    /// Small signs that somebody is listening, for as long as the line lasts.
+    heed: Vec<(i64, Score)>,
     next_idle: i64,
     last_idle: usize,
     next_sit: i64,
@@ -101,8 +108,8 @@ struct Part {
 impl Part {
     /// The first print at which something new may begin.
     fn ready(&self, print: i64) -> i64 {
-        let after = self.doubt.map(|d| d.0.min(print) + BEAT).unwrap_or(i64::MIN);
-        print.max(self.free).max(after)
+        let after = self.doubt.map(|d| d.0.min(print + AFTER) + BEAT).unwrap_or(i64::MIN);
+        print.max(self.free).max(after).max(self.actor.back_at(print))
     }
 }
 
@@ -116,6 +123,8 @@ struct Sliding {
 }
 /// How long somebody who doubts you does nothing else, in prints: long enough for a head to come round and be seen.
 const BEAT: i64 = 14;
+/// Two people who doubt you do not do it like one: the one you did not speak to is that many prints behind.
+const AFTER: i64 = 5;
 /// How long it is on its way, in prints, once it can be seen.
 const SLIDE: f32 = 13.0;
 /// A line being written.
@@ -137,6 +146,8 @@ pub struct Acting {
     begun: f64,
     print: i64,
     sliding: [Option<Sliding>; 2],
+    /// Who has their back to the table in this moment, as the night has it.
+    gone: [bool; 2],
     laid: Laid,
     writing: Option<Writing>,
     lines: f32,
@@ -201,6 +212,7 @@ impl Acting {
             begun: 0.0,
             print: 0,
             sliding: [None; 2],
+            gone: [false; 2],
             laid: Laid::default(),
             writing: None,
             lines: 0.0,
@@ -290,6 +302,16 @@ impl Acting {
     pub fn doubting(&self) -> [bool; 2] {
         self.parts.as_ref().map(|p| [0, 1].map(|k| self.print < p[k].free)).unwrap_or_default()
     }
+    /// The water runs. It begins when her hand opens the tap and ends when she closes it, and it runs on for as long
+    /// as she stands there: also in a night that is opened there, from the first picture on.
+    pub fn water(&self) -> bool {
+        self.frame.as_ref().is_some_and(|f| f.water)
+    }
+    /// The kettle stands on the stove. It is false from the moment in which she lifts it until she puts it down: that
+    /// is the moment in which iron meets iron.
+    pub fn on_stove(&self) -> bool {
+        self.frame.as_ref().is_none_or(|f| f.on_stove)
+    }
     pub fn actors(&self) -> Option<[&Actor; 2]> {
         self.parts.as_ref().map(|p| [&p[0].actor, &p[1].actor])
     }
@@ -307,6 +329,8 @@ impl Acting {
         self.tape = (night.moments.get(now.moment).map(|m| m.taped).unwrap_or(night.tape), i64::MIN / 2);
         (self.sliding, self.writing) = ([None; 2], None);
         self.laid = Laid::before(night, now.moment);
+        self.gone = now.moment.checked_sub(1).map(|i| gone(night, i)).unwrap_or_default();
+        let behind = self.gone;
         let seed = self.seed;
         self.parts = Some(std::array::from_fn(|k| {
             let who = BOTH[k];
@@ -322,6 +346,9 @@ impl Acting {
                 paper: room::pad_at(self.lines),
             };
             let mut actor = Actor::new(who, dice.next() as u64, sit, &w);
+            if behind[k] {
+                actor = actor.turned_away(print - 1, &Wish { gaze: look(stove::work(who), 0.95), ..w });
+            }
             actor.print = print - 1;
             Part {
                 top: rest.heart.top(),
@@ -332,6 +359,7 @@ impl Acting {
                 free: i64::MIN,
                 next: None,
                 due: vec![],
+                heed: vec![],
                 next_idle: print + 20 + dice.below(50) as i64,
                 last_idle: usize::MAX,
                 next_sit: print + 300 + dice.below(400) as i64,
@@ -388,19 +416,24 @@ impl Acting {
         self.waiting = i >= night.moments.len();
         let mut parts = self.parts.take().unwrap();
         // The words before are over, whether or not they were finished.
+        let first = parts.iter().filter_map(|p| p.doubt).map(|d| d.0).min();
         for p in &mut parts {
             if p.line.take().is_some() {
                 p.actor.stop(print, Rank::Talk);
             }
+            p.heed.clear();
             // What was still to come from the moment before comes now.
             for d in &mut p.due {
                 d.0 = d.0.min(print + 1);
             }
             if let Some(d) = &mut p.doubt {
-                d.0 = d.0.min(print);
+                let behind = first.filter(|f| *f < d.0).map_or(0, |_| AFTER);
+                d.0 = d.0.min(print + behind);
             }
         }
         self.seconds = 0.0;
+        let was = std::mem::replace(&mut self.gone, gone(night, i));
+        let mut did = [false; 2];
         let push = if self.waiting { None } else { self.laid.push(night, i) };
         match night.moments.get(i).map(|m| &m.what) {
             Some(Event::Said { by, to, pieces, line }) => {
@@ -428,7 +461,11 @@ impl Acting {
                 self.told(night, &mut parts, i, *of, *to, &[words], past);
             }
             Some(Event::Did { beat, who, .. }) => {
-                let word = night.script().beats[*beat].does.clone();
+                let mut word = night.script().beats[*beat].does.clone();
+                if let Some(k) = seat(*who).filter(|k| was[*k] != self.gone[*k]) {
+                    word = if self.gone[k] { "goes" } else { "back" }.into();
+                    did[k] = true;
+                }
                 let after = night.moments[i + 1..now.moment.min(night.moments.len()).max(i + 1)].iter();
                 // Of several things clicked away only the last one is still played.
                 let late = past && after.clone().any(|m| matches!(&m.what, Event::Did { who: w, .. } if w == who));
@@ -487,12 +524,43 @@ impl Acting {
             None if !past => self.wait(night, &mut parts),
             None => {}
         }
+        for k in 0..2 {
+            let speaks =
+                matches!(night.moments.get(i).map(|m| &m.what), Some(Event::Said { by, .. }) if *by == BOTH[k]);
+            if self.gone[k] == was[k] || did[k] || past {
+                continue;
+            }
+            // Nobody has written how they come back. They do.
+            let word = if speaks { "hurries" } else { "back" };
+            if !self.gone[k] {
+                self.does(&mut parts, k, word, &self.scene(night, i));
+            }
+        }
+        // Whoever has said that they go is on their way while you still say it for them.
+        let leaves = |k: usize| !self.gone[k] && gone(night, i + 1)[k] && i + 1 < night.moments.len();
+        if !past && matches!(night.moments.get(i).map(|m| &m.what), Some(Event::Told { .. })) {
+            for k in (0..2).filter(|k| leaves(*k)) {
+                if parts[k].doubt.is_none() {
+                    self.does(&mut parts, k, "rises", &self.scene(night, i));
+                }
+            }
+        }
+        for (p, _) in parts.iter_mut().zip(self.gone).filter(|(p, gone)| *gone || p.actor.away) {
+            (p.doubt, p.held, p.free) = (None, i64::MIN, i64::MIN);
+            p.due.clear();
+            p.heed.clear();
+        }
         self.parts = Some(parts);
     }
 
     /// Somebody does something, now or as soon as they have been seen to doubt you. When that is.
     fn does(&self, parts: &mut [Part; 2], k: usize, word: &str, scene: &Scene) -> i64 {
-        let start = parts[k].ready(self.print);
+        let turns = TURNS.contains(&word);
+        let start = if turns { self.print } else { parts[k].ready(self.print) };
+        if !turns && parts[k].actor.away && !self.gone[k] {
+            // Nobody writes on a table that is behind them.
+            self.do_it(parts, k, "hurries", scene);
+        }
         if start > self.print {
             parts[k].next = Some((start, word.to_string(), *scene));
         } else {
@@ -508,9 +576,26 @@ impl Acting {
             p.actor.sit = 1;
             p.next_sit = print + 260;
         }
+        if BOTH[k] == Who::Inspector && word == "pencil_down" {
+            // And somebody who has laid it down leaves it there.
+            p.actor.sit = 0;
+            p.next_sit = print + 200;
+        }
         p.next = None;
         p.due.clear();
-        p.actor.perform(print, word, scene);
+        if word == "glance" {
+            // Eyes that rest on you already cannot glance at you. They go down first.
+            let t = (print as f64 / PRINTS as f64 - self.begun).max(0.0) as f32;
+            let on_you = print < p.held || p.looks.iter().rfind(|l| l.0 <= t).is_some_and(|l| l.1.at == At::You);
+            p.held = p.held.min(print);
+            if on_you {
+                p.looks = vec![(0.0, look(At::Hands, 0.5))];
+                p.next = Some((print + 7, word.to_string(), *scene));
+                return;
+            }
+        }
+        let there = word == "goes" && p.actor.doing("rises") && p.actor.round() > 0.6;
+        p.actor.perform(print, if there { "lifts" } else { word }, scene);
         // The other one sees it, unless it is only a look.
         let small = ["glance", "stare", "watch_mouth", "look_across", "look_down", "look_paper", "smile", "freeze"];
         if !small.contains(&word) {
@@ -587,7 +672,19 @@ impl Acting {
         p.line = Some(plan);
         // --- who listens
         let o = &mut parts[1 - k];
-        let mut looks = vec![(0.0, look(At::Other, 0.95))];
+        let watch = look(At::Other, 0.95);
+        let mut looks = vec![(0.0, watch)];
+        // Nobody sits through a long line like a photograph. Something small every few seconds, never the hands.
+        let mut t = o.dice.within(2.6, 4.2);
+        while t < seconds - 1.6 {
+            if o.dice.chance(0.4) {
+                looks.push((t, look(if o.dice.chance(0.6) { At::Hands } else { At::Paper }, 0.45)));
+                looks.push((t + o.dice.within(0.7, 1.2), watch));
+            } else {
+                o.heed.push((print + prints(t), heeding(&mut o.dice)));
+            }
+            t += o.dice.within(2.6, 4.6);
+        }
         looks.push((seconds + 0.12, look(At::You, 0.75)));
         o.looks = looks;
         // They do not know the words, but they know a voice.
@@ -636,6 +733,12 @@ impl Acting {
                     t += p.dice.within(2.5, 5.0);
                 }
             }
+            // The one it is meant for hangs on your words.
+            let mut t = p.dice.within(2.6, 4.2);
+            while j == k && !past && t < seconds - 1.6 {
+                p.heed.push((print + prints(t), heeding(&mut p.dice)));
+                t += p.dice.within(2.6, 4.6);
+            }
             if j == k && !answer {
                 // To whoever said it, once it is understood.
                 looks.push((seconds * 0.96, look(At::Other, 0.8)));
@@ -665,6 +768,10 @@ impl Acting {
             } else if j == k && !past && p.dice.chance(0.45) {
                 p.due.push((at, Score::new(0.8).body(0.0, 0.2, l_nod(4.0)).body(0.25, 0.35, Z)));
             }
+        }
+        // First the one it was said to. What the other one makes of it is a second thing to see.
+        if parts.iter().all(|p| p.doubt.is_some()) {
+            parts[1 - k].doubt.as_mut().unwrap().0 += AFTER;
         }
     }
 
@@ -746,11 +853,29 @@ impl Acting {
         for (k, p) in parts.iter_mut().enumerate() {
             let who = BOTH[k];
             p.rest.step(who, print, heart(night.mind(who), who, self.moment as u32));
+            // --- they have their back to you
+            let moving = TURNS.iter().any(|w| p.actor.doing(w) || p.next.as_ref().is_some_and(|n| n.1 == *w));
+            if !moving {
+                p.actor.behind(print, self.gone[k]);
+            }
+            let away = p.actor.away;
+            if away {
+                p.due.clear();
+                p.heed.clear();
+                p.held = i64::MIN;
+                if !p.actor.busy(Rank::Idle) && p.actor.at_rest() && print >= p.next_idle {
+                    p.last_idle = (p.last_idle.min(100) + 1 + p.dice.below(4)) % 6;
+                    let s = stove::busy(p.last_idle, &mut p.dice, who);
+                    p.next_idle = print + prints(s.len + p.dice.within(0.8, 4.0));
+                    p.actor.play(print, Rank::Idle, s);
+                }
+            }
             // --- they do not believe you
             if let Some((_, much, long)) = p.doubt.filter(|d| d.0 <= print) {
                 p.doubt = None;
                 (p.free, p.held) = (print + BEAT, print + long);
                 p.due.clear();
+                p.heed.clear();
                 p.actor.pause(print);
                 p.actor.play(print, Rank::Answer, suspicion(who, much));
             }
@@ -761,13 +886,19 @@ impl Acting {
             if let Some((_, s)) = due.into_iter().last() {
                 p.actor.play(print, Rank::Answer, s);
             }
+            if let Some(n) = p.heed.iter().position(|d| d.0 <= print) {
+                let (_, s) = p.heed.remove(n);
+                if !p.actor.busy(Rank::Idle) {
+                    p.actor.play(print, Rank::Idle, s);
+                }
+            }
             // --- the mouth
             let mouth = p.line.as_ref().and_then(|l| {
                 talk::mouth(now.speech.as_ref().filter(|_| self.moment == now.moment), l, t, 1.0 / PRINTS, p.shut)
             });
             p.shut = mouth.map(|m| m.open).unwrap_or(0.0);
             // Who listens listens with the whole body: no hands, no other way to sit, and the lips closed.
-            let quiet = mouth.is_none() && !p.actor.busy(Rank::Talk) && !words && print >= p.free;
+            let quiet = !away && mouth.is_none() && !p.actor.busy(Rank::Talk) && !words && print >= p.free;
             // --- by themselves
             if quiet && p.actor.at_rest() && !p.actor.busy(Rank::Idle) {
                 self.settle(p, who, print);
@@ -786,6 +917,9 @@ impl Acting {
             let mut gaze = planned.unwrap_or(p.looks.first().map(|l| l.1).unwrap_or(look(At::Other, 0.8)));
             if print < p.held && !words {
                 gaze = look(At::You, 0.85);
+            }
+            if away {
+                gaze = look(stove::work(who), 0.95);
             }
             let paper =
                 lies.unwrap_or(if who == Who::Inspector { room::pad_at(self.lines) } else { vec3(1.0, 0.0, 9.0) });
@@ -879,7 +1013,11 @@ impl Acting {
         let steam = heat(night, self.moment, clock);
         let drift = if steam > 0.0 { (print / 4) as f32 * 4.0 / PRINTS * 0.55 % 64.0 } else { 0.0 };
         let reel = self.reel;
+        let her = &parts[1].actor;
+        let (water, on_stove) = (her.tap, !her.has(Kind::Kettle));
         let f = Frame {
+            water,
+            on_stove,
             pose,
             things,
             tape,
@@ -905,6 +1043,39 @@ impl Acting {
     }
 }
 
+/// The gestures in which somebody turns their back or comes round again.
+const TURNS: [&str; 5] = ["goes", "rises", "lifts", "back", "hurries"];
+
+/// Whether whoever does this turns their back with it, or comes round.
+fn turns(night: &Night, b: &Beat) -> Option<bool> {
+    let b = b.of.map(|p| &night.script().beats[p]).unwrap_or(b);
+    b.then.iter().rev().find_map(|e| if let Effect::Turn { away } = e { Some(*away) } else { None })
+}
+/// Who has their back to the table in moment `i`: from when the night says so until it says otherwise. Nobody speaks
+/// with their back to you.
+fn gone(night: &Night, i: usize) -> [bool; 2] {
+    if i >= night.moments.len() && night.current.is_some() {
+        return BOTH.map(|w| night.mind(w).away);
+    }
+    let mut o = [false; 2];
+    for m in night.moments.iter().take(i + 1) {
+        match &m.what {
+            Event::Did { beat, who, .. } => {
+                if let (Some(k), Some(away)) = (seat(*who), turns(night, &night.script().beats[*beat])) {
+                    o[k] = away;
+                }
+            }
+            Event::Said { by, .. } => {
+                if let Some(k) = seat(*by) {
+                    o[k] = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    o
+}
+
 /// When the lamp on the tower goes on, by the clock on the wall: four minutes late.
 const TOWER: f32 = 21.0 * 60.0 + 4.0;
 /// How hot the kettle is. It has been standing there all evening. Filled, it takes ten minutes, and it cools slowly.
@@ -912,12 +1083,17 @@ fn heat(night: &Night, upto: usize, clock: f32) -> f32 {
     let mut filled: Option<f32> = None;
     for m in night.moments.iter().take(upto + 1) {
         if let Event::Did { beat, who: Who::Inspector, .. } = m.what {
-            if night.script().beats[beat].does == "kettle" {
+            let b = &night.script().beats[beat];
+            // Where she turns her back it is on the stove again when she turns round.
+            if b.does == "kettle" || turns(night, b).is_some() {
                 filled = Some(m.clock as f32);
             }
         }
     }
     let Some(t) = filled else { return 0.3 };
+    if gone(night, upto)[1] {
+        return 0.0;
+    }
     let on = clock - t;
     let h = if on < 10.0 { ((on - 2.0) / 8.0).max(0.0) } else { (1.0 - (on - 16.0).max(0.0) / 30.0).max(0.3) };
     // In steps, or every minute would be another line.
@@ -1021,6 +1197,17 @@ fn heavy(k: f32) -> Score {
     };
     Score::new(3.4).eyes(0.3, At::Nowhere, 0.5).eyes_free(2.0).body(0.0, 0.7, l).body(2.4, 0.9, Z)
 }
+/// Listening: the head to one side, a little nearer, or slowly up and down once.
+fn heeding(d: &mut Dice) -> Score {
+    let side = if d.chance(0.5) { 1.0 } else { -1.0 };
+    let long = d.within(1.3, 2.4);
+    let l = match d.below(3) {
+        0 => Look { roll: 6.0 * side, neck: [2.0, side], lid: [-0.12; 2], brow_in: [-0.25; 2], ..Z },
+        1 => Look { lean: [4.0, 0.0], neck: [4.0, 0.0], lid: [0.10; 2], brow_out: [0.25; 2], ..Z },
+        _ => return Score::new(1.3).body(0.0, 0.33, l_nod(6.0)).body(0.4, 0.5, Z),
+    };
+    Score::new(long + 0.7).body(0.0, 0.4, l).body(long, 0.6, Z)
+}
 /// That does not go with what was there before. One brow says it.
 fn puzzled() -> Score {
     let l = Look {
@@ -1039,9 +1226,22 @@ fn puzzled() -> Score {
 }
 /// Was that all? Was that what was said? Everything stops, the head comes up and round to you, one brow goes up
 /// and stays there for as long as it takes to be seen. Then they go on, and some of it stays.
-fn suspicion(who: Who, k: f32) -> Score {
+pub fn suspicion(who: Who, k: f32) -> Score {
     let d = mood(who, Mood::Doubt).less(&mood(who, Mood::Patience));
-    let d = Look { press: d.press.max(0.3), jaw: 0.0, ..d };
+    // The side towards the lamp is the one that is seen: there the brow goes up, and the eye under it is open.
+    // His brows are heavier: as high as hers there would be more brow than eye.
+    let (inner, outer, lid) = if who == Who::Prisoner { (0.05, 1.0, 0.3) } else { (0.4, 1.7, 0.35) };
+    let d = Look {
+        press: d.press.max(0.3),
+        jaw: 0.0,
+        brow_in: [inner, -1.1],
+        frown: 0.1,
+        brow_out: [outer, -0.8],
+        lid: [lid, -0.35],
+        lower: [0.0, -0.3],
+        corner: [-0.9, 0.3],
+        ..d
+    };
     let full = BEAT as f32 / PRINTS;
     Score::new(3.4)
         .fixed()
