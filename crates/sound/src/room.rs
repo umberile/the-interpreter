@@ -301,7 +301,7 @@ fn one(which: Noises, take: u32) -> Vec<f32> {
     let bowl = [(1480.0 * vary, 26.0, 0.5), (2870.0 * vary, 45.0, 0.35), (640.0, 120.0, 0.4), (170.0, 45.0, 1.0)];
     let wood = [(185.0 * vary, 55.0, 1.0), (430.0 * vary, 90.0, 0.55), (1150.0, 320.0, 0.25)];
     let iron = [(330.0 * vary, 22.0, 1.0), (870.0 * vary, 26.0, 0.7), (2130.0, 38.0, 0.45), (3520.0, 60.0, 0.3)];
-    
+
     let mut out;
     let level = match which {
         Noises::RecorderOn => {
@@ -696,7 +696,8 @@ impl Air {
         let wind = (self.wind[0].run(w) + 0.5 * self.wind[1].run(w)) * self.gust * self.gust;
         // A wall clock, a tick and a tock.
         let beat = t % RATE as u64;
-        let tick = if beat < 60 { self.n.next() * if (t / RATE as u64).is_multiple_of(2) { 1.0 } else { 0.72 } } else { 0.0 };
+        let tick =
+            if beat < 60 { self.n.next() * if (t / RATE as u64).is_multiple_of(2) { 1.0 } else { 0.72 } } else { 0.0 };
         let c = self.clock[0].run(tick) + 0.6 * self.clock[1].run(tick) + 0.5 * self.clock[2].run(tick);
         // The motor winds up and runs down.
         let goal = self.key.unwrap_or(self.tape) as u8 as f32;

@@ -249,16 +249,19 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
         "folder" if his => &[],
         "folder" => &[(Page, 0.48), (Folder, 2.88)],
         "slide" => {
-            let thing = [
-                (&["cup", "glass", "water"][..], CupSlide),
-                (&["bowl"], BowlSlide),
-                (&["tin"], Tin),
-                (&["spoon"], Spoon),
-                (&["bread", "piece", "crumb"], Bread),
-            ];
-            match thing.iter().find(|t| has(t.0)) {
-                Some((_, CupSlide)) => &[(CupSlide, 0.58)],
-                Some((_, n)) => return Some(n.after(if his { 1.17 } else { 0.97 })),
+            // What the sentence names first is what is moved.
+            let thing = text.split(|c: char| !c.is_alphanumeric()).find_map(|w| match w {
+                "cup" | "glass" | "water" => Some(CupSlide),
+                "bowl" | "soup" => Some(BowlSlide),
+                "tin" | "lid" => Some(Tin),
+                "spoon" => Some(Spoon),
+                "shoes" => Some(Shoe),
+                "bread" | "piece" | "crumbs" => Some(Bread),
+                _ => None,
+            });
+            match thing {
+                Some(CupSlide) => &[(CupSlide, 0.58)],
+                Some(n) => return Some(n.after(if his { 1.17 } else { 0.97 })),
                 None if his => &[(Cloth, 0.3), (Paper, 1.17), (Tap, 2.66)],
                 None => &[(Paper, 0.97), (Tap, 2.46)],
             }
@@ -267,7 +270,10 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
         "fold" => &[(Paper, 0.95), (Paper, 1.57), (Paper, 1.98), (Paper, 2.45)],
         "pencil_down" if his => &[(Tap, 0.3)],
         "pencil_down" => &[(PencilDown, 0.26)],
+        "tap" if has(&["knock"]) => &[(Knock, 0.5), (Knock, 1.0), (Knock, 1.5)],
         "tap" => &[(Tap, 0.5), (Tap, 1.0), (Tap, 1.5)],
+        "hide_hands" => &[(Cloth, 0.65)],
+        "rub_knee" => &[(Cloth, 0.8), (Cloth, 1.35), (Cloth, 1.9), (Cloth, 2.45)],
         "lean_in" | "lean_back" => &[(Chair, 0.12)],
         "sit_up" => &[(Chair, 0.08)],
         "shift" => &[(Chair, 0.05), (Chair, 0.7)],
@@ -275,6 +281,10 @@ fn hands(does: &str, who: Who, text: &str) -> Option<Noises> {
         "drink" => &[(CupSlide, 0.38), (Sip, 1.28), (Cup, 2.97)],
         "eat" => &[(Cloth, 0.3), (Bite, 1.55), (Chew, 2.1), (Chew, 2.46), (Chew, 2.82), (Chew, 3.18), (Chew, 3.54)],
         "kettle" if his => &[],
+        // An old house: the pipes answer the tap.
+        "kettle" if has(&["pipes knock"]) => {
+            &[(KettleUp, 1.28), (KettleDown, 2.32), (Fist, 3.1), (Fist, 3.32), (Fist, 3.9)]
+        }
         "kettle" => &[(KettleUp, 1.28), (KettleDown, 2.32)],
         "pour" if his => &[(KettleUp, 0.45), (Pour, 1.95), (KettleDown, 4.85)],
         "pour" => &[(KettleUp, 1.15), (Pour, 3.3), (KettleDown, 6.45)],
@@ -351,6 +361,16 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
             let part = |piece| Part { piece, tongue: tongue(*by), how: own(piece, mood) };
             // Said to you alone, and so more quietly.
             let loud = if *to == Who::Interpreter { 0.72 } else { 1.0 };
+            // Something to eat is put on the table while it is spoken of.
+            let offers = |e: &Event| match e {
+                Event::Said { by: Who::Inspector, pieces, .. } => {
+                    pieces.iter().any(|p| p.words.contains("There\u{2019}s bread") || p.words.contains("some bread"))
+                }
+                _ => false,
+            };
+            if offers(&night.moments[i].what) && !night.moments[..i].iter().any(|m| offers(&m.what)) {
+                cues.push(Cue::Noise { which: Noises::Bread.after(0.97), take, pan: seat(*by) * 0.5 });
+            }
             speak(night, *by, &pieces.iter().map(part).collect::<Vec<_>>(), loud, cues)
         }
         Event::Told { to, picks, pieces, quiet, .. } => {
@@ -378,14 +398,23 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
             cues.push(Cue::Tape(*on));
             None
         }
-        Event::Shown { by, .. } => {
-            if let Some(n) = hands("slide", *by, "") {
+        Event::Shown { by, item } => {
+            // A note about a tin is a sheet of paper.
+            let title = night.script().items[*item].title.as_str();
+            let sheet = ["note", "page", "receipt", "slip", "letter"].iter().any(|w| title.contains(w));
+            if let Some(n) = hands("slide", *by, if sheet { "" } else { title }) {
                 cues.push(Cue::Noise { which: n.after(stare(night, *by, i)), take, pan: seat(*by) * 0.5 });
             }
             None
         }
         Event::Did { who, beat, text } => {
-            if let Some(n) = hands(&night.script().beats[*beat].does, *who, text) {
+            let does = night.script().beats[*beat].does.as_str();
+            // What is pushed over the table comes only now.
+            let next = night.moments.get(i + 1).map(|m| &m.what);
+            if does == "slide" && matches!(next, Some(Event::Shown { by, .. }) if by == who) {
+                return None;
+            }
+            if let Some(n) = hands(does, *who, text) {
                 cues.push(Cue::Noise { which: n.after(stare(night, *who, i)), take, pan: seat(*who) * 0.8 });
             }
             None

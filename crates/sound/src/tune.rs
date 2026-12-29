@@ -86,9 +86,10 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
             _ => None,
         };
         if let Some(ending) = ending
-            && !words.is_empty() {
-                out.push(Phrase { words: std::mem::take(&mut words), ending });
-            }
+            && !words.is_empty()
+        {
+            out.push(Phrase { words: std::mem::take(&mut words), ending });
+        }
     }
     if !words.is_empty() {
         out.push(Phrase { words, ending: End::Full });
@@ -299,9 +300,12 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
             let mut heart = s.heart;
             // The same sound at the end of one word and the start of the next is said once.
             if let Some(b) = l.last_mut()
-                && b.sounds.last() == sounds.first() && b.sounds.len() > b.heart + 1 && heart > 0 {
-                    b.sounds.pop();
-                }
+                && b.sounds.last() == sounds.first()
+                && b.sounds.len() > b.heart + 1
+                && heart > 0
+            {
+                b.sounds.pop();
+            }
             if sounds.is_empty() {
                 sounds.push("@");
                 heart = 0;
@@ -333,9 +337,11 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
             w = 1.25;
         }
         if let Some(b) = before
-            && i - b < 2 && !last {
-                w = w.min(if l[i].name { 1.0 } else { 0.3 });
-            }
+            && i - b < 2
+            && !last
+        {
+            w = w.min(if l[i].name { 1.0 } else { 0.3 });
+        }
         if w > 0.5 {
             before = Some(i);
         }
