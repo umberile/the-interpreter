@@ -48,6 +48,10 @@ pub enum Handling {
     /// It is there from now on, at this place.
     Bring(Kind, [f32; 3]),
     Gone(Kind),
+    /// The whole body turns its back to the table, or comes round again, in so many seconds. It lasts.
+    Turned(bool, f32),
+    /// The water runs, or stops.
+    Tap(bool),
 }
 
 /// A pencil from its two ends.

@@ -182,7 +182,8 @@ pub fn step(
         let from = limbs[s].hand;
         let first = limbs[s].key != orders[s].key;
         if first {
-            limbs[s].via = round(p, pose, s, &from, &goals[s]);
+            // With the back to the table nothing of the table is in the way.
+            limbs[s].via = if pose.twist.abs() > 90.0 { vec![] } else { round(p, pose, s, &from, &goals[s]) };
         } else if !limbs[s].via.is_empty() && limbs[s].there(print) >= 1.0 {
             limbs[s].via.remove(0);
         } else {
@@ -217,7 +218,7 @@ pub fn step(
             let mut best = (f32::MAX, Vec3::ZERO);
             for up in [0.0, 2.5, 5.0, 8.0, 12.0, 17.0] {
                 for (x, z) in [(0.0, 0.0), (0.0, 5.0), (0.0, 10.0), (0.0, -5.0), (5.0, 3.0), (-5.0, 4.0), (9.0, 6.0)] {
-                    way.lift = vec3(x * out, base + up, z);
+                    way.lift = solid.round * vec3(x * out, base + up, z);
                     let mut c = up * 0.25 + up * up * 0.03 + (x * x + z * z) * 0.03;
                     for k in 1..=7 {
                         let n = prints * k as f32 / 8.0;

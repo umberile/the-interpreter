@@ -17,11 +17,15 @@ pub struct Solid<'a> {
     cups: Vec<(Vec3, f32, f32)>,
     spine: Mat4,
     skull: Mat4,
+    /// How far the whole person has turned on the chair, beyond what a trunk turns: the elbows come along.
+    pub round: Quat,
 }
 
 impl<'a> Solid<'a> {
     pub fn new(p: &'a Person, pose: &Pose) -> Solid<'a> {
-        Solid { p, cups: vec![], spine: p.spec.spine(pose).inverse(), skull: p.spec.skull(pose).inverse() }
+        let far = pose.twist - pose.twist.clamp(-60.0, 60.0);
+        let round = Quat::from_rotation_y(far.to_radians());
+        Solid { p, cups: vec![], spine: p.spec.spine(pose).inverse(), skull: p.spec.skull(pose).inverse(), round }
     }
     /// Mind the cups on the table, all but the one that is being reached for.
     pub fn with_cups(mut self, but: Option<Who>) -> Solid<'a> {
@@ -154,6 +158,7 @@ pub fn elbow(p: &Person, solid: &Solid, shoulder: Vec3, h: &Hand, side: usize, w
         (true, 0) => vec3(0.3, -0.5, -0.4),
         (true, _) => vec3(-0.8, -0.5, 0.4),
     }));
+    let wish = solid.round * wish;
     let base = (wish - dn * wish.dot(dn)).normalize_or(Vec3::NEG_Y);
     let fz = h.turn * Vec3::Z;
     // Nobody needs to know exactly how bad a place is that is worse than `most`: the trunk takes the longest.

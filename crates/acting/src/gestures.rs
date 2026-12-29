@@ -11,6 +11,7 @@ use crate::look::Look;
 use crate::room;
 use crate::score::{At, Gaze, Pace, Score};
 use crate::shape::*;
+use crate::stove;
 use crate::things::{Handling::*, Kind};
 use glam::{Vec3, vec3};
 use interp_sim::Who;
@@ -135,7 +136,7 @@ fn pour(s: &Scene, c: Score, t: f32) -> (Score, f32) {
     let look = Look { lean: [3.0, 0.0], pitch: 5.0, neck: [3.0, 0.0], lid: [-0.1; 2], press: 0.3, ..Z };
     let full = Look { lean: [3.0, 1.0], pitch: 7.0, roll: 4.0, press: 0.5, shoulder: [0.0, 4.0], ..look };
     let c = c
-        .eyes(t, At::Spot(cup + vec3(0.0, room::cup_size(s.who).1, 0.0)), 0.75)
+        .eyes(t, At::Spot(left(s.who, cup) + vec3(0.0, room::cup_size(s.who).1, 0.0)), 0.75)
         .body(t, 0.7, look)
         .hand(NEAR, t, 0.95, at(0.0))
         .thing(t + 1.2, Turn(Kind::Kettle, room::TIPPED + 0.08, 0.45))
@@ -181,7 +182,7 @@ fn slide_cup(s: &Scene) -> Score {
     let (from, to) = (left(s.who, room::cup(owner)), left(s.who, p.to.w_axis.truncate()));
     let you = (to - from).length() > 10.0;
     let c = Score::new(1.0)
-        .eyes(0.0, At::Spot(room::cup(owner)), 0.5)
+        .eyes(0.0, At::Spot(left(s.who, room::cup(owner))), 0.5)
         .body(0.0, 0.4, Look { lean: [4.0, 1.0], pitch: 4.0, press: 0.3, ..Z })
         .hand(side, 0.0, 0.42, round(from))
         .thing(0.5, Take(kind, side))
@@ -243,6 +244,9 @@ pub fn take_pencil(s: &Scene) -> Score {
         .body(0.0, 0.3, Look { pitch: 5.0, ..Z })
         .body(0.45, 0.3, Z)
 }
+
+/// Words that are not for the content files. The night chooses them itself.
+pub const MORE: &[&str] = &["goes", "rises", "lifts", "back", "hurries"];
 
 pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
     let f = face(s.who);
@@ -1758,7 +1762,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .thing(1.2, Take(Kind::Kettle, NEAR));
             // Round her side first, low. Straight from there to the cup the elbow comes over the top.
             let side = on(On::Room, BAIL, vec3(-57.0, 17.0, 9.0), [0.80, -0.10, -0.60], [0.0, 1.0, 0.0], GRIP);
-            let c = c.hand(NEAR, 1.4, 0.6, side).eyes(1.4, At::Spot(room::cup(s.who)), 0.6).body(1.5, 0.7, Z);
+            let c =
+                c.hand(NEAR, 1.4, 0.6, side).eyes(1.4, At::Spot(left(s.who, room::cup(s.who))), 0.6).body(1.5, 0.7, Z);
             let (c, t) = pour(s, c, 2.05);
             c.hand(NEAR, t, 1.1, k)
                 .body(t, 0.8, away)
@@ -2033,6 +2038,12 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 Pace::Late,
             )
             .body(2.3, 0.8, Z),
+        // Not for the content files: what the night makes of a word and its text.
+        "goes" => stove::goes(s),
+        "rises" => stove::rises(s),
+        "lifts" => stove::lifts(s),
+        "back" => stove::back(s),
+        "hurries" => stove::hurries(s),
         _ => return None,
     })
 }

@@ -12,6 +12,8 @@ pub const YOUR_MOUTH: Vec3 = vec3(0.0, 35.0, 166.0);
 pub fn window(who: Who) -> Vec3 {
     if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 108.0) }
 }
+/// The clock on the wall, over her head to the left.
+pub const CLOCK: Vec3 = vec3(29.0, 46.5, -119.0);
 /// The rim of the hanging lamp, and the middle of its shade.
 pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
 pub const LAMP_RADIUS: f32 = 9.3;

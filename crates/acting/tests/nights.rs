@@ -551,10 +551,8 @@ fn a_paper_lands_where_it_stays() {
     assert!(landed >= 16, "only {landed} things");
 }
 
-/// The nights that people will play, all of what is written, asked for as the game asks. Failures name a number, never
-/// a word of it: whoever reads a log may want to play.
-#[test]
-fn every_written_night_is_played() {
+/// Everything that is written. Failures name a number, never a word of it: whoever reads a log may want to play.
+fn written() -> Arc<Script> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
     let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
         .unwrap()
@@ -566,7 +564,13 @@ fn every_written_night_is_played() {
     let pairs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
     let (script, problems) = parse(&pairs);
     assert!(problems.is_empty(), "{} problems in the writing", problems.len());
-    let script = Arc::new(script);
+    Arc::new(script)
+}
+
+/// The nights that people will play, asked for as the game asks.
+#[test]
+fn every_written_night_is_played() {
+    let script = written();
     for (n, b) in script.beats.iter().enumerate() {
         assert!(b.does.is_empty() || GESTURES.contains(&b.does.as_str()), "nobody knows how to do what beat {n} says");
     }
@@ -600,6 +604,96 @@ fn every_written_night_is_played() {
     });
     assert!(all.iter().map(|a| a.0).sum::<usize>() >= 24, "nothing is ever put on the table");
     assert!(all.iter().any(|a| a.1 > 0), "the lamp on the tower never goes on");
+}
+
+/// Whoever turns their back shows it for as long as the night says so: while the other one whispers, while the player
+/// thinks for minutes, however fast somebody clicks, and in a night that is opened there. The water runs until the
+/// night turns them round again.
+#[test]
+fn a_back_that_is_turned_stays_turned() {
+    let script = written();
+    let back = |night: &Night, upto: usize| {
+        let turn = |m: &interp_sim::Moment| -> Option<bool> {
+            let Event::Did { beat, who: Who::Inspector, .. } = m.what else { return None };
+            let b = &night.script().beats[beat];
+            let then = &b.of.map_or(b, |p| &night.script().beats[p]).then;
+            then.iter().find_map(|e| if let Effect::Turn { away } = e { Some(*away) } else { None })
+        };
+        night.moments.iter().take(upto + 1).filter_map(turn).last().unwrap_or(false)
+    };
+    let run = |seed: u64| {
+        let hurry = [0.0, 0.5, 3.0][seed as usize % 3];
+        let mut r = Rehearsal::new(script.clone(), PLAYERS[seed as usize % 5], seed, hurry, false);
+        let (mut since, mut last, mut before) = ((false, 0), 0, None::<[Pose; 2]>);
+        let (mut seen, mut opened, mut wrong) = (0, 0, vec![]);
+        while let Some(f) = r.next() {
+            if f.print == last {
+                continue;
+            }
+            let (print, pose, water, stands) = (f.print, f.pose, f.water, f.on_stove);
+            last = print;
+            let away = back(&r.night, r.moment);
+            if away != since.0 {
+                since = (away, print);
+            }
+            let (now, long) = (pose[1].twist.abs(), print - since.1);
+            let mut no = |ok: bool, what: &str| {
+                if !ok {
+                    wrong.push(format!("night {seed}, moment {}, {long} prints after: {what}", r.moment));
+                }
+            };
+            if away {
+                seen += 1;
+                no(long < 18 || now > 110.0, "she is not turned");
+                no(long < 38 || water, "the water does not run");
+                no(long < 18 || !stands, "the kettle is on the stove");
+                if r.moment == r.night.moments.len() && opened < 3 {
+                    opened += 1;
+                    let mut late = Acting::new(seed);
+                    for s in [0.0, 0.3, 9.0, 60.0, 61.0, 600.0] {
+                        let v = late.view(&Now { night: &r.night, moment: r.moment, since: s, speech: None });
+                        let (now, here) =
+                            (v.people[1].twist.abs(), v.room.things[interp_stage::Thing::Kettle as usize]);
+                        no(now > 110.0 && late.water() && !late.on_stove(), "a night opened there shows her face");
+                        let far = here.unwrap().at.w_axis.truncate().distance(interp_acting::room::KETTLE);
+                        no(far > 15.0, "the kettle is on the stove and not");
+                    }
+                }
+            } else if since.1 > 0 {
+                no(long < 48 || now < 60.0, "she does not come back");
+                no(!(24..70).contains(&long) || !water, "the water still runs");
+                no(!(24..48).contains(&long) || stands, "the kettle is not on the stove");
+            }
+            // And none of it jumps or goes through anybody.
+            if since.1 > 0 && (away || long < 70) || r.acting.actors().unwrap()[1].away {
+                let a = r.acting.actors().unwrap()[1];
+                let m = measure(a, before.as_ref().map(|b| &b[1]));
+                let two = |x: [f32; 2]| x[0].max(x[1]);
+                for (what, x, most) in [
+                    ("hand in hand", m.hands, 2.7),
+                    ("head", m.head, 28.0),
+                    ("in the table", two(m.table), 3.0),
+                    ("in the body", two(m.body), 2.2),
+                    ("wrist", two(m.wrist), 12.6),
+                    ("fingertip", two(m.tip), 22.0),
+                    ("elbow", two(m.elbow), 20.0),
+                    ("bend", two(m.bend), 88.0),
+                    ("too short", two(m.short), 0.6),
+                ] {
+                    no(x <= most, &format!("{what} {x:.1} {:?} {:?} {:?}", a.playing(), m.bend, m.body));
+                }
+            }
+            before = Some(pose);
+        }
+        (seen, opened, wrong)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || [0, 1, 2].map(|k| run(t + 3 * k)))).collect();
+        h.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let wrong: Vec<_> = all.iter().flat_map(|a| a.2.clone()).collect();
+    assert!(wrong.is_empty(), "{} things\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(all.iter().map(|a| a.0).sum::<i32>() > 200 && all.iter().map(|a| a.1).sum::<i32>() >= 5);
 }
 
 /// Everything the game does with the one way in.

@@ -20,6 +20,7 @@ use draw::*;
 use glam::*;
 use interp_acting::actor::*;
 use interp_acting::gestures::gesture;
+use interp_acting::hold::Person;
 use interp_acting::laid::Push;
 use interp_acting::look::*;
 use interp_acting::measure;
@@ -330,6 +331,33 @@ fn main() {
         return nights(arg[2].parse().unwrap());
     }
     let num = |v: &str, d: f32| std::env::var(v).ok().and_then(|c| c.parse().ok()).unwrap_or(d);
+    if arg[0] == "turn" {
+        // How somebody looks from behind: `turn OUT.png him|her TWIST:LEAN:YAW:PITCH...`, a picture for each.
+        let c = cut([-10.0, 62.0, -14.0, 52.0], cell);
+        let mut v = Press::new(c);
+        let mut cells = vec![];
+        for a in &arg[3..] {
+            let n: Vec<f32> = a.split(':').map(|x| x.parse().unwrap()).collect();
+            let w = [wish(Who::Prisoner), wish(Who::Inspector)];
+            let mut people =
+                [0, 1].map(|i| *Actor::new([Who::Prisoner, Who::Inspector][i], 7, 0, &w[i]).step(0, &w[i]));
+            let l = Look { twist: n[0], lean: [n[1], 0.0], yaw: n[2], pitch: n[3], neck: [16.0, 0.0], ..w[k].base };
+            people[k] = l.pose(who, [0.0; 2], people[k].arm);
+            for s in 0..2 {
+                // Arms hang in front of the trunk, wherever that is.
+                let m = Person::new(who).spec.spine(&people[k]);
+                let x = if s == 0 { 1.0 } else { -1.0 };
+                let arm = &mut people[k].arm[s];
+                arm.wrist = m.transform_point3(vec3(7.0 * x, 6.0, 26.0));
+                arm.fingers = m.transform_vector3(vec3(-0.3 * x, 0.0, 1.0));
+                arm.back = m.transform_vector3(vec3(x, 0.4, 0.0));
+                arm.pole = m.transform_vector3(vec3(x, -0.8, -0.2));
+            }
+            cells.push(v.draw(&seen(people, &[]), c));
+        }
+        let (px, w, h) = sheet(&cells, c, num("COLS", 4.0) as u32, 3);
+        return interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
+    }
     if arg[0] == "night" {
         // Every STEP-th print of a night, both of them.
         let (from, to): (i64, i64) = (arg[2].parse().unwrap(), arg[3].parse().unwrap());
