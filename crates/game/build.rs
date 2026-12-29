@@ -19,7 +19,9 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    // Asked for now and not when this was compiled: a target folder may be shared with another checkout.
+    let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = here.join("../..").canonicalize().unwrap();
     let mut files = vec![];
     collect(&root.join("content"), &mut files);
     if files.is_empty() {
