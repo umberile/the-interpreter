@@ -304,6 +304,7 @@ pub struct HandMesh {
     pub ao: Vec<f32>,
     pub marks: Ribs,
 }
+crate::keep::kept!(HandMesh { raw, w, part, ink, ao, marks });
 pub fn build(s: &HandSpec, h: f32) -> HandMesh {
     let sp = s.clone();
     let f = move |p: Vec3| sculpt(&sp, p);

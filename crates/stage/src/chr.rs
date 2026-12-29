@@ -2,6 +2,7 @@
 //! Character space: origin on the chair at table-top height, facing +z, own left on +x.
 use crate::hand::{self, HandMesh, HandPose, HandSpec};
 use crate::head::{self, Face, mouth_line};
+use crate::keep::Kept;
 use crate::light::{Graph, Plates};
 use crate::rib::Ribs;
 use crate::sdf::*;
@@ -88,6 +89,7 @@ pub(crate) struct Skin {
     pub ao: Vec<f32>,
     pub ink: Vec<[f32; 2]>,
 }
+crate::keep::kept!(Skin { raw, st, ao, ink });
 pub struct Asset {
     pub spec: Spec,
     pub(crate) head: Skin,
@@ -101,6 +103,46 @@ pub struct Asset {
     pub chart: [Vec<u8>; 2],
     pub(crate) plates: Plates,
     pub(crate) marks: [Ribs; 4], // light on the face; gouge marks on coat, on what is under it, on the head, on worn hair
+}
+
+/// Everything but the `Spec`, which is a part of the program.
+impl Asset {
+    pub(crate) fn put(&self, to: &mut Vec<u8>) {
+        let Asset { spec: _, head, morphs, jaw_w, neck_w, hair, torso, under, hand, chart, plates, marks } = self;
+        head.put(to);
+        morphs.put(to);
+        jaw_w.put(to);
+        neck_w.put(to);
+        hair.put(to);
+        torso.put(to);
+        under.put(to);
+        hand.put(to);
+        chart.put(to);
+        plates.put(to);
+        marks.put(to);
+    }
+    pub(crate) fn get(spec: Spec, from: &mut &[u8]) -> Option<Asset> {
+        Some(Asset {
+            spec,
+            head: Kept::get(from)?,
+            morphs: Kept::get(from)?,
+            jaw_w: Kept::get(from)?,
+            neck_w: Kept::get(from)?,
+            hair: Kept::get(from)?,
+            torso: Kept::get(from)?,
+            under: Kept::get(from)?,
+            hand: Kept::get(from)?,
+            chart: Kept::get(from)?,
+            plates: Kept::get(from)?,
+            marks: Kept::get(from)?,
+        })
+    }
+    /// Everything on them that is made of triangles.
+    pub(crate) fn raws(&self) -> Vec<&crate::sdf::Raw> {
+        let skins = [&self.head, &self.torso, &self.under].into_iter().chain(&self.hair).map(|s| &s.raw);
+        let ribs = self.marks.iter().chain([&self.hand.marks]).map(|r| &r.raw);
+        skins.chain(ribs).chain([&self.hand.raw]).collect()
+    }
 }
 
 fn par<T: Send + Default + Clone>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
@@ -194,9 +236,11 @@ impl Asset {
                     reach: f32,
                     hide: &dyn Fn(Vec3) -> bool,
                     st: &(dyn Fn(Vec3, Vec3) -> [f32; 2] + Sync),
-                    ink: &(dyn Fn(Vec3) -> (f32, f32) + Sync)| {
+                    ink: &(dyn Fn(Vec3) -> (f32, f32) + Sync),
+                    work: u32| {
             let mut raw = mesh(lo, hi, h, &g);
             raw.cull(hide);
+            meter.add(work / 2);
             let n = raw.pos.len();
             let ao = par(n, |i| ao(&g, raw.pos[i], raw.nrm[i], reach));
             let st = par(n, |i| st(raw.pos[i], raw.nrm[i]));
@@ -204,6 +248,7 @@ impl Asset {
                 let k = ink(raw.pos[i]);
                 [k.0, k.1]
             });
+            meter.add(work - work / 2);
             Skin { raw, st, ao, ink }
         };
         let none = |_: Vec3| (9.0, 0.0);
@@ -220,8 +265,8 @@ impl Asset {
                 [p.y + 0.9 * (a * 1.3).cos() * ss(-9.0, 4.0, p.y) + 0.16 * p.x, a * 8.0]
             },
             &none,
+            1250,
         );
-        meter.add(60);
         let n = head.raw.pos.len();
         let md = par(n, |i| morph_at(&f, head.raw.pos[i]).to_vec());
         let morphs = (0..NM)
@@ -251,13 +296,21 @@ impl Asset {
                     [an * 9.0, k.length()]
                 },
                 &none,
+                0, // only one of them has it
             )
         });
         let t_st = |p: Vec3, _: Vec3| [p.y * 0.95 + 0.22 * p.x.abs() + 0.1 * p.z, p.x.atan2(p.z + 4.0) * 14.0];
-        let torso =
-            skin(spec.torso, v(-30., -8., -20.), v(30., 34., 24.), 0.40 * q, 3.5, &|p| p.y < -6.0, &t_st, &|p| {
-                (spec.torso_ink)(p)
-            });
+        let torso = skin(
+            spec.torso,
+            v(-30., -8., -20.),
+            v(30., 34., 24.),
+            0.40 * q,
+            3.5,
+            &|p| p.y < -6.0,
+            &t_st,
+            &|p| (spec.torso_ink)(p),
+            750,
+        );
         let under = skin(
             spec.under,
             v(-14., -4., -12.),
@@ -267,16 +320,15 @@ impl Asset {
             &|p| p.y < -6.0 || (spec.torso)(p) < -0.7,
             &t_st,
             &none,
+            200,
         );
-        meter.add(40);
         let hand = hand::build(&spec.hand, 0.18 * q);
-        meter.add(50);
+        meter.add(500);
         let chart = chart(&spec);
-        meter.add(100);
+        meter.add(800);
         let gr = Graph::new(&head.raw);
-        let plates =
-            Plates::bake(&head.raw, &gr, &sc, v(-11., -21., -15.), v(11., 13.5, 13.), FACE_LEVELS, &spec.light_edit);
-        meter.add(170);
+        let (lo, hi) = (v(-11., -21., -15.), v(11., 13.5, 13.));
+        let plates = Plates::bake(&head.raw, &gr, &sc, lo, hi, FACE_LEVELS, &spec.light_edit, &|| meter.add(25));
         let mut marks: [Ribs; 4] = Default::default();
         {
             let [a, b, c, d] = &mut marks;
@@ -285,7 +337,7 @@ impl Asset {
             (spec.head_marks)(c);
             c.tie(&head.raw);
         }
-        meter.add(50);
+        meter.add(150);
         Asset { spec, head, morphs, jaw_w, neck_w, hair, torso, under, hand, chart, plates, marks }
     }
 

@@ -3,6 +3,7 @@
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
 //! WHAT is one of: room, props, moods-left, moods-right, heads-left, heads-right, small-left, small-right, lids-left, lids-right,
 //! hands-left, hands-right, holds-left, holds-right, folder, lamp, turn, nod, lean, speech, sizes, bench.
+//! STAGE_PEOPLE=FILE keeps the sculpted people there, so that the next time is quicker.
 //! STAGE_QUALITY=draft|low|fair|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
 use interp_stage::*;
@@ -60,11 +61,12 @@ fn main() {
     let (w, h) = size.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap();
     let t = Instant::now();
     let format = interp_gfx::wgpu::TextureFormat::Rgba8Unorm;
-    let loading = Stage::start(&gpu, &[format], (w, h), LOWER, Detail::Fixed(q));
+    let people = work::Sculpting::kept_in(std::env::var_os("STAGE_PEOPLE").map(Into::into));
+    let loading = Stage::start_with(&gpu, &[format], (w, h), LOWER, Detail::Fixed(q), people);
     let mut seen = vec![];
     while !loading.ready() {
         seen.push(format!("{:.0}", loading.progress() * 100.0));
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
     let mut st = loading.finish();
     println!("{}: ready in {:.1?}, seen on the way: {}", gpu.name(), t.elapsed(), seen.join(" "));

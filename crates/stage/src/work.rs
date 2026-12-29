@@ -5,10 +5,13 @@ use crate::chr::*;
 use crate::geo::*;
 use crate::hand;
 use crate::hold::{self, Hold};
+use crate::keep;
 use crate::room::{self, Room, Sculpts};
 use crate::{LAMP, View};
 use glam::Vec3;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
@@ -298,25 +301,47 @@ impl Helper {
         self.spare = m;
     }
 }
-/// How far the sculpting has come.
+/// How far the setting up has come: what is done of all there is to do, by how long it usually takes. A unit is about
+/// a fifth of a millisecond.
 #[derive(Default)]
 pub struct Meter {
-    done: std::sync::atomic::AtomicU32,
+    done: AtomicU32,
+    all: AtomicU32,
 }
 impl Meter {
+    /// Both people; the steps in `Asset::build` add up to this.
+    pub const PEOPLE: u32 = 10_000;
+    /// Reading them from the disk.
+    const READING: u32 = 400;
+
+    /// There is so much more to do.
+    pub fn expect(&self, n: u32) {
+        self.all.fetch_add(n, Ordering::Relaxed);
+    }
     pub fn add(&self, n: u32) {
-        self.done.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        self.done.fetch_add(n, Ordering::Relaxed);
     }
+    /// 0 to 1.
     pub fn get(&self) -> f32 {
-        (self.done.load(std::sync::atomic::Ordering::Relaxed) as f32 / Self::ALL as f32).min(1.0)
+        let (done, all) = (self.done.load(Ordering::Relaxed), self.all.load(Ordering::Relaxed));
+        (done as f32 / all.max(1) as f32).min(1.0)
     }
-    /// Thousandths of the whole; the steps in `Asset::build` add up to this.
-    pub const ALL: u32 = 1000;
 }
 
 impl Model {
     pub fn sculpt(meter: &Meter) -> Model {
         Model::spaced(crate::chr::SPACING, meter)
+    }
+    /// The ones in this file, if it is all right.
+    fn kept(file: &Path) -> Option<Model> {
+        let cast = keep::read(&std::fs::read(file).ok()?)?;
+        // Whatever is wrong with it nevertheless must not cost anybody the picture.
+        let whole = move || Model {
+            bodies: [Body::new(&cast[0]), Body::new(&cast[1])],
+            cast: cast.into(),
+            sculpts: Sculpts::new(),
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(whole)).ok()
     }
     /// Coarse people in a fraction of the time, for tests that do not look at faces.
     pub fn rough() -> Model {
@@ -326,7 +351,7 @@ impl Model {
         let one = |s| {
             let a = Asset::build_telling(s, spacing, meter);
             let b = Body::new(&a);
-            meter.add(30);
+            meter.add(50);
             (a, b)
         };
         let ((a, x), (b, y), sculpts) = std::thread::scope(|s| {
@@ -345,19 +370,41 @@ pub struct Sculpting {
 }
 impl Sculpting {
     pub fn start() -> Sculpting {
+        Sculpting::kept_in(None)
+    }
+    /// Take them out of this file, if they are in it. Otherwise sculpt them and put them there for the next time.
+    pub fn kept_in(file: Option<PathBuf>) -> Sculpting {
+        // Somebody who stretches the mesh wants to see that.
+        let file = file.filter(|_| std::env::var_os("LINO_MESH").is_none());
+        let there = file.as_deref().is_some_and(keep::there);
         let meter = Arc::new(Meter::default());
+        meter.expect(if there { Meter::READING } else { Meter::PEOPLE });
         let m = meter.clone();
         let job = std::thread::Builder::new()
             .name("sculptor".into())
-            .spawn(move || Model::sculpt(&m))
+            .spawn(move || {
+                if let Some(kept) = file.as_deref().filter(|_| there).and_then(Model::kept) {
+                    m.add(Meter::READING);
+                    return kept;
+                }
+                if there {
+                    m.expect(Meter::PEOPLE);
+                }
+                let made = Model::sculpt(&m);
+                if let Some(file) = file {
+                    let all = keep::write(&made.cast);
+                    // If it cannot be stored they are sculpted again the next time, and that is all.
+                    let store = move || keep::store(&file, &all).ok();
+                    std::thread::Builder::new().name("keeper".into()).spawn(store).ok();
+                }
+                made
+            })
             .expect("could not start a thread");
         Sculpting { meter, job: Ok(job) }
     }
     /// They are there already.
     pub fn done(people: Arc<Model>) -> Sculpting {
-        let meter = Meter::default();
-        meter.add(Meter::ALL);
-        Sculpting { meter: Arc::new(meter), job: Err(people) }
+        Sculpting { meter: Default::default(), job: Err(people) }
     }
     pub(crate) fn meter(&self) -> Arc<Meter> {
         self.meter.clone()
@@ -391,6 +438,33 @@ mod tests {
     }
     fn wait(h: &mut Helper) -> Got {
         h.take(true)
+    }
+
+    /// Whoever comes back finds them where they were left, and a spoilt file costs nothing but time.
+    #[test]
+    fn people_are_sculpted_once() {
+        let file = std::env::temp_dir().join(format!("interp-people-{}", std::process::id())).join("people.bin");
+        keep::store(&file, &keep::write(&Model::rough().cast)).unwrap();
+        let s = Sculpting::kept_in(Some(file.clone()));
+        assert_eq!(s.meter.all.load(Ordering::Relaxed), Meter::READING);
+        let meter = s.meter();
+        s.finish();
+        assert_eq!(meter.get(), 1.0);
+        assert!(Model::kept(&file).is_some());
+        let mut all = std::fs::read(&file).unwrap();
+        let k = all.len() / 2;
+        all[k] ^= 1;
+        std::fs::write(&file, all).unwrap();
+        assert!(keep::there(&file) && Model::kept(&file).is_none());
+        std::fs::remove_dir_all(file.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_bar_ends_where_the_work_does() {
+        let meter = Meter::default();
+        meter.expect(Meter::PEOPLE);
+        Model::spaced(2.6, &meter);
+        assert_eq!(meter.done.load(Ordering::Relaxed), Meter::PEOPLE);
     }
 
     #[test]

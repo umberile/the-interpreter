@@ -135,6 +135,8 @@ pub struct Raw {
     pub idx: Vec<u32>,
 }
 
+crate::keep::kept!(Raw { pos, nrm, idx });
+
 impl Raw {
     /// Throw away every triangle nobody can ever see (all three corners hidden), and the corners it used.
     pub fn cull(&mut self, hidden: impl Fn(Vec3) -> bool) {

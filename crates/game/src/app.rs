@@ -516,7 +516,7 @@ pub fn pictures(dir: &str) {
     println!("drawing with {}", gpu.name());
     let fonts = fonts();
     let mut painter = Painter::new(&gpu, FORMAT);
-    let mut backdrop = Some(Backdrop::new(&gpu, FORMAT, (1920, 1080), Detail::Fixed(Quality::Medium), None));
+    let mut backdrop = Some(Backdrop::new(&gpu, FORMAT, (1920, 1080), Detail::Fixed(Quality::Medium), None, None));
     backdrop.as_mut().unwrap().wait();
     // Only some of them, when their names are given.
     let only: Vec<String> = std::env::args().skip(3).collect();
@@ -778,7 +778,7 @@ pub fn film(args: &[String]) {
     std::fs::create_dir_all(dir).expect("could not make the folder");
     let (gpu, _) = Gpu::new(|_| None, false).unwrap_or_else(|e| panic!("{e}"));
     let mut painter = Painter::new(&gpu, FORMAT);
-    let mut backdrop = Backdrop::new(&gpu, FORMAT, (w, h), Detail::Fixed(Quality::Medium), None);
+    let mut backdrop = Backdrop::new(&gpu, FORMAT, (w, h), Detail::Fixed(Quality::Medium), None, None);
     backdrop.wait();
     let mut log = String::new();
     let mut last = usize::MAX;

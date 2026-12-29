@@ -84,6 +84,7 @@ impl Screenful {
                 (size.width, size.height),
                 Detail::Auto,
                 old.and_then(Backdrop::cast),
+                Some(save::people()),
             )
         });
         let slow = gpu.adapter.get_info().device_type == DeviceType::Cpu;

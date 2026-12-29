@@ -156,11 +156,14 @@ pub struct Plates {
     n: usize,
     t: Vec<u8>,
 }
+crate::keep::kept!(Plates { n, t });
 pub struct Mix {
     l: [(usize, f32); 4],
 }
 impl Plates {
-    /// `edit` is the carver's hand: it may change the tone of a point once it is known how the lamp stands.
+    /// `edit` is the carver's hand: it may change the tone of a point once it is known how the lamp stands. `one` is
+    /// called whenever one of the plates is finished.
+    #[allow(clippy::too_many_arguments)]
     pub fn bake(
         raw: &Raw,
         g: &Graph,
@@ -169,6 +172,7 @@ impl Plates {
         hi: Vec3,
         levels: (f32, f32),
         edit: &(dyn Fn(Vec3, Vec3, Vec3, f32) -> f32 + Sync),
+        one: &(dyn Fn() + Sync),
     ) -> Plates {
         let vol = Vol::new(lo, hi, 0.36, f);
         let n = raw.pos.len();
@@ -208,6 +212,7 @@ impl Plates {
                         for i in 0..n {
                             out[i] = (x[i].clamp(0.0, 1.0) * 255.0) as u8;
                         }
+                        one();
                     }
                 });
             }

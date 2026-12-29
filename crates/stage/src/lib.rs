@@ -21,6 +21,7 @@ pub mod geo;
 pub mod hand;
 pub mod head;
 pub mod hold;
+mod keep;
 pub mod lay;
 pub mod light;
 pub mod press;
@@ -125,6 +126,9 @@ const MANY: u32 = 150;
 /// What was too much once may have been something else that kept the card busy. It is tried again after this.
 const FORGIVEN: Duration = Duration::from_secs(600);
 
+/// The first print on the meter. With many a driver the programs are not finished until something is drawn with them.
+const FIRST: u32 = 8000;
+
 /// What the passes of a print take on this machine.
 #[derive(Clone, Copy)]
 struct Cost {
@@ -165,7 +169,7 @@ pub struct Loading {
 impl Loading {
     /// 0 to 1.
     pub fn progress(&self) -> f32 {
-        if self.ready() { 1.0 } else { self.meter.get() * 0.96 }
+        if self.ready() { 1.0 } else { self.meter.get().min(0.99) }
     }
     pub fn ready(&self) -> bool {
         self.job.is_finished()
@@ -222,14 +226,14 @@ impl Stage {
         Stage::with(gpu, Sculpting::start().finish())
     }
     pub fn with(gpu: &Gpu, model: Arc<Model>) -> Stage {
-        Stage::on(gpu, model, Press::new(gpu, LAMP, &[]))
+        Stage::on(gpu, model, Press::new(gpu, LAMP, &[], &Meter::default()))
     }
     /// Do everything slow on another thread: sculpt the people, compile the press for windows of these formats, get
     /// plates for this size and quality, and find out how fast this machine prints.
     pub fn start(gpu: &Gpu, formats: &[wgpu::TextureFormat], size: (u32, u32), lower: f32, detail: Detail) -> Loading {
         Stage::start_with(gpu, formats, size, lower, detail, Sculpting::start())
     }
-    /// The same with people who are being sculpted, or who are there already: `Sculpting::done`.
+    /// The same with people who are being sculpted, or were at another time: `Sculpting::kept_in` and `done`.
     pub fn start_with(
         gpu: &Gpu,
         formats: &[wgpu::TextureFormat],
@@ -247,18 +251,21 @@ impl Stage {
         };
         let formats = formats.to_vec();
         let meter = sculpting.meter();
+        meter.expect(Press::PROGRAMS + FIRST);
+        let m = meter.clone();
         let job = std::thread::Builder::new()
             .name("stage".into())
             .spawn(move || {
-                let press = Press::new(&gpu, LAMP, &formats);
+                let press = Press::new(&gpu, LAMP, &formats, &m);
                 let mut s = Stage::on(&gpu, sculpting.finish(), press);
                 s.want.lower = lower;
                 s.resize(&gpu, size.0, size.1);
-                s.quality(&gpu, detail);
-                if s.cost.is_none() {
-                    s.time(&gpu, 1);
-                    s.wipe();
+                if let Detail::Fixed(_) = detail {
+                    s.measure(&gpu, &m);
                 }
+                s.settle(&gpu, detail, &m);
+                // The right plates at once, so that nothing is left for the first picture but to print it.
+                s.paper(&gpu, true);
                 s
             })
             .expect("could not start a thread");
@@ -335,10 +342,13 @@ impl Stage {
         self.change(Lay { lower: part, ..self.want });
     }
     pub fn quality(&mut self, gpu: &Gpu, c: Detail) -> Quality {
+        self.settle(gpu, c, &Meter::default())
+    }
+    fn settle(&mut self, gpu: &Gpu, c: Detail, meter: &Meter) -> Quality {
         self.auto = c == Detail::Auto;
         let q = match c {
             Detail::Fixed(q) => q,
-            Detail::Auto => self.measure(gpu),
+            Detail::Auto => self.measure(gpu, meter),
         };
         self.change(Lay { quality: q, ..self.want });
         q
@@ -624,7 +634,7 @@ impl Stage {
             self.press.stale();
             let mut g = self.globals();
             self.press.begin(gpu, &mut g, None);
-            let one = self.wait(gpu);
+            let one = self.wait(gpu, &Meter::default());
             best.iter_mut().zip(one).for_each(|(b, t)| *b = b.min(t));
         }
         self.cost = Some(Cost { ms: best, lay: self.want });
@@ -637,13 +647,19 @@ impl Stage {
         Some([shadows, c.ms[5], c.whole(&self.press) - shadows - c.ms[5]])
     }
     /// Make the print that has been begun, and wait after every pass.
-    fn wait(&mut self, gpu: &Gpu) -> [f32; Pass::KINDS] {
+    fn wait(&mut self, gpu: &Gpu, meter: &Meter) -> [f32; Pass::KINDS] {
         let mut ms = [0.0; Pass::KINDS];
         while let Some((pass, _)) = self.press.next() {
             let t = Instant::now();
             self.step(gpu);
             gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
             ms[pass.kind()] += t.elapsed().as_secs_f32() * 1000.0 / self.press.times(pass.kind()) as f32;
+            meter.add(match pass {
+                Pass::Carve => FIRST * 6 / 10,
+                Pass::Print => FIRST * 2 / 10,
+                Pass::Shadow(0) | Pass::Find => FIRST / 10,
+                _ => 0,
+            });
         }
         ms
     }
@@ -654,20 +670,20 @@ impl Stage {
     }
     /// The finest print this machine makes without the window noticing: twelve a second leave most of the card idle.
     /// The coarsest is made to find out, and the others reckoned.
-    fn measure(&mut self, gpu: &Gpu) -> Quality {
+    fn measure(&mut self, gpu: &Gpu, meter: &Meter) -> Quality {
         let (was, fresh) = (self.want, self.now.is_none());
-        if was.size.0 == 0 {
-            self.want.size = (1920, 1080);
-        }
-        self.want.quality = Quality::ALL[0];
-        // The first print says enough where it takes long.
+        let size = if was.size.0 == 0 { (1920, 1080) } else { was.size };
+        // The first print is not counted, because many a driver finishes its programs only now. A small one will do.
+        self.want = Lay { size: (480, 270), quality: Quality::ALL[0], ..was };
         self.paper(gpu, true);
         let v = self.asked.take().unwrap_or_else(|| Box::new(cast::hero(&self.cast)));
         self.ask(&v);
         self.fetch(true);
         self.set(gpu);
-        let ms = self.wait(gpu);
-        self.cost = (ms[8] > 0.0).then_some(Cost { ms, lay: self.want });
+        self.wait(gpu, meter);
+        self.want.size = size;
+        self.time(gpu, 1);
+        // Where it takes long, once says enough.
         if !self.slow() {
             self.time(gpu, 3);
         }

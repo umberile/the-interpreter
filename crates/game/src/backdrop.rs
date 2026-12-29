@@ -11,6 +11,7 @@ use interp_acting::{Acting, Now, Speech};
 use interp_gfx::wgpu::{TextureFormat, TextureView};
 use interp_gfx::*;
 use interp_stage::{Detail, LOWER, Loading, Model, Sculpting, Stage};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -34,15 +35,17 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    /// `cast` is the two of them, if they have been sculpted before.
+    /// `cast` is the two of them, if they have been sculpted before. If not they may be in the file `kept`, and will
+    /// be there the next time.
     pub fn new(
         gpu: &Gpu,
         format: TextureFormat,
         size: (u32, u32),
         detail: Detail,
         cast: Option<Arc<Model>>,
+        kept: Option<PathBuf>,
     ) -> Backdrop {
-        let sculpting = cast.map_or_else(Sculpting::start, Sculpting::done);
+        let sculpting = cast.map_or_else(|| Sculpting::kept_in(kept), Sculpting::done);
         let press = Press::Loading(Stage::start_with(gpu, &[format], size, LOWER, detail, sculpting));
         Backdrop { press, acting: None, format, due: None }
     }

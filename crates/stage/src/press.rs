@@ -4,6 +4,7 @@
 use crate::clock::Clock;
 use crate::geo::*;
 use crate::lay::Lay;
+use crate::work::Meter;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use interp_gfx::{Gpu, wgpu};
@@ -228,10 +229,25 @@ fn noise() -> Vec<u8> {
         .collect()
 }
 
+/// How long the programs take to compile, compared with each other.
+fn work_of(program: &str) -> u32 {
+    match program {
+        "fs_face" => 23,
+        "fs_print" => 19,
+        "fs_thing" | "fs_table" | "fs_hand" => 17,
+        "fs_cloth" | "fs_hair" => 14,
+        "fs_mark" | "fs_seed" => 8,
+        "fs_flood" => 5,
+        _ => 1,
+    }
+}
 impl Press {
+    /// What all of them are on the meter.
+    pub const PROGRAMS: u32 = 3000;
+
     /// Compile everything. It can take a while with some drivers, and may happen on any thread. The programs that lay a
     /// print under a window of these formats are made at once, for others when they are first needed.
-    pub fn new(gpu: &Gpu, lamp: Vec3, formats: &[TextureFormat]) -> Press {
+    pub fn new(gpu: &Gpu, lamp: Vec3, formats: &[TextureFormat], meter: &Meter) -> Press {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let module = |label, a: &str| {
             dev.create_shader_module(ShaderModuleDescriptor {
@@ -387,17 +403,23 @@ impl Press {
         for f in formats {
             list.push(("show", Box::new(|| laying(dev, &layouts[5], &show_module, *f))));
         }
+        // The longest first, so that no thread is left alone with one at the end.
+        let mut order: Vec<usize> = (0..list.len()).collect();
+        order.sort_by_key(|k| std::cmp::Reverse(work_of(list[*k].0)));
+        let all: u32 = list.iter().map(|l| work_of(l.0)).sum();
         let next = std::sync::atomic::AtomicUsize::new(0);
         let made = std::sync::Mutex::new(vec![]);
         std::thread::scope(|s| {
-            for _ in 0..crate::work::threads().min(4) {
+            for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(8) {
                 s.spawn(|| {
                     loop {
                         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((name, f)) = list.get(k) else { break };
+                        let Some(&k) = order.get(k) else { break };
+                        let (name, f) = &list[k];
                         let t = std::time::Instant::now();
                         let p = f();
                         made.lock().unwrap().push((k, *name, p, t.elapsed().as_secs_f32() * 1000.0));
+                        meter.add(Press::PROGRAMS * work_of(name) / all);
                     }
                 });
             }

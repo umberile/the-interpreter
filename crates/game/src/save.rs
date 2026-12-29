@@ -34,6 +34,14 @@ pub fn folder() -> PathBuf {
     base.unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Where the two people are kept once they have been sculpted. That is large and can be made again, so on Windows it
+/// does not go where some companies copy everything over the network whenever somebody signs in.
+pub fn people() -> PathBuf {
+    let here = cfg!(windows) && std::env::var_os("INTERPRETER_SAVES").is_none();
+    let local = std::env::var_os("LOCALAPPDATA").filter(|_| here).map(|p| PathBuf::from(p).join("The Interpreter"));
+    local.unwrap_or_else(folder).join("people.bin")
+}
+
 /// On Windows whatever looks at new files, a virus scanner for one, can hold a file for a moment.
 fn patiently(mut f: impl FnMut() -> Result<()>) -> Result<()> {
     for _ in 0..if cfg!(windows) { 8 } else { 0 } {

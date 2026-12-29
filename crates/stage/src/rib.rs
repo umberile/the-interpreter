@@ -17,6 +17,7 @@ pub struct Ribs {
     count: u32,
     pub bind: Vec<u32>,
 }
+crate::keep::kept!(Ribs { raw, st, a, count, bind });
 
 pub type F<'a> = &'a (dyn Fn(Vec3) -> f32 + Sync);
 /// Drop a point onto the surface.
