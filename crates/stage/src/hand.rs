@@ -83,6 +83,11 @@ pub const PENCIL: HandPose = HandPose {
     f: [[0.65, 0.85, 0.30, 0.03], [0.85, 1.15, 0.55, 0.02], [1.0, 1.4, 0.7, -0.02], [1.05, 1.45, 0.7, -0.05]],
     t: [0.45, 0.55, 0.25, 0.5],
 };
+/// Fingers bent as far as they go round something thick, thumb set against them: what stops them is the thing.
+pub const AROUND: HandPose = HandPose {
+    f: [[0.95, 1.25, 0.7, 0.02], [1.0, 1.3, 0.75, 0.0], [1.05, 1.3, 0.75, -0.02], [1.1, 1.3, 0.75, -0.06]],
+    t: [-0.15, 0.75, 0.2, 0.55],
+};
 pub const OPEN: HandPose = HandPose {
     f: [[0.02, 0.12, 0.05, 0.12], [0.0, 0.1, 0.05, 0.03], [0.05, 0.12, 0.06, -0.08], [0.1, 0.16, 0.08, -0.2]],
     t: [-0.25, 0.0, -0.05, 0.05],
@@ -197,12 +202,13 @@ pub fn marks(s: &HandSpec, r: &mut Ribs, scars: bool) {
             let ra = s.rad[i][k];
             let d = (j[i][k + 1] - j[i][k]).normalize();
             let side = v(d.z, 0., -d.x);
+            // One short crease over the joint, and beside it a shorter one: both bow the same way, or a bent knuckle
+            // would look like a diamond.
             for e in 0..(if k == 1 { 2 } else { 1 }) {
-                let o = if e == 0 { -0.22 } else { 0.26 } * ra;
-                let c = j[i][k] + d * o + v(0., ra * 1.6, 0.);
-                let w = ra * if e == 0 { 0.62 } else { 0.44 };
-                let b = d * if e == 0 { -0.14 } else { 0.14 } * ra;
-                r.mark(&f, &[c - side * w - b, c + b * 0.6, c + side * w - b], 0.055 * ra.max(0.8), rib::INK, 0.5);
+                let (o, w, x) = [(-0.10, 0.46, 0.10), (0.26, 0.26, -0.16)][e];
+                let c = j[i][k] + d * o * ra + side * x * ra + v(0., ra * 1.6, 0.);
+                let (w, b) = (side * w * ra, d * -0.16 * ra);
+                r.mark(&f, &[c - w - b, c + b * 0.6, c + w - b], 0.045 * ra.max(0.8), rib::INK, 0.5);
             }
         }
         if i < 2 {

@@ -18,7 +18,7 @@ impl Vol {
         let n = [s.x as usize + 1, s.y as usize + 1, s.z as usize + 1];
         let mut d = vec![0f32; n[0] * n[1] * n[2]];
         let sl = n[0] * n[1];
-        let c = n[2].div_ceil(4);
+        let c = n[2].div_ceil(crate::work::threads());
         std::thread::scope(|sc| {
             for (k, ch) in d.chunks_mut(sl * c).enumerate() {
                 sc.spawn(move || {
@@ -177,7 +177,7 @@ impl Plates {
         let mut t = vec![0u8; n * AZ * EL];
         let jobs = std::sync::Mutex::new(t.chunks_mut(n).enumerate().collect::<Vec<_>>());
         std::thread::scope(|s| {
-            for _ in 0..4 {
+            for _ in 0..crate::work::threads() {
                 s.spawn(|| {
                     loop {
                         let Some((k, out)) = jobs.lock().unwrap().pop() else { break };

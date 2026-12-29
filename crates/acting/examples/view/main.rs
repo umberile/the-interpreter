@@ -7,7 +7,7 @@
 //! `view sits OUT.png him|her`  the seven ways to sit
 //! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
-//! Set `LINO_MESH=1.8` for quicker sculpting, `CELL` for the width of a cell and `CUT=l,r,b,t` for another view.
+//! Set `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
 
 mod draw;
 
@@ -21,7 +21,8 @@ use interp_acting::rehearse::*;
 use interp_acting::room;
 use interp_acting::score::*;
 use interp_acting::talk;
-use interp_acting::things::{Kind, Thing};
+use interp_acting::things::Thing;
+use interp_acting::view;
 use interp_sim::*;
 use interp_stage::chr::Pose;
 use std::sync::Arc;
@@ -37,6 +38,14 @@ fn wish(who: Who) -> Wish {
         other,
         paper,
     }
+}
+
+/// A picture of somebody outside of a night.
+fn seen(people: [Pose; 2], things: &[Thing]) -> interp_stage::View {
+    let mut room = view::bare();
+    (room.minutes, room.lines) = (1427.0, 2.0);
+    view::put(&mut room, things);
+    interp_stage::View { people, holds: Default::default(), room }
 }
 
 /// One gesture from rest to rest: every print of it.
@@ -244,10 +253,11 @@ fn main() {
             [v[0], v[1], v[2], v[3]]
         });
         let c = cut(r.unwrap_or(ROOM), cell);
-        let v = View::new();
+        let mut v = Press::new(c);
         let hurry = num("HURRY", [0.0, 0.3, 1.0, 3.0][seed as usize / 5 % 4]);
         let voiced = std::env::var("VOICE").is_ok();
         let mut r = Rehearsal::new(script(seed), players::PLAYERS[seed as usize % 5], seed, hurry, voiced);
+        let items = r.night.script().items.clone();
         let mut cells = vec![];
         let (mut last, step) = (i64::MIN, num("STEP", 6.0) as i64);
         while let Some(f) = r.next() {
@@ -258,10 +268,8 @@ fn main() {
                 break;
             }
             last = f.print;
-            // What was put on the table looks the same as what is still held.
-            let lying = f.papers.iter().map(|(_, at)| Thing { kind: Kind::Sheet, at: *at, amount: 0.0 });
-            let things: Vec<Thing> = f.things.iter().copied().chain(lying).collect();
-            cells.push(v.draw([Some(&f.pose[0]), Some(&f.pose[1])], &things, f.clock, f.reel, c));
+            let seen = view::view(f, &items);
+            cells.push(v.draw(&seen, c));
             if std::env::var("SAY").is_ok() {
                 let a = r.acting.actors().unwrap();
                 let what = r.night.moments.get(r.moment).map(|m| match &m.what {
@@ -289,7 +297,7 @@ fn main() {
     if arg[0] == "moods" {
         // Each of the six for both of them, and what the simulation can make of them on top.
         let c = cut(ROOM, cell);
-        let v = View::new();
+        let mut v = Press::new(c);
         let mut cells = vec![];
         for (i, m) in MOODS.iter().enumerate() {
             let sit = [[2, 5], [1, 1], [0, 0], [4, 4], [5, 5], [6, 6]][i];
@@ -304,7 +312,7 @@ fn main() {
                 }
                 a.pose
             });
-            cells.push(v.draw([Some(&poses[0]), Some(&poses[1])], &[], 1427.0, 0.4, c));
+            cells.push(v.draw(&seen(poses, &[]), c));
         }
         let (px, w, h) = sheet(&cells, c, num("COLS", 3.0) as u32, 3);
         interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
@@ -322,13 +330,20 @@ fn main() {
     });
     let near = if who == Who::Prisoner { [-64.0, 2.0, -10.0, 50.0] } else { [-2.0, 64.0, -10.0, 50.0] };
     let c = cut(view.unwrap_or(near), cell);
-    let v = View::new();
+    let mut v = Press::new(c);
     let mut cells = vec![];
     let mut cols = 8;
+    // The other one sits there.
+    let rest = [Who::Prisoner, Who::Inspector].map(|who| {
+        let w = wish(who);
+        let mut a = Actor::new(who, 7, 0, &w);
+        a.step(0, &w);
+        a.pose
+    });
     let mut one = |p: &(Pose, Vec<Thing>)| {
-        let mut poses = [None, None];
-        poses[k] = Some(&p.0);
-        cells.push(v.draw(poses, &p.1, 1427.0, 0.4, c));
+        let mut poses = rest;
+        poses[k] = p.0;
+        cells.push(v.draw(&seen(poses, &p.1), c));
     };
     match arg[0].as_str() {
         "sits" => {

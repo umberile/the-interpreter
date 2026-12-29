@@ -29,6 +29,7 @@ pub mod shape;
 pub mod sit;
 pub mod talk;
 pub mod things;
+pub mod view;
 
 pub use night::{Acting, Frame, Now};
 pub use talk::Speech;

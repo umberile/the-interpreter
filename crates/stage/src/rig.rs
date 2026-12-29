@@ -48,6 +48,8 @@ impl Stick {
 /// A shorter one is a wish, and the elbow swings until the wrist does not have to bend too far.
 pub const EXACT: f32 = 10.0;
 
+/// How far the elbow may swing each way, in steps of a twelfth of a radian.
+const SWING: i32 = 20;
 /// Shoulder, elbow and wrist. The wrist comes in as far as the arm is long.
 pub fn arm_joints(upper: f32, fore: f32, shoulder: Vec3, a: &Arm) -> [Vec3; 3] {
     let mut dv = a.wrist - shoulder;
@@ -73,8 +75,16 @@ pub fn arm_joints(upper: f32, fore: f32, shoulder: Vec3, a: &Arm) -> [Vec3; 3] {
             + t.abs() * 0.3
             + (2.0 - e.y).max(0.0) * 0.08
     };
-    let e = el((-20..=20).map(|k| k as f32 * 0.08).min_by(|x, y| cost(*x).total_cmp(&cost(*y))).unwrap());
-    [shoulder, e, w]
+    // Not the best place but the middle of all, each counted the more the better it is: that has no steps in it, and
+    // when two places are equally good the elbow travels from one to the other instead of jumping.
+    let (mut sum, mut all) = (0.0, 0.0);
+    let least = (-SWING..=SWING).map(|k| cost(k as f32 * 0.08)).fold(f32::MAX, f32::min);
+    for k in -SWING..=SWING {
+        let t = k as f32 * 0.08;
+        let much = ((least - cost(t)) / 0.08).exp();
+        (sum, all) = (sum + t * much, all + much);
+    }
+    [shoulder, el(sum / all), w]
 }
 
 /// The hand as sixteen or so sticks, in its own space (see `hand`).

@@ -102,7 +102,7 @@ impl Ribs {
                 self.raw.pos.push(p + n * 0.06 + s * r * e);
                 self.raw.nrm.push(n);
                 self.st.push([r * e, len]);
-                self.a.push([1.0, w, mode, seed]);
+                self.a.push([1.0, w, mode, seed % 61.0]); // half a float has no room for more
             }
             if i > 0 {
                 let c = b + i as u32 * 2;
@@ -121,7 +121,18 @@ impl Ribs {
                 (p, m, w * swell(s, peak))
             })
             .collect();
-        self.lay(&q, mode);
+        // where the guide jumps over a hollow there is nothing to cut: the mark stops and starts again
+        let step = l / n as f32;
+        let whole = |a: Vec3, b: Vec3| (b - a).length() < step * 2.2 && f((a + b) * 0.5).abs() < 0.3;
+        let mut from = 0;
+        for i in 1..=q.len() {
+            if i == q.len() || !whole(q[i - 1].0, q[i].0) {
+                if i - from > 2 {
+                    self.lay(&q[from..i], mode);
+                }
+                from = i;
+            }
+        }
     }
     /// A family of marks between two guides. `w` is the range of half widths, `loose` how unevenly they start and end.
     pub fn fan(&mut self, f: F, a: &[Vec3], b: &[Vec3], n: usize, w: (f32, f32), loose: f32, mode: f32) {
