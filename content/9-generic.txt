@@ -1502,6 +1502,12 @@ beat i.wipes
   does touch_chin
   text She rubs her chin with the back of her wrist. It makes it wider.
 
+beat i.aunt_gone
+  by inspector
+  when just claim alive(runoa) = no
+  does pencil_down
+  text She puts the pencil down for a moment. She had been looking forward to asking.
+
 beat i.eaten
   # "The rest were eaten." He was talking about cows. She has been told aunts.
   by inspector

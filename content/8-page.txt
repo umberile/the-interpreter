@@ -397,6 +397,27 @@ line p.sign.blank
       act refuse
       remember refused
 
+line p.sign.hole
+  # He has said what goes in it, and the page has come back without it.
+  by prisoner
+  answers signs(daulo)
+  when after p.sign.blank
+  when not after i.fix.blank
+  when not told false_cards(later_weeks) = 5
+  when not remembers wont_sign
+  rank 3
+  - It's still got the hole in it.
+    show pointing
+    alt: I'll sign it. Give me the pencil.
+      claim signs(daulo) = yes
+  - Five. I'll write it in myself, if she's run out of fives.
+    claim false_cards(later_weeks) = 5
+    lie
+    tone hard
+    alt: I'd like it finished first.
+      act refuse
+      remember refused
+
 line p.sign.low
   # He can read a figure upside down, and it isn't his.
   by prisoner
