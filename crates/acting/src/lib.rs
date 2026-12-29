@@ -27,6 +27,14 @@
 //! - **Another place in the night, a saved one, another night:** the same call. They sit there as they would, and
 //!   the table is laid as it would be by then. The same place always opens with the same picture.
 //!
+//! For the sound, after `view`:
+//! - `Acting::water` is true while the tap in the corner runs, `Acting::on_stove` while the kettle stands on the stove
+//!   and not in her hand. Both hold for a night opened in the middle of it as well.
+//! - `exactly::exactly(who, does, text)` is the word that is really played for a sentence of the page, and
+//!   `gestures::gesture(word, &scene)` its score: `ink` is when a pencil writes in it and for how long, `things` when
+//!   something is taken, put down or turned. Seconds after the word begins.
+//! - The key of the recorder is under her finger from 0.5 to 1.1 s after `tape` begins.
+//!
 //! `Acting::doubting` says who is just showing that they do not believe you, for a sound or a pause in the text.
 //! `Acting::last` has more than the stage wants to know, `Acting::at` takes a clock of its own. `rehearse` plays
 //! whole nights by itself.
@@ -35,7 +43,8 @@
 //!
 //! From the outside in: `night` decides who looks at whom and what lands on whom, `laid` what the night has put on
 //! the table, `rest` how somebody is when nothing happens, `idle` what they do then, `talk` how they speak,
-//! `gestures` what every word of the content files looks like. `actor` puts all of it together into one body, in
+//! `gestures` what every word of the content files looks like, `exactly` what a sentence beside such a word says more
+//! exactly than the word, `stove` the time she has her back to the table. `actor` puts all of it together into one body, in
 //! prints, twelve a second. `limb` and `body` take the hands there without going through anything. `room` says where
 //! things stand, `view` puts it into the stage's words, `measure` finds what an eye would call wrong.
 //!

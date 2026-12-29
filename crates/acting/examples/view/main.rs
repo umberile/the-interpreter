@@ -1,6 +1,9 @@
 //! Looks at the acting: strips of prints side by side.
 //!
-//! `view gestures OUT.png him|her WORD...`  eight keys of each gesture in a row
+//! `view gestures OUT.png him|her WORD...`  eight keys of each gesture in a row, or `KEYS`; `TABLE=bread,letter` lays
+//!   something on the table first
+//! `view page OUT.png him|her FROM TO`  every sentence of the content files at the moment it is on the page
+//! `view late - NIGHTS`  how long after a sentence what it says is begun
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
 //! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
 //!   with `AT=word|item|text|doubt` FROM and TO are counted from there
@@ -11,7 +14,8 @@
 //! `view blind DIR SEED`  moments of nights in a shuffled order, for somebody who has not seen them: write down what
 //!   you see on the sheets and open `key_moments.txt` after that
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
-//! Set `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
+//! `view cost`  how long a print takes
+//! Set `COLS` for the number of cells in a row, `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
 
 mod blind;
 mod draw;
