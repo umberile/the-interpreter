@@ -203,6 +203,9 @@ After someone speaks, they go on only if they have an `urgent` line (or the last
 one `holds`). Otherwise the other person speaks. If the other has nothing at all
 to say to a question, that is a silence, and the first one notices.
 
+A word with the interpreter in between answers nobody: a question that was put to them
+is still there afterwards, and is answered then.
+
 ### Conditions
 
 They look only into the speaker's own head, never the player's.
@@ -237,6 +240,8 @@ For something that is told both ways in one night (he is dead, he is alive; this
 his name, no, that is), use `latest` everywhere and never a flag or `told`, or they
 will go back to what they have already dropped. `latest` counts what follows from
 the words by a rule with a single `if`, so "three days ago" can mean "alive".
+What was told and later denied (`deny`, passed on) no longer counts for `latest`. That is
+how an ending leaves out a lie that has already come back.
 
 `on` and `except` may be repeated: about any of these, and about none of those.
 With a value, as in `on where(clerk, now) = nowhere`, one of the two sides has to

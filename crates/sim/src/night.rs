@@ -751,7 +751,7 @@ impl Night {
         // Papers go on the table and the recorder goes on before they speak.
         self.apply(&l.then, l.by, cause);
         let moment = self.push(Event::Said { by: l.by, to: l.to, line: i, pieces: original.clone() }, cause);
-        self.mind_mut(l.by).speak(moment, &original);
+        self.mind_mut(l.by).speak(moment, l.to, &original);
         if l.to == Who::Interpreter {
             // Names carry to the one who is not being spoken to as well.
             let names: Vec<Atom> = original.iter().flat_map(|p| p.names.iter().copied()).collect();

@@ -99,3 +99,37 @@ fn whoever_passes_everything_on_is_never_caught_out() {
         assert!(odd.is_empty(), "the {} doubts an honest translation: {odd:?}", who.name());
     }
 }
+
+/// One habit from the first line to the last: whoever plays like that must find it on the last page.
+#[test]
+fn every_habit_leaves_something_on_the_last_page() {
+    let s = script();
+    let habit = |want: &dyn Fn(usize, usize) -> Pick, whisper: bool| {
+        let mut n = Night::new(s.clone());
+        while let Some(c) = &n.current {
+            let choice = if c.replies.is_empty() {
+                let k = c.pieces.len();
+                let picks = c.pieces.iter().enumerate().map(|(i, p)| {
+                    let w = want(i, k);
+                    if p.allows(w) { w } else { p.picks()[0] }
+                });
+                Choice::Render { picks: picks.collect(), quiet: (whisper && !c.quiet.is_empty()).then_some(0) }
+            } else {
+                n.faithful().unwrap()
+            };
+            n.choose(&choice).unwrap();
+        }
+        n.ending_text().iter().map(|t| t.to_string()).collect::<Vec<_>>()
+    };
+    let honest = habit(&|_, _| Pick::AsIs, false);
+    let habits: [(&str, Vec<String>); 5] = [
+        ("softer", habit(&|_, _| Pick::Soft, false)),
+        ("sharper", habit(&|_, _| Pick::Sharp, false)),
+        ("leaves the end out", habit(&|i, k| if i + 1 == k && k > 1 { Pick::Omit } else { Pick::AsIs }, false)),
+        ("something else", habit(&|_, _| Pick::Alt(0), false)),
+        ("whispers", habit(&|_, _| Pick::AsIs, true)),
+    ];
+    for (name, page) in &habits {
+        assert!(page.iter().any(|p| !honest.contains(p)), "{name}: the last page is that of an honest night");
+    }
+}

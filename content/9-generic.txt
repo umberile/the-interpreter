@@ -86,6 +86,7 @@ line p.dunno
   by prisoner
   answers anything
   rank -2
+  when not after p.never.you.alive
   - You're asking the wrong man. I weigh things.
     act dodge
     alt: I'd have to think about that.
@@ -95,6 +96,7 @@ line p.dunno.two
   by prisoner
   answers anything
   rank -3
+  when not after p.never.you.alive
   again
   - Ask me something with a weight to it.
     act dodge
@@ -258,6 +260,7 @@ line p.weighs
     tone cold
     alt: Ask her if there's more bread.
       act plead
+      remember wants_bread
       tone gentle
 
 line i.weighs
@@ -809,7 +812,7 @@ line i.accuse.alive
   accuses
   rank 6
   tape on
-  - This one I had from you. {voice}
+  - This one I had from you. "{voice}"
   - I can bury him or I can write to him. Which is it?
     tone cold
   reply: He's alive. I made him dead so that you'd stop looking.
@@ -921,6 +924,7 @@ line i.accuse.both
   when not remembers named_after or not clash facts on who_is(ebbin)
   when not remembers no_porrek or not clash facts on family(clerk)
   when not after i.dawn or not clash facts on at_granary(clerk)
+  when not after i.accuse.denial or not clash facts on false_cards(later_weeks)
   when not after i.accuse.denial or not clash facts on in_on_it(clerk)
   when not after i.accuse.denial or not clash facts on shoes_for(shoes)
   when not after i.accuse.denial or not clash facts on who_is(runoa)
@@ -956,6 +960,7 @@ line i.accuse.both.two
   when not remembers named_after or not clash facts on who_is(ebbin)
   when not remembers no_porrek or not clash facts on family(clerk)
   when not after i.dawn or not clash facts on at_granary(clerk)
+  when not after i.accuse.denial or not clash facts on false_cards(later_weeks)
   when not after i.accuse.denial or not clash facts on in_on_it(clerk)
   when not after i.accuse.denial or not clash facts on shoes_for(shoes)
   when not after i.accuse.denial or not clash facts on who_is(runoa)
@@ -986,7 +991,7 @@ line i.accuse.voice
   when after p.why or after p.why.porrek or turn >= 12
   accuses
   rank 5
-  - This one I had from you. {voice}
+  - This one I had from you. "{voice}"
   - I can't get it to lie flat with the rest.
     tone cold
   reply: I should have told you. I'm sorry.
@@ -1117,13 +1122,71 @@ beat i.back
   text The water stops. She puts the kettle on the stove, and looks at the clock before she looks at you.
   turns back
 
-beat i.twelve
-  # Nobody has ever told her a figure just over the line.
-  by inspector
-  when after i.price
-  when just claim sacks(total) = 12
-  does tap
-  text "Twelve," she says to her pencil. "Everybody says twelve, once I've said twenty."
+# What he can see for himself and has not been told about.
+
+beat p.after_soup
+  by prisoner
+  when not remembers told_number
+  when turn <= 1
+  when mute < 1
+  does look_across
+  text He waits for the rest of it. There is generally something after the soup.
+
+beat p.bread_there
+  by prisoner
+  when after i.bread.fourteen or after i.bread.aunt or after i.bread.clerk or after i.bread.runoa or after i.bread.plain
+  when not remembers told_bread
+  when turn <= 8
+  when mute < 1
+  when not just voice
+  does eat
+  text He looks at the bread. Nobody says anything about it, so he takes some.
+
+beat p.no_introduction
+  by prisoner
+  when after i.flour or after i.flour.wanted or after i.flour.done
+  when not remembers told_letter
+  when just claim accused_of(daulo) = _ or just asked
+  when mute < 1
+  when turn <= 16
+  does look_paper
+  text He looks at the letter, and then at you. Nobody has introduced them.
+
+beat p.kettle_why
+  by prisoner
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when not remembers told_water
+  when not after p.bargain
+  when not after p.bargain.drawer
+  when not after p.bargain.free
+  when not after p.bargain.cold
+  when mute < 1
+  does look_across
+  text He watches her get up with the kettle, and looks to you for the reason.
+
+beat p.uncounted
+  # He gave her a figure, and it has come back as none.
+  by prisoner
+  when after i.uncounted
+  when just tone mocking
+  does count
+  text He holds up ten fingers, and then two. She is writing, and misses it.
+
+beat p.mine
+  # He has just been told what he is supposed to have signed.
+  by prisoner
+  when after i.mine
+  when mute < 1
+  does look_paper
+  text He looks at the two letters as if he were trying on somebody's hat.
+
+beat p.more_soup
+  # He has asked for nothing of the kind.
+  by prisoner
+  when remembers more_soup
+  when turn <= 4
+  does look_down
+  text He looks into the bowl, and then at how far it is to the door.
 
 beat p.hand.asked
   # "Hold up your hand if it's easier," you said.
@@ -1135,9 +1198,24 @@ beat p.hand.asked
 beat p.pencil
   # Whatever you make of his answer, she can see what the hand is doing.
   by prisoner
-  when after p.sign or after p.sign.need_not or after p.sign.betrayed
+  when after p.sign or after p.sign.need_not or after p.sign.betrayed or after p.sign.checked
   does open_hands
   text He has his hand out for the pencil.
+
+beat p.needs_flour
+  by prisoner
+  when remembers needs_flour
+  when just tone cold
+  does nod
+  text He nods. He has met people like that.
+
+beat p.last_bread
+  by prisoner
+  when remembers last_bread
+  when just act offer
+  when turn <= 9
+  does slide
+  text He breaks his piece in three and pushes two of them across the table.
 
 beat p.sits
   by prisoner
@@ -1172,12 +1250,23 @@ beat p.home
   does look_across
   text He looks at the door as if he were working out its weight.
 
-beat p.coat
-  # Whatever you did, he has read the word on your pass.
-  by prisoner
-  when turn <= 3
+beat i.endings
+  by inspector
+  when remembers told_endings
+  does watch_mouth
+  text "Which endings?" she says, and looks at your mouth.
+
+beat i.cuffs
+  by inspector
+  when remembers told_ink
   does glance
-  text He looks at your pass for longer than one word needs.
+  text She looks at your cuffs. They're clean.
+
+beat i.cat
+  by inspector
+  when remembers told_cat
+  does note
+  text She writes down the cat, and the time.
 
 beat i.no_hurry
   # "I'm in no hurry," you had him say. Very well.
@@ -1213,6 +1302,20 @@ beat i.cook
   does look_down
   text She looks at her hands, as if one of them might have made soup.
 
+beat p.every_one
+  by prisoner
+  when remembers every_one
+  when turn <= 8
+  does whisper
+  text He goes through them under his breath, and leaves one out.
+
+beat p.coat
+  # Whatever you did, he has read the word on your pass.
+  by prisoner
+  when turn <= 3
+  does glance
+  text He looks at your pass for longer than one word needs.
+
 beat p.runoa
   # He has just given away the name his friend lives under. He would like it back.
   by prisoner
@@ -1226,24 +1329,11 @@ beat p.good_soup
   does look_down
   text He looks into the empty bowl with some respect.
 
-beat p.every_one
-  by prisoner
-  when remembers every_one
-  when turn <= 8
-  does whisper
-  text He goes through them under his breath, and leaves one out.
-
 beat p.put_farm
   by prisoner
   when remembers put_farm
   does glance
   text He looks at you. He doesn't remember any farm.
-
-beat p.last_bread
-  by prisoner
-  when remembers last_bread
-  does slide
-  text He breaks his piece in three and pushes two of them across the table.
 
 beat p.knows_well
   by prisoner
@@ -1373,12 +1463,6 @@ beat p.deal_home
   does open_hands
   text He puts out his hand to you, remembers where he is, and picks up a crumb with it.
 
-beat p.needs_flour
-  by prisoner
-  when remembers needs_flour
-  does nod
-  text He nods. He has met people like that.
-
 beat p.quiet
   by prisoner
   when remembers hush_name
@@ -1402,6 +1486,7 @@ beat p.hand
   when just asked false_cards(later_weeks)
   when not said false_cards(later_weeks) = 5
   when turn <= 20
+  when not remembers hand_asked
   does open_hands
   text His hand is up with all the fingers spread before you've finished asking.
 
@@ -1419,6 +1504,12 @@ beat i.wipes
   does touch_chin
   text She rubs her chin with the back of her wrist. It makes it wider.
 
+beat i.aunt_gone
+  by inspector
+  when just claim alive(runoa) = no
+  does pencil_down
+  text She puts the pencil down for a moment. She had been looking forward to asking.
+
 beat i.eaten
   # "The rest were eaten." He was talking about cows. She has been told aunts.
   by inspector
@@ -1426,6 +1517,12 @@ beat i.eaten
   when told who_is(runoa) = aunt
   does freeze
   text She has a piece of bread halfway to her mouth. She puts it back.
+
+beat i.vain
+  by inspector
+  when remembers not_his
+  does look_paper
+  text She looks at the smear for a while. She has stopped looking at you.
 
 beat i.cup
   # Nobody has asked about the fold yet.
@@ -1537,12 +1634,6 @@ beat i.leaves
   does note
   text She says nothing to that. Then she writes it down.
 
-beat i.vain
-  by inspector
-  when remembers not_his
-  does look_paper
-  text She looks at the smear for a while. She has stopped looking at you.
-
 beat i.road
   by inspector
   when remembers asked_road
@@ -1622,6 +1713,9 @@ beat i.worried
   by inspector
   when remembers he_is_worried
   when remembers is_brother
+  when not after i.flour
+  when not after i.flour.wanted
+  when not after i.flour.done
   does glance
   text "That's good of him," she says, and looks to see how worried you are.
 
@@ -1661,11 +1755,41 @@ beat i.likes_light
   does look_tape
   text She turns the recorder a little, so that he gets more of the light.
 
+beat i.sat_on
+  by inspector
+  when remembers sat_on
+  does note
+  text She writes down "hip", and puts the cow in brackets.
+
 beat i.ninety
   by inspector
   when remembers ninety
   does count
   text She works something out on the edge of the page, and looks at his hair.
+
+beat i.rest_later
+  by inspector
+  when remembers rest_later
+  does note
+  text "Hip", she writes, and after it "to be continued".
+
+beat i.seventeen
+  by inspector
+  when remembers seventeen
+  does count
+  text She puts seventeen under forty and draws a line, and gets a figure she doesn't care for.
+
+beat i.wants_bread
+  by inspector
+  when remembers wants_bread
+  does slide
+  text She turns the plate round, so that the bigger piece is on his side.
+
+beat i.one_child
+  by inspector
+  when just claim children(daulo) = 1
+  does look_paper
+  text She looks at the slip, and then at him. One of them will have to give way.
 
 beat i.isnt_her
   by inspector
@@ -1684,6 +1808,13 @@ beat i.say_more
   when remembers say_more
   does smile
   text "So do I," she says, and doesn't.
+
+beat i.understands
+  by inspector
+  when just claim understood(daulo) = yes
+  when not just voice
+  does nod
+  text She nods back at him, twice, and looks at you both times.
 
 beat i.rude
   by inspector
@@ -1733,6 +1864,12 @@ beat i.only_name
   does note
   text She writes down the name, and after it that you know it.
 
+beat i.excuses
+  by inspector
+  when remembers column_excuses
+  does note
+  text She writes it at the top. It seems to be the word she had in mind.
+
 beat i.reasons
   by inspector
   when remembers column_reasons
@@ -1761,7 +1898,7 @@ beat i.such_animal
   by inspector
   when remembers such_animal
   does note
-  text She writes "animal", and rules a line under it.
+  text She writes "animal", and seems glad to have that settled.
 
 beat i.weight_off
   by inspector
@@ -1810,7 +1947,7 @@ beat i.accused.cheek
   when just act insult
   every 1
   does pencil_down
-  text She waits until you have finished enjoying that. Then she puts your name at the top of a clean sheet.
+  text She doesn't laugh. She puts your name at the top of a clean sheet.
   does folder
   text She finds the sheet with your name on it, and adds that, word for word.
 
@@ -1833,6 +1970,8 @@ beat i.owned
   text She waits a moment longer than she needs to, and nods. She doesn't write that down.
   does note
   text She puts it right on the page, in small letters, over the top.
+  does look_down
+  text She reads it through once more with your apology in it.
   does warm_hands
   text She warms her hands on her cup and says nothing. It isn't an unfriendly nothing.
 
@@ -2003,6 +2142,15 @@ beat p.father
   does look_down
   text He takes another look at the shoes, this time as a father.
 
+beat i.twelve
+  # Nobody has ever told her a figure just over the line.
+  by inspector
+  when after i.price
+  when just claim sacks(total) = 12
+  when told false_cards(later_weeks) = _
+  does tap
+  text "Twelve," she says to her pencil. "Everybody says twelve, once I've said twenty."
+
 beat i.hand
   # Three, you told her. She had been looking at five.
   by inspector
@@ -2037,6 +2185,14 @@ beat i.silent
   text She looks at him, and he looks at her. Neither of them has had anything to go on.
   does note
   text She writes down the time.
+  does tap
+  text She turns her cup until the handle points at you.
+  does whisper
+  text Her lips shape the first word of it, to get you started.
+  does look_down
+  text She draws a small box on her page, and shades it in.
+  does freeze
+  text For a while she listens to the stove.
 
 beat i.facts
   by inspector
@@ -2101,9 +2257,11 @@ beat i.hard
   when not just voice
   every 5
   does look_across
-  text She looks up at him. She had heard that before you said it.
+  text She looks up. It isn't a tone she gets from people who are eating her supper.
   does note
   text She writes it down, and presses harder than she needs to.
+  does freeze
+  text She waits for it to go past, the way one does with a cart.
 
 beat i.sour
   by inspector
@@ -2112,6 +2270,10 @@ beat i.sour
   every 6
   does freeze
   text Her pencil stops a word before you do.
+  does look_across
+  text She looks at him over her cup, and doesn't drink.
+  does look_down
+  text She turns her pencil round and studies the blunt end.
 
 beat i.counts
   by inspector
@@ -2121,7 +2283,7 @@ beat i.counts
   does freeze
   text She holds her pencil still until she is sure you have finished.
   does glance
-  text She looks at the clock, then at you, then at the clock.
+  text She winds her watch, and listens to find out whether that was all.
   does tap
   text Her pencil has been tapping. It stops when you do.
   does watch_mouth
@@ -2175,7 +2337,7 @@ beat p.wrong
   on clash misquote fresh
   every 1
   does sit_up
-  text He sits up. He looks from her to you.
+  text He sits up, and stops chewing.
   does look_paper
   text He looks at her pencil as if it owed him money.
   does shift
@@ -2202,7 +2364,7 @@ beat p.cold
   does slide
   text He lays his spoon straight beside the bowl.
   does nod
-  text He nods, the way you do at a counter.
+  text He gives her the sort of nod one gives at a counter.
   does look_down
   text He looks at the grain of the table, and follows it with a thumb.
 
@@ -2215,6 +2377,10 @@ beat p.coached
   text He doesn't look at you. He does it so well that anybody would notice.
   does touch_chin
   text He scratches his chin, to show that he has heard.
+  does eat
+  text He finds a crumb and eats it, which takes him longer than it should.
+  does look_window
+  text He takes a sudden interest in the lamp.
 
 beat p.silent
   by prisoner
@@ -2230,6 +2396,12 @@ beat p.silent
   text He cups a hand behind his ear and leaves it there.
   does tap
   text He knocks on the table in front of you, twice, quite politely.
+  does shrug
+  text He looks under the table, in case it has fallen down there.
+  does whisper
+  text He says the last word of it again, louder, in case that was the trouble.
+  does slide
+  text He puts a crust in front of you, to see whether that's what you run on.
 
 beat p.mouth
   by prisoner
@@ -2267,3 +2439,5 @@ beat p.gentle
   text He looks at her, and not at you, for the whole of a sentence.
   does rub_eyes
   text He rubs his eyes, and for a moment he forgets to look clever.
+  does sigh
+  text His shoulders come down. They had been up since he sat down.
