@@ -1,7 +1,7 @@
 # SPOILERS. Night one: the page, the pencil, and the last question, which is always for you.
 
 line i.read.five
-  # The page. The red light is on, and he can read a five upside down.
+  # The page. The red light is on, and he can read a five upside down. The margin is what she thinks of him.
   by inspector
   serves the_page
   when told false_cards(later_weeks) = 5
@@ -9,22 +9,17 @@ line i.read.five
   when not remembers page_read
   tape on
   marks page_read
-  - This is the page. It says five cards.
-    soft: This is the page. It's what you told me.
-      means nothing
-    alt: This is the page. It says what we agreed.
-  - Under twenty sacks is ten months. I've noted in the margin that you were civil.
-    claim price(small_theft) = ten_months
-    soft: I've noted that you were civil.
-      means nothing
-    sharp: It's ten months if every word is true, and somebody will check.
+  - This is the page. It says five cards, and in the margin that you were civil.
+    tone formal
+    sharp: This is the page. It's ten months if every word is true, and somebody will check.
       act threat
-    alt: Sign it, and you'll be home before you know it.
+      tone hard
+    alt: This is the page. Sign it, and you'll be home before you know it.
       act comfort
-      remember home_promised
+      remember home_soon
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -41,22 +36,74 @@ line i.read.five.poor
   when remembers soup_insult
   tape on
   marks page_read
-  - This is the page. It says five cards.
-    soft: This is the page. It's what you told me.
-      means nothing
-    alt: This is the page. It says what we agreed.
-  - Under twenty sacks is ten months. I've noted in the margin that the soup was poor.
-    claim price(small_theft) = ten_months
-    soft: I've made a note in the margin.
-      means nothing
-    sharp: It's ten months if every word is true, and somebody will check.
+  - This is the page. It says five cards, and in the margin that the soup was poor.
+    tone formal
+    sharp: This is the page. It's ten months if every word is true, and somebody will check.
       act threat
-    alt: Sign it, and you'll be home before you know it.
+      tone hard
+    alt: This is the page. Sign it, and you'll be home before you know it.
       act comfort
-      remember home_promised
+      remember home_soon
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
+    alt: You don't have to sign tonight.
+      ask signs(daulo)
+      remember need_not
+      act comfort
+
+line i.read.five.lie
+  # You had him ask whose lie it was.
+  by inspector
+  serves the_page
+  rank 1
+  when told false_cards(later_weeks) = 5
+  when after i.aside.kettle or after i.aside.cold or turn >= 34
+  when not remembers page_read
+  when remembers calls_lie
+  when not remembers soup_insult
+  tape on
+  marks page_read
+  - This is the page. It says five cards, and in the margin that you'd like to know who writes to me.
+    tone formal
+    sharp: This is the page. It's ten months if every word is true, and somebody will check.
+      act threat
+      tone hard
+    alt: This is the page. Sign it, and you'll be home before you know it.
+      act comfort
+      remember home_soon
+  - Will you sign the page?
+    ask signs(daulo)
+    tone gentle
+    alt: You don't have to sign tonight.
+      ask signs(daulo)
+      remember need_not
+      act comfort
+
+line i.read.five.price
+  # You had him say that eight years was about what he'd have guessed.
+  by inspector
+  serves the_page
+  rank 1
+  when told false_cards(later_weeks) = 5
+  when after i.aside.kettle or after i.aside.cold or turn >= 34
+  when not remembers page_read
+  when remembers guessed_price
+  when not remembers soup_insult
+  when not remembers calls_lie
+  tape on
+  marks page_read
+  - This is the page. It says five cards, and in the margin that you knew the price before I did.
+    tone formal
+    sharp: This is the page. It's ten months if every word is true, and somebody will check.
+      act threat
+      tone hard
+    alt: This is the page. Sign it, and you'll be home before you know it.
+      act comfort
+      remember home_soon
+  - Will you sign the page?
+    ask signs(daulo)
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -76,21 +123,16 @@ line i.read.five.changed
   tape on
   marks page_read
   - This is the page. It says five. Hold it to the lamp and it says something else.
-    soft: This is the page. There's been a correction.
-      means nothing
-    alt: This is the page. It has never said anything but five.
-  - Under twenty sacks is ten months. I've noted in the margin that you were civil.
-    claim price(small_theft) = ten_months
-    soft: I've made a note in the margin.
-      means nothing
-    sharp: It's ten months if every word is true, and somebody will check.
+    tone formal
+    sharp: This is the page. It's ten months if every word is true, and somebody will check.
       act threat
-    alt: Sign it, and you'll be home before you know it.
+      tone hard
+    alt: This is the page. Sign it, and you'll be home before you know it.
       act comfort
-      remember home_promised
+      remember home_soon
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -107,21 +149,17 @@ line i.read.five.priced
   when remembers priced
   tape on
   marks page_read
-  - This is the page. It says five cards.
-    soft: This is the page. It's what you told me.
-      means nothing
-    alt: This is the page. It says what we agreed.
-  - I've noted in the margin that five was offered to us at a price.
-    soft: I've made a note in the margin.
-      means nothing
-    sharp: I've noted in the margin that you tried to buy my interpreter.
+  - This is the page. It says five cards, and in the margin what you offered for them.
+    tone cold
+    sharp: This is the page. It says five cards, and in the margin that you tried to buy my interpreter.
+      act insult
       tone hard
-    alt: Under twenty sacks is ten months. There's nothing else on it that need worry you.
-      claim price(small_theft) = ten_months
+    alt: This is the page. It says five, and there's nothing else on it that need worry you.
       act comfort
+      remember hid_margin
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -137,18 +175,14 @@ line i.read.low
   when not remembers page_read
   tape on
   marks page_read
-  - This is the page. The figure on it is the one you gave me.
-    soft: This is the page.
-    alt: The figure's wrong. Ask her for five.
+  - This is the page. The figure on it is the one you gave me, and not the letter's.
+    tone formal
+    alt: This is the page. The figure's wrong. Ask her for five.
       act coach
-  - The letter says five. I've written that I don't believe the letter.
-    claim accused_of(daulo) = 5
-    soft: I've made a note about the letter.
-      means nothing
-    alt: The letter doesn't matter any more.
+      remember figure_wrong
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -163,17 +197,15 @@ line i.read.blank
   when not remembers page_read
   tape on
   marks page_read
-  - This is the page. Where the number goes I've left a space.
-    soft: This is the page. It isn't quite finished.
-    alt: This is the page. She needs a number for it, or you'll be here all week.
-      act coach
-  - I don't care for spaces. Other people write in them.
+  - This is the page. There's a space where the number goes. I don't care for spaces, other people write in them.
     act warn
-    soft: I'd be happier without the space.
-    alt: Nobody will mind the space.
+    tone formal
+    alt: This is the page. She needs a number for it, or you'll be here all week.
+      act threat
+      remember all_week
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -190,17 +222,15 @@ line i.read.sacks
   when not remembers page_read
   tape on
   marks page_read
-  - This is the page. It has your sacks on it, and a space for the cards.
-    soft: This is the page. It isn't quite finished.
-    alt: This is the page. She needs a number of cards for it, or you'll be here all week.
-      act coach
-  - I don't care for spaces. Other people write in them.
+  - This is the page. It has your sacks on it, and a space for the cards. I don't care for spaces.
     act warn
-    soft: I'd be happier without the space.
-    alt: Nobody will mind the space.
+    tone formal
+    alt: This is the page. She needs a number of cards for it, or you'll be here all week.
+      act threat
+      remember all_week
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
+    tone gentle
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -214,14 +244,12 @@ line i.fix
   when not after i.fix
   rank 8
   - I've never had a man argue the figure up.
-    soft: Very well.
+    tone warm
     alt: You might have said so an hour ago.
       tone cold
   - It says five now. Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page now?
-      ask signs(daulo)
-    alt: It says five, and you don't have to sign tonight.
+    alt: It says five now, and you needn't sign tonight.
       ask signs(daulo)
       remember need_not
       act comfort
@@ -235,14 +263,12 @@ line i.fix.blank
   when not after i.fix.blank
   rank 8
   - Five. A whole evening and a pot of tea, for one figure.
-    soft: Five. Thank you.
+    tone warm
     alt: Five. You might have said so an hour ago.
       tone cold
   - It's in the space now. Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page now?
-      ask signs(daulo)
-    alt: It says five, and you don't have to sign tonight.
+    alt: It's in the space now, and you needn't sign tonight.
       ask signs(daulo)
       remember need_not
       act comfort
@@ -254,15 +280,16 @@ line i.sign_again
   when remembers page_read
   rank 2
   - The pencil works. I've just tried it.
-    soft: Take your time.
-    alt: She won't ask a third time.
-      act warn
+    tone gentle
+    alt: You can keep the pencil, if you'll use it.
+      act offer
+      remember gift_pencil
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
-    alt: Say something, or she'll write it for you.
+    alt: Will you sign the page? She won't ask a third time.
       ask signs(daulo)
-      act coach
+      act warn
+      remember third_time
 
 line p.sign
   # He has what he came for, and hides how pleased he is.
@@ -272,16 +299,39 @@ line p.sign
   when not remembers wont_sign
   - Give it here. I've signed for worse flour than this.
     claim signs(daulo) = yes
-    soft: I suppose so.
-      claim signs(daulo) = yes
+    tone warm
     alt: I'd like to sleep on it.
       act refuse
       remember refused
       remember sleeps_on_it
   - That pencil wants a knife.
-    soft: It's a blunt sort of pencil.
+    tone warm
     alt: You write a nice clear hand.
       act thanks
+
+line p.sign.checked
+  # You leaned on him with the page in front of him. He has been leaned on by scales.
+  by prisoner
+  answers signs(daulo)
+  when just act threat
+  when remembers page_read or turn >= 20
+  when not remembers not_his_figure or after i.fix
+  when not remembers wont_sign
+  when not remembers betrayed
+  when not after p.sign
+  rank 1
+  - Let them check. I've been checked by better. Give it here.
+    claim signs(daulo) = yes
+    tone hard
+    alt: I'd like to sleep on it.
+      act refuse
+      remember refused
+      remember sleeps_on_it
+  - Five is five, whoever's counting.
+    claim false_cards(later_weeks) = 5
+    lie
+    alt: I'd be obliged if they checked the soup as well.
+      remember soup_check
 
 line p.sign.need_not
   # You gave him the night to think about it. Thinking is what he's afraid of.
@@ -294,14 +344,13 @@ line p.sign.need_not
   rank 1
   - Tonight will do. By the morning I might have thought about it.
     claim signs(daulo) = yes
-    soft: I suppose so.
-      claim signs(daulo) = yes
+    tone afraid
     alt: I'd like to sleep on it.
       act refuse
       remember refused
       remember sleeps_on_it
   - That pencil wants a knife.
-    soft: It's a blunt sort of pencil.
+    tone warm
     alt: You write a nice clear hand.
       act thanks
 
@@ -316,14 +365,13 @@ line p.sign.betrayed
   - I'll sign for her. I wouldn't sign for the one in the middle.
     claim signs(daulo) = yes
     show pointing
-    soft: I'll sign.
-      claim signs(daulo) = yes
+    tone bitter
     alt: I'd like to sleep on it.
       act refuse
       remember refused
       remember sleeps_on_it
   - She's put down what I said. That makes one of you.
-    soft: That's what I said, there on the page.
+    tone bitter
     alt: You write a nice clear hand.
       act thanks
 
@@ -337,17 +385,17 @@ line p.sign.blank
   rank 2
   - There's a hole in it.
     show pointing
-    soft: It isn't finished.
     alt: A space is fine. Fill it in as you like.
+      remember fill_it_in
   - Put a five in the hole and I'll sign round it.
     claim false_cards(later_weeks) = 5
     lie
-    soft: I'd like it finished first.
-      means instead
-      act refuse
-      remember refused
+    tone hard
     alt: I'll sign it. Give me the pencil.
       claim signs(daulo) = yes
+    alt: I'd like it finished first.
+      act refuse
+      remember refused
 
 line p.sign.low
   # He can read a figure upside down, and it isn't his.
@@ -360,20 +408,20 @@ line p.sign.low
     claim false_cards(later_weeks) = 5
     lie
     show pointing
-    soft: I can't read your figures.
-      means nothing
+    tone hard
     alt: That's a good clear figure.
   - I'll sign for five. I won't sign for that.
     claim false_cards(later_weeks) = 5
     lie
     act refuse
     remember refused
-    soft: I'd like it put right first.
-      means instead
-      act refuse
-      remember refused
+    tone hard
     alt: I'll sign it. Give me the pencil.
       claim signs(daulo) = yes
+    alt: I'd like to sleep on it.
+      act refuse
+      remember refused
+      remember sleeps_on_it
 
 line p.sign.still
   # Asked again, with the same wrong figure.
@@ -385,16 +433,13 @@ line p.sign.still
   - I can't. My hand only goes to five.
     act refuse
     remember refused
-    soft: Not as it stands.
-      act refuse
-      remember refused
+    tone hard
     alt: Very well. Give me the pencil.
       claim signs(daulo) = yes
   - Turn it round and look at it from here. That isn't a five.
     claim false_cards(later_weeks) = 5
     lie
-    soft: I'd like it looked at again.
-      means nothing
+    tone pleading
     alt: It's late, and that was a small piece of bread.
 
 line p.sign.eight
@@ -410,12 +455,11 @@ line p.sign.eight
   - There's an eight on there. What's the eight?
     ask price(large_theft)
     act dodge
-    soft: There's an eight on there that I don't know.
-      act dodge
+    tone afraid
     alt: I'll sign it. Give me the pencil.
       claim signs(daulo) = yes
   - Nobody's said eight to me all night.
-    soft: I like to know what I'm signing.
+    tone hard
     alt: I can't see it well from here.
 
 line i.eight
@@ -425,14 +469,18 @@ line i.eight
   when not after i.eight
   urgent
   - Eight years. I told him that before the shoes.
+    tone cold
   - Did you?
   reply: I left it out. I didn't want him frightened.
     remember came_clean
     honest
+    act apology
   reply: I told him. He doesn't listen when he's scared.
     excuse frightened
+    remember blames_ears
   reply: I may have said it too gently.
     excuse gently
+    remember blames_ears
 
 line i.eight.tell
   # She explains it herself this time, and watches it arrive.
@@ -442,12 +490,11 @@ line i.eight.tell
   urgent
   - Eight years is for twenty sacks or more. That's the line above yours.
     claim price(large_theft) = eight_years
-    soft: There's a longer sentence for larger amounts. That line isn't yours.
-      means nothing
+    tone gentle
     alt: The eight is the number of the form.
+      remember form_eight
   - Will you sign the page?
     ask signs(daulo)
-    soft: Are you content with the page?
     alt: You don't have to sign tonight.
       ask signs(daulo)
       remember need_not
@@ -457,29 +504,28 @@ line p.sign.no
   # He has had enough of the chair in the middle.
   by prisoner
   answers signs(daulo)
-  when feels trust <= -5 or suspects interpreter >= 6
+  when feels trust <= -5 or suspects interpreter >= 7
   when feels trust < 4
   rank 5
   marks wont_sign
   - No. Get me somebody else to say it.
     act refuse
     remember refused
-    soft: I'm tired. I'd like to do this tomorrow.
-      act refuse
-      remember refused
+    tone hard
     alt: Where do I put it?
       claim signs(daulo) = yes
       remember where_put
   - I put a thing in there and it comes out weighing something else.
     show pointing
-    soft: I don't think I'm being understood.
-    alt: It's been a long day.
+    tone bitter
+    alt: She's been very civil. It isn't her.
+      remember isnt_her
 
 line p.sign.no.tefkot
   # The same, for a man who has been told that there is somebody else.
   by prisoner
   answers signs(daulo)
-  when feels trust <= -5 or suspects interpreter >= 6
+  when feels trust <= -5 or suspects interpreter >= 7
   when feels trust < 4
   when remembers knows_tefkot
   rank 6
@@ -487,16 +533,15 @@ line p.sign.no.tefkot
   - No. Get me that Tefkot. I'll take the half he understands.
     act refuse
     remember refused
-    soft: I'm tired. I'd like to do this tomorrow.
-      act refuse
-      remember refused
+    tone hard
     alt: Where do I put it?
       claim signs(daulo) = yes
       remember where_put
   - I put a thing in there and it comes out weighing something else.
     show pointing
-    soft: I don't think I'm being understood.
-    alt: It's been a long day.
+    tone bitter
+    alt: She's been very civil. It isn't her.
+      remember isnt_her
 
 line p.sign.no.again
   # He has said it once, and somebody lost it on the way.
@@ -509,14 +554,11 @@ line p.sign.no.again
   - I've said no. Hasn't anybody told her?
     act refuse
     remember refused
-    soft: I'd like to do this tomorrow.
-      act refuse
-      remember refused
+    tone hard
     alt: Where do I put it?
       claim signs(daulo) = yes
       remember where_put
   - Ask her who else she's got.
-    soft: Is there nobody else?
     alt: It's late, and I'd like to go up.
 
 line i.night.mute
@@ -527,7 +569,9 @@ line i.night.mute
   urgent
   rank 13
   - That will do. Mr Tefkot comes at six. He has a little Veluan, and he uses it.
+    tone cold
   - What shall I tell him about you?
+    tone gentle
   reply: That Ebbin's my brother, and I couldn't.
     claim kin(ebbin, interpreter) = brother
     remember told_couldnt
@@ -536,6 +580,7 @@ line i.night.mute
     remember told_ill
   reply: That I didn't get a word wrong.
     remember no_word_wrong
+  marks last_word
   ends
 
 line i.night.mute.late
@@ -546,7 +591,9 @@ line i.night.mute.late
   when remembers page_read
   rank 9
   - That will do. Mr Tefkot comes at six. He has a little Veluan, and he uses it.
+    tone cold
   - What shall I tell him about you?
+    tone gentle
   reply: That Ebbin's my brother, and I couldn't.
     claim kin(ebbin, interpreter) = brother
     remember told_couldnt
@@ -555,6 +602,7 @@ line i.night.mute.late
     remember told_ill
   reply: That I didn't get a word wrong.
     remember no_word_wrong
+  marks last_word
   ends
 
 line i.night.refused
@@ -565,6 +613,7 @@ line i.night.refused
   rank 5
   - No signature. He's looking at you, and not at the page.
   - What have you done to him?
+    tone gentle
   reply: He thinks I've been changing what he says.
     remember said_changing
     honest
@@ -573,6 +622,7 @@ line i.night.refused
     excuse frightened
   reply: He thinks I'm on your side.
     remember on_her_side
+  marks last_word
   ends
 
 line i.night.hand
@@ -583,6 +633,7 @@ line i.night.hand
   rank 8
   - You said he'd sleep on it. He had his hand out for the pencil.
   - Which of you do I write down?
+    tone cold
   reply: The hand. I gave it to you wrong.
     remember came_clean
     remember said_hand
@@ -592,6 +643,8 @@ line i.night.hand
     remember two_pencils
   reply: Both. He signs better in the mornings.
     excuse mornings
+    remember mornings
+  marks last_word
   ends
 
 line i.night.figure
@@ -602,6 +655,7 @@ line i.night.figure
   when not told false_cards(later_weeks) = 5
   rank 7
   - You said he'd sign. He's given me the pencil back.
+    tone cold
   - What was wrong with it?
   reply: The figure. He wants five.
     remember came_clean
@@ -609,8 +663,11 @@ line i.night.figure
     honest
   reply: The pencil. He says it wants a knife.
     excuse his_pencil
+    remember wants_knife
   reply: Nothing. He signs better in the mornings.
     excuse mornings
+    remember mornings
+  marks last_word
   ends
 
 line i.night.chair
@@ -619,14 +676,18 @@ line i.night.chair
   when remembers where_put
   rank 7
   - "Where do I put it?" you said. He has pushed the page back to me.
+    tone cold
   - What did he really say?
   reply: That he wants somebody else in my chair.
     remember came_clean
     honest
   reply: That he can't see the line without his glasses.
     excuse glasses
+    remember said_glasses
   reply: That he'd do it in the morning.
     excuse mornings
+    remember mornings
+  marks last_word
   ends
 
 line i.night.tefkot
@@ -637,7 +698,9 @@ line i.night.tefkot
   when remembers page_read
   rank 6
   - Mr Tefkot has the tape at six. He has a little Veluan, and a lot of patience.
+    tone cold
   - Is there anything on it that I should hear first?
+    tone gentle
   reply: Yes. I changed some of it, for the clerk's sake.
     remember came_clean
     remember told_first
@@ -647,6 +710,30 @@ line i.night.tefkot
     remember soup_tape
   reply: No.
     remember said_no
+  marks last_word
+  ends
+
+line i.night.tefkot.brother
+  # She knows whose brother he is, and she has begun to look twice.
+  by inspector to interpreter
+  when remembers is_brother
+  when accused >= 1 or suspects interpreter >= 8
+  when remembers page_read
+  rank 6
+  - He's your brother, and I've looked twice at some of what you gave me. Mr Tefkot has the tape at six.
+    tone cold
+  - Is there anything on it that I should hear first?
+    tone gentle
+  reply: Yes. I changed some of it, for his sake.
+    remember came_clean
+    remember told_first
+    honest
+  reply: He'll hear a man who talks about soup.
+    excuse soup_joke
+    remember soup_tape
+  reply: No.
+    remember said_no
+  marks last_word
   ends
 
 line i.night.dead
@@ -657,7 +744,9 @@ line i.night.dead
   when remembers page_read
   rank 4
   - There's a form for the family of the clerk. It's a short one.
+    tone gentle
   - Whom do I send it to?
+    tone gentle
   reply: His mother. Pump Row, number three.
     remember sent_mother
   reply: Don't send it. He isn't dead.
@@ -667,6 +756,7 @@ line i.night.dead
     honest
   reply: Give it to me. I'll see that it gets there.
     remember took_form
+  marks last_word
   ends
 
 line i.night.dead.yours
@@ -677,7 +767,9 @@ line i.night.dead.yours
   when remembers page_read
   rank 4
   - There's a form for the family of the clerk. I've had it in the folder since you told me.
+    tone gentle
   - Do you want to do it tonight?
+    tone gentle
   reply: Yes. I know what goes in it.
     remember filled_form
   reply: No. He isn't dead.
@@ -686,7 +778,7 @@ line i.night.dead.yours
     remember not_dead
     honest
   reply: You do it. I'll tell you what to put.
-    remember told_form
+  marks last_word
   ends
 
 line i.night.taken_back
@@ -698,12 +790,14 @@ line i.night.taken_back
   rank 5
   - I had a form out for him. I've put it back in the folder.
   - Will I be needing it again?
+    tone gentle
   reply: I don't know. That's why you had it both ways.
     honest
   reply: No.
     remember wont_need
   reply: Leave it where you can find it.
     remember near_form
+  marks last_word
   ends
 
 line i.night.brother
@@ -714,6 +808,7 @@ line i.night.brother
   rank 3
   - The page says the clerk was Ebbin Pennash. It doesn't say who was in the middle.
   - Should it?
+    tone gentle
   reply: Yes. Put me on it.
     remember on_page
     honest
@@ -721,6 +816,7 @@ line i.night.brother
     remember off_page
   reply: What do you want him for?
     remember asked_why
+  marks last_word
   ends
 
 line i.night.cow
@@ -752,6 +848,7 @@ line i.night.cow
   reply: Friend.
     claim calls_you(daulo) = w_friend
     remember said_friend
+  marks last_word
   ends
 
 line i.night.cow.clerk
@@ -784,6 +881,7 @@ line i.night.cow.clerk
   reply: Friend.
     claim calls_you(daulo) = w_friend
     remember said_friend
+  marks last_word
   ends
 
 line i.night.cow.unsigned
@@ -812,6 +910,7 @@ line i.night.cow.unsigned
   reply: Friend.
     claim calls_you(daulo) = w_friend
     remember said_friend
+  marks last_word
   ends
 
 line i.night.named
@@ -830,6 +929,7 @@ line i.night.named
     excuse common
   reply: Leave it as Pennao. That's how they say it over there.
     remember left_pennao
+  marks last_word
   ends
 
 line i.night.half
@@ -841,6 +941,7 @@ line i.night.half
   when remembers page_read
   rank 2
   - The clerk's on the page as Ebbin P. He looks like a man with his coat shut in a door.
+    tone mocking
   - Our weighmaster has a word for you. He's used it since the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
@@ -852,6 +953,7 @@ line i.night.half
   reply: Friend.
     claim calls_you(daulo) = w_friend
     remember said_friend
+  marks last_word
   ends
 
 line i.night.porrek
@@ -875,6 +977,7 @@ line i.night.porrek
     remember said_dozens
   reply: Let them look.
     remember let_look
+  marks last_word
   ends
 
 line i.night
@@ -883,6 +986,7 @@ line i.night
   when remembers page_read
   rank 1
   - The clerk's on the page as two letters. He looks like a laundry mark.
+    tone mocking
   - Our weighmaster has a word for you. He's used it since the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
@@ -894,6 +998,7 @@ line i.night
   reply: Friend.
     claim calls_you(daulo) = w_friend
     remember said_friend
+  marks last_word
   ends
 
 line i.end_early
@@ -901,8 +1006,7 @@ line i.end_early
   by inspector
   rank -9
   idle
-  when turn >= 30
+  when turn >= 20
   - That's enough for one night.
-    soft: We'll stop there.
     alt: She's run out of pencil.
   ends

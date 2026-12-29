@@ -10,23 +10,20 @@ line p.ebbin
   when not after p.ebbin
   when not after p.ebbin.mute
   - You're from the pump end of town, neighbour. You swallow your endings.
-    soft: We're from the same town.
-    alt: This is how bread ought to be.
+    tone warm
+    alt: Does she always sit that far back?
+      remember sits_back
     alt: Thank you for the bread. The soup had me worried.
       act thanks
+      tone warm
   - Ebbin always said the one with the languages would end up between two chairs.
     claim who_is(ebbin) = somebody
     remember always_said
+    tone warm
     soft: Somebody told me the one with the languages would end up between two chairs.
       means nothing
-    alt: Ebbin always said the one with the scales would end up between two chairs.
-      claim who_is(ebbin) = somebody
-      remember always_said
     alt: Ebbin was a cow. She used to sit down in the middle of the road.
       claim who_is(ebbin) = cow
-  - What do they pay for sitting in the middle?
-    soft: I hope they pay you for it.
-    alt: Does she always sit that far back?
 
 line p.ebbin.mute
   # The same, to somebody who has not passed on a word yet.
@@ -39,23 +36,20 @@ line p.ebbin.mute
   when not after p.ebbin.mute
   when passed < 1
   - You're from the pump end, by the coat. They swallow their endings there. You swallow the lot.
-    soft: We're from the same town.
-    alt: This is how bread ought to be.
+    tone warm
+    alt: Does she always sit that far back?
+      remember sits_back
     alt: Thank you for the bread. The soup had me worried.
       act thanks
+      tone warm
   - Ebbin always said the one with the languages would end up between two chairs.
     claim who_is(ebbin) = somebody
     remember always_said
+    tone warm
     soft: Somebody told me the one with the languages would end up between two chairs.
       means nothing
-    alt: Ebbin always said the one with the scales would end up between two chairs.
-      claim who_is(ebbin) = somebody
-      remember always_said
     alt: Ebbin was a cow. She used to sit down in the middle of the road.
       claim who_is(ebbin) = cow
-  - What do they pay for sitting in the middle?
-    soft: I hope they pay you for it.
-    alt: Does she always sit that far back?
 
 line p.mute
   # She talks and nobody tells him what she said. He draws his own conclusion about the third chair.
@@ -67,6 +61,7 @@ line p.mute
   rank 3
   - She talks, and then nobody does.
   - Have they arrested you as well?
+    tone afraid
   reply: No. I'm the one who's supposed to tell you what she says.
     remember said_job
     honest
@@ -86,7 +81,9 @@ line i.mute
   urgent
   rank 12
   - That was your turn. One of us talks, and then you do.
+    tone cold
   - Is something wrong?
+    tone gentle
   reply: No. I was listening. I'll begin now.
     remember will_begin
     honest
@@ -123,6 +120,7 @@ line i.mute.two
   urgent
   rank 12
   - I've been talking to a wall, and so has he. It's the same wall.
+    tone cold
   - Are you ill, or is this on purpose?
   reply: On purpose. Whatever I say in here, somebody pays for it.
     remember on_purpose
@@ -205,6 +203,7 @@ line i.who.cow
   tape on
   - A cow called Ebbin.
   - He looked at you when he said it. Why at you?
+    tone cold
   reply: He says I've her way of sitting.
     claim who_is(ebbin) = cow
     remember cow_stands
@@ -230,6 +229,7 @@ line i.brother
   marks is_brother
   tape off
   - Thank you. I ought to change you for somebody else now, and there is nobody else.
+    tone gentle
   - When did you last hear from him?
   reply: The fourth of Tenth. A letter, with forty crowns in it.
     claim last_word(clerk) = last_letter_day
@@ -241,6 +241,7 @@ line i.brother
     remember said_dead
   reply: I'd rather not say tonight.
     act refuse
+    remember kept_quiet
 
 line i.brother.dead
   # She has buried the clerk already, and now you tell her whose he was. Once the receipt is on the
@@ -254,6 +255,7 @@ line i.brother.dead
   marks is_brother
   tape off
   - Your brother. I have him down here as dead.
+    tone gentle
   - Is he?
   reply: No. I said it so that you'd leave him alone.
     claim alive(clerk) = yes
@@ -261,6 +263,7 @@ line i.brother.dead
     remember came_clean
     remember not_dead
     honest
+    act apology
   reply: Yes. I'd hoped not to talk about it.
     claim alive(clerk) = no
     remember said_dead
@@ -303,14 +306,15 @@ line i.ask_him
   when not after i.alone
   rank 5
   - I'm told you sat next to a clerk called Ebbin.
-    soft: I'd like to ask about your clerk.
+    tone formal
     alt: She's after the clerk's other name. Don't give it to her.
       act warn
       feel trust 1
       remember careful
   - Had the clerk another name?
     ask family(clerk)
-    soft: What else was the clerk called?
+    alt: This is from me. What was Ebbin like?
+      ask like(ebbin)
 
 line i.home
   # T8. True, and she can hear what is missing.
@@ -320,6 +324,7 @@ line i.home
   rank 2
   - From home.
   - His home, or yours?
+    tone gentle
   reply: It's the one town.
     excuse one_town
   reply: Mine. He's my brother.
@@ -337,6 +342,7 @@ line i.cow.said
   when not after i.who.cow
   rank 4
   - A cow. You gave me "Ebbin always said".
+    tone cold
   - What else did she say?
   reply: It's how we talk. My mother's stove says things too.
     claim who_is(ebbin) = cow
@@ -346,10 +352,12 @@ line i.cow.said
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow
+    act apology
   reply: Nothing. There's no cow. He's my brother.
     claim kin(ebbin, interpreter) = brother
     remember no_cow
     honest
+    act apology
 
 line i.cow
   # T8. She believes you. She likes animals.
@@ -363,7 +371,7 @@ line i.cow
   rank 2
   - I had a goat with a name once. What was Ebbin like?
     ask like(ebbin)
-    soft: Tell me about Ebbin.
+    tone warm
     alt: This is from me. What was the clerk like?
       ask like(ebbin)
   +
@@ -381,11 +389,11 @@ line i.cow.clerk
   when turn <= 12
   rank 3
   - Two Ebbins, then, and one of them can write.
-    soft: I'm told your clerk was an Ebbin too.
-    alt: I had a goat with a name once.
+    tone warm
+    alt: She has two Ebbins on her page now. She only wants the one who could write.
+      act coach
   - What was the clerk like?
     ask like(ebbin)
-    soft: Tell me about Ebbin, the clerk.
     alt: What was Ebbin like, the cow?
       ask like(ebbin)
       remember knows_cow
@@ -402,23 +410,21 @@ line p.like
   - Clever. Idle before noon.
     claim like(ebbin) = clever
     claim like(ebbin) = idle
-    soft: Clever enough.
-      means instead
-      claim like(ebbin) = clever
+    tone warm
     alt: A good milker, and idle before noon.
       claim like(ebbin) = idle
+      remember milker
   - The most beautiful handwriting you ever saw.
     claim like(ebbin) = neat_hand
     claim who_is(ebbin) = somebody
-    soft: A pleasure to look at.
-      means instead
-      claim like(ebbin) = pretty
+    tone warm
     alt: The most beautiful markings you ever saw.
       claim like(ebbin) = pretty
   - Why, what's he done?
     remember what_done
-    soft: Why do you ask?
+    tone afraid
     alt: Why, have you found her?
+      remember found_her
 
 line p.like.work
   # The same question when she has never heard of a cow.
@@ -428,24 +434,22 @@ line p.like.work
   - Clever. Idle before noon.
     claim like(ebbin) = clever
     claim like(ebbin) = idle
-    soft: Clever enough.
-      means instead
-      claim like(ebbin) = clever
+    tone warm
     alt: Porrek. He was one of the Porreks.
       claim family(clerk) = porrek
   - The most beautiful handwriting you ever saw.
     claim like(ebbin) = neat_hand
     claim who_is(ebbin) = somebody
-    soft: He had a nice clear hand.
-      claim like(ebbin) = neat_hand
+    tone warm
     alt: It was his chest, in the end.
       claim died_of(clerk) = chest
       claim alive(clerk) = no
       remember said_dead
       remember said_how
   - Why, what's he done?
-    soft: Why do you ask?
+    tone afraid
     alt: I never knew him well.
+      tone cold
 
 line p.like.knows
   # T9. He has been told. He is delighted, and he overdoes it.
@@ -456,12 +460,13 @@ line p.like.knows
   rank 2
   - A cow! He'd want to know what he weighed.
     show laughing
-    soft: Now you're asking.
+    tone warm
     alt: Now there was an animal.
       claim who_is(ebbin) = cow
+      remember such_animal
   - You couldn't shift him from the stove with a fork.
     claim like(ebbin) = idle
-    soft: Not a hard worker.
+    remember stove_cow
     alt: You couldn't shift her from the gate with a fork.
       claim like(ebbin) = idle
 
@@ -475,12 +480,13 @@ line p.like.told
   rank 2
   - A cow! He'd want to know what he weighed.
     show laughing
-    soft: That's kind of her.
+    tone warm
     alt: Now there was an animal.
       claim who_is(ebbin) = cow
+      remember such_animal
   - You couldn't shift him from the stove with a fork.
     claim like(ebbin) = idle
-    soft: Not a hard worker.
+    remember stove_cow
     alt: You couldn't shift her from the gate with a fork.
       claim like(ebbin) = idle
 
@@ -496,6 +502,7 @@ line i.hoof
   rank 3
   - Beautiful handwriting.
   - For a cow.
+    tone cold
   reply: It's one word with us, hand and hoof.
     claim who_is(ebbin) = cow
     excuse one_word
@@ -503,10 +510,12 @@ line i.hoof
     claim who_is(ebbin) = clerk
     remember knows_clerk
     remember no_cow
+    act apology
   reply: There is no cow. He's my brother.
     claim kin(ebbin, interpreter) = brother
     remember no_cow
     honest
+    act apology
 
 line i.funny
   # He laughed, and she would like to laugh as well.
@@ -516,6 +525,7 @@ line i.funny
   urgent
   - He laughed.
   - What was funny?
+    tone warm
   reply: He's remembering what she weighed.
     claim who_is(ebbin) = cow
   reply: He laughs when he's frightened.
@@ -526,6 +536,7 @@ line i.funny
     remember came_clean
     remember no_cow
     honest
+    act apology
 
 line i.dead
   # T8. You said so yourself. She tells him, kindly, across the table.
@@ -544,13 +555,14 @@ line i.dead
     claim alive(clerk) = no
     mistaken
     act comfort
+    tone gentle
     soft: I'm sorry about Ebbin.
       means nothing
-    alt: I'm sorry to keep on about Ebbin.
-      act apology
   - It was a cold winter on both sides.
-    soft: It was a hard winter.
+    tone gentle
     alt: Take a minute. We'll go on after that.
+      tone gentle
+      remember take_minute
 
 line p.dead
   # T9. He had supper with the man three days ago.
@@ -562,6 +574,7 @@ line p.dead
   - Dead? He was all right three days ago.
     show trembling
   - What does she know? What have you heard?
+    tone afraid
   reply: Nothing. I told her that, so she'd stop looking. Look sad.
     act coach
     feel trust 2
@@ -583,6 +596,7 @@ line i.didnt_know
   when not after i.didnt_know
   urgent
   - He didn't know.
+    tone gentle
   - How did you come to?
   reply: My mother wrote.
     excuse mother_wrote
@@ -595,6 +609,7 @@ line i.didnt_know
     remember came_clean
     remember not_dead
     honest
+    act apology
 
 line i.mother_wrote
   # The one answer with your own family in it. She lets it lie for as long as it takes to put a pencil down.
@@ -606,6 +621,7 @@ line i.mother_wrote
   urgent
   - Your mother wrote to you about a clerk.
   - How well did she know him?
+    tone gentle
   reply: She ought to know him. He's my brother.
     claim kin(ebbin, interpreter) = brother
     honest
@@ -625,6 +641,7 @@ line i.why_dead
   when not after i.why_dead.yours
   urgent
   - I was sorry about him.
+    tone gentle
   - Who is he, that he had to be dead?
   reply: My brother.
     claim kin(ebbin, interpreter) = brother
@@ -634,6 +651,7 @@ line i.why_dead
     remember knows_clerk
   reply: I'd rather not say.
     act refuse
+    remember kept_quiet
 
 line i.why_dead.yours
   # The same, when she already knows whose brother he is.
@@ -646,6 +664,7 @@ line i.why_dead.yours
   when not after i.why_dead
   urgent
   - I was sorry for you.
+    tone gentle
   - Why did you want me to think he was dead?
   reply: So that you'd leave him where he is.
     honest
@@ -663,7 +682,6 @@ line i.missed
   rank 3
   - Ebbin? Who is Ebbin?
     ask who_is(ebbin)
-    soft: You said Ebbin. I'd like to know who that is.
     alt: She heard you say Ebbin and wants to know who he is. Think first.
       ask who_is(ebbin)
       act warn
@@ -677,13 +695,11 @@ line p.who
   - Ask the one in the middle. It's on the coat.
     claim kin(ebbin, interpreter) = kinsman
     show pointing
-    soft: You'd have to ask somebody who knew him.
-      means nothing
+    tone warm
     alt: Nobody. It's a thing we say over bread.
       no
   - One desk, one scale. He had the desk.
     claim who_is(ebbin) = clerk
-    soft: He was the clerk. We worked together.
     alt: One cow in fourteen, and I can't forget her.
       claim who_is(ebbin) = cow
       remember cow_stands
@@ -699,13 +715,11 @@ line p.who.careful
     claim who_is(ebbin) = cow
     remember cow_stands
     lie
-    soft: An animal, I think. It was years ago.
-      remember cow_stands
     alt: Ebbin? That was a clerk we had.
       claim who_is(ebbin) = clerk
   - Terrible animal. You couldn't tell her anything.
-    soft: Not an easy animal.
     alt: You couldn't tell him anything.
+      remember said_him
 
 line i.coat
   # He pointed at your pass, or gave her the family name. It is yours.
@@ -717,6 +731,7 @@ line i.coat
   urgent
   - It's on your coat. PENNASH.
   - Is he family?
+    tone gentle
   reply: He's my brother.
     claim kin(ebbin, interpreter) = brother
     honest
@@ -735,11 +750,13 @@ line i.coat.denied
   urgent
   rank 2
   - PENNASH. It's on your coat, and you told me you didn't know it.
+    tone cold
   - Who is he?
   reply: My brother. I should have said so.
     claim kin(ebbin, interpreter) = brother
     remember came_clean
     honest
+    act apology
   reply: It's a common name down there. I was afraid you'd make something of it.
     excuse common
   reply: A cousin. We don't write.
@@ -761,13 +778,16 @@ line p.why
   when not after p.why.porrek
   urgent
   - Why is she saying Ebbin?
+    tone hard
   - What did you give her?
+    tone afraid
   reply: She asked who he is, and I answered her.
     honest
   reply: She can hear a name as well as you can. Don't say his again.
     act warn
     feel trust 1
     remember careful
+    remember hush_name
   reply: Nothing. Eat your bread.
     feel trust -1
     remember brushed_off
@@ -785,6 +805,7 @@ line p.why.porrek
   rank 2
   - First she says Ebbin, and then you say Porrek.
   - Who's Porrek?
+    tone hard
   reply: Nobody. I made him up, to keep my name out of it.
     feel trust 1
     remember careful
@@ -807,8 +828,10 @@ line p.knew
   when not after p.knew
   - Five months across one table. He did the book, I did the scale.
     claim worked_with(daulo) = clerk
+    tone warm
   - Get me home by the thirtieth and I'll tell you how he is.
     act offer
+    tone pleading
   reply: How he is? Not how he was?
     feel trust 1
     remember noticed
@@ -845,6 +868,7 @@ line i.aside.long
   urgent
   rank 2
   - That was longer than bread.
+    tone cold
   - What does he want from you?
   reply: To go home. He says he'll talk about the clerk if I help him.
     claim offered(daulo) = news
@@ -865,6 +889,7 @@ line i.thanks
   when not after i.thanks
   urgent
   - Thank you. You needn't have told me that.
+    tone gentle
   - Are you going to help him?
   reply: I haven't decided.
     honest

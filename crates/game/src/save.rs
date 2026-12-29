@@ -66,6 +66,15 @@ pub fn forget_night() {
     let _ = std::fs::remove_file(folder().join("night.txt"));
 }
 
+/// How a night is shown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Look {
+    /// The room, with the page over it.
+    Room,
+    /// Words alone.
+    Text,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Settings {
     /// Text size, in percent.
@@ -73,11 +82,12 @@ pub struct Settings {
     pub full: bool,
     /// Loudness, in percent.
     pub volume: i32,
+    pub look: Look,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { text: 100, full: false, volume: 80 }
+        Settings { text: 100, full: false, volume: 80, look: Look::Room }
     }
 }
 
@@ -88,6 +98,7 @@ impl Settings {
             match l.split_once(' ') {
                 Some(("text", v)) => s.text = v.parse().unwrap_or(s.text).clamp(70, 170),
                 Some(("full", v)) => s.full = v == "yes",
+                Some(("look", v)) => s.look = if v == "text" { Look::Text } else { Look::Room },
                 Some(("volume", v)) => s.volume = v.parse().unwrap_or(s.volume).clamp(0, 100),
                 _ => {}
             }
@@ -96,7 +107,9 @@ impl Settings {
     }
     pub fn store(&self) {
         let full = if self.full { "yes" } else { "no" };
-        let _ = write("settings.txt", &format!("text {}\nfull {full}\nvolume {}\n", self.text, self.volume));
+        let look = if self.look == Look::Text { "text" } else { "room" };
+        let all = format!("text {}\nfull {full}\nvolume {}\nlook {look}\n", self.text, self.volume);
+        let _ = write("settings.txt", &all);
     }
 }
 

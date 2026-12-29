@@ -9,12 +9,10 @@ line p.again
   when turn >= 5
   - I've told her that. Didn't you tell her?
     remember says_told_her
-    soft: I've answered that.
+    tone hard
     alt: Let me say it again.
   - {own}
     claim $own
-    soft: It's as I said.
-      means nothing
     alt: {told}
       claim $told
 
@@ -26,13 +24,11 @@ line p.again.letters
   rank 2
   - I've told her that. Didn't you tell her?
     remember says_told_her
-    soft: I've answered that.
+    tone hard
     alt: Let me say it again.
   - That's the boy's writing, smear and all.
     claim initialled(receipt) = clerk
     claim carried(book) = clerk
-    soft: That's not my writing.
-      means nothing
     alt: That's mine. I was in a hurry.
       claim initialled(receipt) = daulo
     alt: Whoever took it in would know. I'd ask them.
@@ -47,12 +43,10 @@ line p.again.granary
   rank 2
   - I've told her that. Didn't you tell her?
     remember says_told_her
-    soft: I've answered that.
+    tone hard
     alt: Let me say it again.
   - Me and the boy. The cat till ten.
     claim at_granary(clerk) = yes
-    soft: Nobody you'd want to write to.
-      means nothing
     alt: I was on my own that night.
       claim at_granary(clerk) = no
 
@@ -67,10 +61,12 @@ line i.told_me
   reply: He told me. I may not have told you.
     remember admitted_cut
     honest
+    act apology
   reply: He thinks he has.
     excuse thinks_so
   reply: You were looking for your pencil.
-    excuse pencil
+    remember pencil_joke
+    act insult
 
 line p.again.two
   # The same, for the second time and every time after.
@@ -79,12 +75,9 @@ line p.again.two
   when after p.again
   again
   - Same as before. It hasn't put on weight.
-    soft: The same as before.
     alt: Let me say it again.
   - {own}
     claim $own
-    soft: It's as I said.
-      means nothing
     alt: {told}
       claim $told
 
@@ -95,8 +88,6 @@ line p.dunno
   rank -2
   - You're asking the wrong man. I weigh things.
     act dodge
-    soft: I couldn't tell you.
-      act dodge
     alt: I'd have to think about that.
       act dodge
 
@@ -107,8 +98,6 @@ line p.dunno.two
   again
   - Ask me something with a weight to it.
     act dodge
-    soft: I couldn't tell you.
-      act dodge
     alt: I'd have to think about that.
       act dodge
 
@@ -122,6 +111,7 @@ line p.never
   again
   - I never said that.
     deny $a
+    tone hard
     soft: That isn't quite how I put it.
       means nothing
     alt: Yes. That's what I said.
@@ -137,14 +127,14 @@ line p.never.alive
   rank 2
   - I never said I was on my own.
     deny $a
+    tone hard
     soft: That isn't quite how I put it.
       means nothing
     alt: Yes. I was on my own.
       yes
   - He's alive, as far as I know.
     claim alive(clerk) = yes
-    soft: He was alive when I last saw him.
-      means nothing
+    tone gentle
     alt: The letters are the clerk's. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -162,8 +152,7 @@ line p.nod
   - Yes. If she's written it down, I must have said it.
     yes
     show nodding
-    soft: Yes. That's right.
-      yes
+    tone gentle
     alt: I never said that.
       deny $a
 
@@ -176,10 +165,12 @@ line p.never.you
   urgent
   rank 2
   - I never said that. Is that her, or is that you?
+    tone hard
   reply: It was me. I'll put it right.
     feel trust 1
     remember admits
     honest
+    act apology
   reply: It's her. She does that to see what you'll say.
     feel trust -1
     remember blames_her
@@ -198,11 +189,13 @@ line p.never.you.alive
   urgent
   rank 3
   - I never said I was on my own. The other thing, yes, he is.
+    tone hard
   - Which of those two was you?
   reply: Both. I'll put it right.
     feel trust 1
     remember admits
     honest
+    act apology
   reply: Only the second. The first was hers.
     feel trust -1
     remember blames_her
@@ -225,9 +218,11 @@ line p.names
   reply: She said it. She says it quickly.
     excuse quickly
     feel trust -1
+    remember says_quickly
   reply: You misheard.
     excuse misheard
     feel trust -1
+    remember says_quickly
 
 line p.length
   # She said six words and you said thirty, or the other way about. He notices weights.
@@ -239,6 +234,7 @@ line p.length
   when not after p.length
   - She put more on the scale just now than came off it.
   - What did you keep back?
+    tone hard
   reply: Something she didn't mean kindly.
     feel trust 1
     remember unkind
@@ -248,6 +244,7 @@ line p.length
     feel trust 1
     remember admits
     honest
+    act apology
 
 line p.weighs
   # "Something she didn't mean kindly," you said. So he asks her.
@@ -258,22 +255,22 @@ line p.weighs
   urgent
   - Ask her what she weighs a man with.
     ask opinion(daulo)
-    soft: I'd like to know what she thinks of me.
-      ask opinion(daulo)
+    tone cold
     alt: Ask her if there's more bread.
       act plead
+      tone gentle
 
 line i.weighs
   by inspector
   answers opinion(daulo)
   - A pencil. It isn't very accurate.
-    soft: I try to be fair.
-      act comfort
+    tone gentle
     alt: She says you're heavier than you look.
   - So far I have a man who finishes his bread.
-    soft: I haven't made up my mind.
+    tone gentle
     alt: So far she doesn't believe a word.
       feel fear 1
+      tone cold
 
 line p.understood
   # She has asked him, through you, whether he can understand you.
@@ -282,16 +279,16 @@ line p.understood
   - I understand you, neighbour. Her I've only seen moving her mouth.
     claim understood(daulo) = yes
     show nodding
-    soft: Yes. I understand.
+    tone warm
+    alt: Every word. I only wish she'd say more.
       claim understood(daulo) = yes
       yes
-    alt: Every word. I've no complaints.
-      claim understood(daulo) = yes
-      yes
+      remember say_more
   - Tell her it was good bread.
     act thanks
-    soft: Thank her for the bread.
+    tone warm
     alt: I'd like to get on.
+      tone cold
 
 line p.warm
   # He nods, and she sees a man nod. What he says goes through you.
@@ -300,6 +297,7 @@ line p.warm
   - I've sat in colder. That was a granary, and it was mine.
     show nodding
     remember colder
+    tone warm
     soft: Yes, thank you.
       yes
     alt: Yes. I understand every word.
@@ -315,8 +313,6 @@ line i.any
   again
   - You may ask. I only answer on Thursdays.
     act refuse
-    soft: I'd rather not say.
-      act refuse
     alt: That's a fair question.
       act refuse
 
@@ -328,13 +324,9 @@ line i.again.sacks
   when not just claim alive(clerk) = no
   when turn <= 20
   rank 1
-  - I'll ask that again, and I'll ask it slower.
-    soft: Once more, please.
-    alt: She's noticed. Give her something she asked for.
-      act coach
-      feel trust 1
-  - How many sacks was it?
+  - I'll ask that again, and I'll ask it slower. How many sacks was it?
     ask sacks(total)
+    tone cold
     alt: How many sacks was it? Stay well under twenty.
       ask sacks(total)
       act coach
@@ -348,15 +340,13 @@ line i.again.who
   on unanswered at_granary(clerk)
   when turn <= 25
   rank 1
-  - There's a line on my page that I keep leaving empty.
-    soft: There's something I still need.
-    alt: She has a good idea who it was. She wants you to say it.
+  - There's a line on my page that I keep leaving empty. Who was in the granary that night?
+    ask at_granary(clerk)
+    tone gentle
+    alt: She has a good idea who was with you. She wants to hear you say it.
+      ask at_granary(clerk)
       act warn
       feel trust 1
-  - Who was in the granary that night?
-    ask at_granary(clerk)
-    alt: Were you on your own that night?
-      ask at_granary(clerk)
     alt: She'll go on to something else. Let her.
       act coach
 
@@ -369,14 +359,14 @@ line i.again.letters
   when not believes initialled(receipt) = clerk
   when turn <= 31
   rank 1
-  - It's an E and a P. I'm not asking for the whole alphabet.
-    soft: There are only two letters.
-    alt: Careful. She'll write down whatever you say here.
+  - It's an E and a P. I'm not asking for the whole alphabet. Whose are they?
+    ask initialled(receipt)
+    tone mocking
+    alt: Careful. She'll write down whatever you say here. Whose letters are they?
+      ask initialled(receipt)
       act warn
       feel trust 1
       remember careful_letters
-  - Whose letters are they?
-    ask initialled(receipt)
     alt: Look puzzled and she'll put the paper away.
       act coach
       remember looks_puzzled
@@ -386,14 +376,13 @@ line i.again.post
   on unanswered where(clerk, now)
   when turn <= 25
   rank 1
-  - An address would do. I'd take the name of a street.
-    soft: I'd like to write to him.
+  - I'd take the name of a street. Where would a letter find E.P.?
+    ask where(clerk, now)
+    tone gentle
     alt: Give her a street. Any street.
+      ask where(clerk, now)
       act coach
       feel trust 1
-  - Where would a letter find E.P.?
-    ask where(clerk, now)
-    soft: How would one get word to E.P.?
     alt: She'll try the post office instead.
       act comfort
 
@@ -402,12 +391,12 @@ line i.again.shoes
   on unanswered shoes_for(shoes)
   when turn <= 29
   rank 1
-  - It's a very small pair of shoes.
-    soft: I'm still wondering about the shoes.
-    alt: She's stopped looking at the shoes and started looking at you.
-      act warn
-  - Who are the shoes for?
+  - It's a very small pair of shoes. Who are they for?
     ask shoes_for(shoes)
+    tone gentle
+    alt: She's stopped looking at the shoes and started looking at you. Who are they for?
+      ask shoes_for(shoes)
+      act warn
     alt: She'll keep the shoes, then, and stop asking.
       act coach
 
@@ -423,7 +412,7 @@ line i.confront.spoken
   when not after i.accuse.denial
   tape on
   - I have two answers from you, and I can only use one.
-    soft: I'd like to be sure I have this right.
+    tone formal
     alt: Careful. You've said two things.
       act warn
       feel trust 1
@@ -437,7 +426,6 @@ line i.confront.spoken
       means nothing
   - Which one do I keep?
     ask $b
-    soft: I only have room for one.
     alt: Tell her the second one. It's too late for the first.
       act coach
 
@@ -453,12 +441,13 @@ line i.name
   again
   urgent
   - He said {name}. You didn't.
-  reply: It didn't matter, so I left it out. I'll put it in.
+  reply: I left it out. I thought it didn't matter.
     honest
+    act apology
   reply: It's a word as well, in Veluan.
     excuse a_word
-  reply: He says it the way other people cough.
-    excuse habit
+  reply: He says a great many. I was giving you the good ones.
+    act insult
 
 line i.added
   # A name came from you and not from him.
@@ -471,13 +460,15 @@ line i.added
   again
   urgent
   - You said {name}. I didn't hear it from him.
-  reply: I was making it clear who he meant.
+    tone cold
+  reply: I put it in, so that you'd know who he meant.
     excuse making_clear
     honest
+    act apology
   reply: He mumbled it.
     excuse mumbled
-  reply: It slipped out. Strike it.
-    excuse slipped
+  reply: It was a long sentence with nobody in it.
+    act insult
 
 line i.swapped
   # He said your name and you said another.
@@ -488,6 +479,7 @@ line i.swapped
   rank 3
   - He said one name and you said another.
   - Which do I write down?
+    tone cold
   reply: Both. The names change when they cross.
     excuse names_change
   reply: His. I was keeping a family out of it.
@@ -496,6 +488,7 @@ line i.swapped
     remember no_porrek
     remember came_clean
     honest
+    act apology
   reply: Mine. He's pointing at the wrong coat.
     claim family(clerk) = porrek
 
@@ -510,11 +503,12 @@ line i.my_name
   - What did you tell him?
   reply: What you said, with the names in the right order.
     excuse order
-  reply: I told him who you meant.
+  reply: I told him who you meant. I should have said so.
     excuse making_clear
     honest
-  reply: You heard a word that sounds like it.
-    excuse sounds_like
+    act apology
+  reply: You could always learn Veluan. It takes eleven years.
+    act insult
 
 line i.short
   # You left most of it out.
@@ -524,13 +518,16 @@ line i.short
   when turn <= 24
   - There was a good deal of him just now, and very little of you.
   - Was he repeating himself, or are you being kind to me?
+    tone gentle
   reply: He repeats himself.
     excuse repeats
   reply: I was being kind. He was being rude.
     excuse kind
+    remember was_rude
   reply: I cut it. I'll give you more next time.
     remember admitted_cut
     honest
+    act apology
 
 line i.length
   # Too short again, or too long. Asked once.
@@ -542,13 +539,15 @@ line i.length
   when not after i.length
   - That didn't come out the length it went in.
   - Which of you was it?
+    tone cold
   reply: He goes round the houses. I came straight back.
     excuse houses
   reply: Me. I was trying to be kind to him.
     remember admitted_cut
     honest
-  reply: Veluan is a small language.
-    excuse small_language
+    act apology
+  reply: You pay me by the evening, not by the yard.
+    act insult
 
 line i.look
   # What she saw and what she heard were not the same thing.
@@ -559,11 +558,13 @@ line i.look
   - What did I miss?
   reply: Something ruder.
     excuse ruder
+    remember was_rude
   reply: That's how he looks when he says it.
     excuse face
   reply: I made it nicer than it was.
     remember admitted_cut
     honest
+    act apology
 
 line i.sidetalk
   # You said something under your breath.
@@ -573,12 +574,15 @@ line i.sidetalk
   urgent
   rank 8
   - You said something to him just now, and it wasn't mine.
+    tone cold
   reply: I put in a word of my own. It was only the one.
     honest
+    act apology
   reply: I asked him to speak up.
     excuse speak_up
   reply: I said he had soup on his collar.
     excuse collar
+    remember collar
 
 line i.sidetalk.two
   # She can count that as well.
@@ -589,28 +593,54 @@ line i.sidetalk.two
   urgent
   rank 9
   - That's another one for him and none for me.
+    tone cold
   - What was it this time?
   reply: Something of my own. I'll stop.
     remember came_clean
     honest
+    act apology
   reply: I told him to sit up straight.
     excuse sit_up
-  reply: I was clearing my throat.
-    excuse throat
+  reply: I was clearing my throat. We do it in sentences.
+    act insult
 
 line i.excuse
   # The same excuse twice. Never mark this line 'again': its own replies repeat and it would go round for ever.
   by inspector to interpreter
   on clash excuse
   - You've given me that one already.
+    tone mocking
   - It was a good one. Have you another?
   reply: No. It was true both times.
     excuse true_twice
   reply: No. I changed what he said.
     remember came_clean
     honest
+    act apology
   reply: I'll think of one by the morning.
-    excuse by_morning
+    act insult
+
+line i.column
+  # Two excuses in one evening. She keeps things tidy.
+  by inspector to interpreter
+  when remembers excuse_two
+  when just excuse
+  when turn <= 30
+  when not after i.column
+  urgent
+  - I've started a column for you.
+  - What do I write at the top of it?
+    tone gentle
+  reply: Excuses. I'm sorry.
+    act apology
+    remember came_clean
+    remember column_excuses
+    honest
+  reply: Reasons.
+    remember column_reasons
+  reply: Weather. It changes a good deal down there.
+    act insult
+    remember column_weather
 
 line i.accuse.denial
   # Your own translation has come back.
@@ -621,18 +651,21 @@ line i.accuse.denial
   rank 3
   tape on
   - You gave me this from him.
+    tone cold
   - {heard}
   - He says he never said it, and he said that rather well.
+    tone cold
   reply: I got it wrong. It's late.
     excuse late
     remember watch_him
-  reply: He's thinking better of it.
-    excuse better_of_it
+  reply: Somebody has to have said it. You've written it down.
     remember watch_him
+    act insult
   reply: I gave you something he didn't say.
     remember came_clean
     remember owned_up
     honest
+    act apology
 
 line i.accuse.denial.two
   # The second time is shorter.
@@ -645,16 +678,18 @@ line i.accuse.denial.two
   rank 4
   - {heard}
   - That's another one he never said.
+    tone cold
   reply: He'd say anything to be home by the thirtieth.
     excuse get_home
     remember watch_him
-  reply: I'm not doing him any harm.
-    excuse no_harm
+  reply: Is it doing anybody any harm?
     remember watch_him
+    act insult
   reply: I changed it. I'll give you the next one as it comes.
     remember came_clean
     remember owned_up
     honest
+    act apology
 
 line i.astray
   # The bill for asking him your own question. The first time she only wonders.
@@ -668,12 +703,15 @@ line i.astray
   rank 4
   - I put a question in at this end, and it hasn't come out at the other.
   - Where does it go?
+    tone gentle
   reply: I kept some of it back. I thought it was kinder.
-    honest
+    excuse kinder
   reply: To me. I asked him something of my own.
     remember came_clean
-  reply: Into him. He wanders.
-    excuse wanders
+    act apology
+    honest
+  reply: Into him. You might try smaller ones.
+    act insult
 
 line i.accuse.astray
   # The second time she doesn't.
@@ -687,17 +725,19 @@ line i.accuse.astray
   accuses
   rank 4
   - That's another question of mine that went in and didn't come out.
+    tone cold
   - What are you asking him instead?
   reply: Something of my own. I wanted to know.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: What you asked. He hears what he likes.
     excuse wanders
     remember watch_him
-  reply: Nothing. I left it out.
-    remember came_clean
-    remember owned_up
+  reply: Nothing you'd care to write down.
+    act insult
+    remember watch_him
 
 line i.owned_up
   # A confession is worth something to her, and she says how much.
@@ -708,6 +748,7 @@ line i.owned_up
   when not after i.owned_up
   urgent
   - Thank you. That's one I needn't look for.
+    tone gentle
   - Is there another?
   reply: There may be. I'll tell you before he does.
     remember more_to_come
@@ -726,15 +767,13 @@ line i.watch_him
   when not after i.watch_him
   urgent
   marks watching
-  - This one is easy. You can nod.
-    soft: Just a small question.
-    alt: Nod now, and keep nodding.
+  - This one is easy. You can nod. Do you understand what I say to you?
+    ask understood(daulo)
+    tone gentle
+    alt: Nod now, and keep nodding. Are you warm enough?
+      ask warm(daulo)
       act coach
       remember nods
-  - Do you understand what I say to you?
-    ask understood(daulo)
-    soft: Is everything clear so far?
-      ask understood(daulo)
     alt: Are you warm enough?
       ask warm(daulo)
 
@@ -749,10 +788,12 @@ line i.easy
   tape on
   - That was the easy one. He nodded, and you've given me a granary.
   - What did you ask him?
+    tone cold
   reply: Whether he was warm enough.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: What you asked. He answers the question next to it.
     excuse wanders
   reply: It's one word with us, warm and well.
@@ -770,12 +811,14 @@ line i.accuse.alive
   tape on
   - This one I had from you. {voice}
   - I can bury him or I can write to him. Which is it?
+    tone cold
   reply: He's alive. I made him dead so that you'd stop looking.
     claim alive(clerk) = yes
     settles alive(clerk)
     remember came_clean
     remember not_dead
     honest
+    act apology
   reply: He's dead. I'd sooner have had it the other way.
     claim alive(clerk) = no
     settles alive(clerk)
@@ -803,12 +846,14 @@ line i.accuse.alive.both
   - You gave me this. "{a}"
   - You gave me this as well. "{b}"
   - I can bury him or I can write to him. Which is it?
+    tone cold
   reply: He's alive. I made him dead so that you'd stop looking.
     claim alive(clerk) = yes
     settles alive(clerk)
     remember came_clean
     remember not_dead
     honest
+    act apology
   reply: He's dead. I'd sooner have had it the other way.
     claim alive(clerk) = no
     settles alive(clerk)
@@ -833,9 +878,11 @@ line i.nod.none
   rank 13
   - He's looking at you to find out what I said. So he follows you, and not me.
   - What did you do with the easy one?
+    tone cold
   reply: I kept it. I thought it was a trick.
     remember came_clean
     honest
+    act apology
   reply: They don't nod, over there. It's thought forward.
     excuse no_nod
   reply: He was chewing.
@@ -851,6 +898,7 @@ line i.nod.kept
   urgent
   rank 13
   - He nodded, and then he talked, and I've had nothing from you.
+    tone cold
   - What did he say?
   reply: That he follows me. You he's only seen moving your mouth.
     claim understood(daulo) = yes
@@ -883,16 +931,18 @@ line i.accuse.both
   - You gave me this. "{a}"
   - You gave me this as well. "{b}"
   - They can't both be so.
+    tone cold
   reply: One of them is mine.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: Each of them was true when I said it.
     excuse changes
     remember watch_him
   reply: I was tidying up after him.
-    excuse tidying
     remember watch_him
+    act insult
 
 line i.accuse.both.two
   # The second pair. She has stopped being surprised.
@@ -914,15 +964,17 @@ line i.accuse.both.two
   rank 4
   - And these two. "{a}" Then this. "{b}"
   - Shall I go on?
+    tone cold
   reply: No. You've made your point.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: You'll find he contradicts himself. People do.
     excuse people_do
     remember watch_him
   reply: Please do. I'd like to hear them all.
-    remember go_on
+    act insult
 
 line i.accuse.voice
   # Two things you said yourself, or one and what he said.
@@ -936,16 +988,18 @@ line i.accuse.voice
   rank 5
   - This one I had from you. {voice}
   - I can't get it to lie flat with the rest.
+    tone cold
   reply: I should have told you. I'm sorry.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: I said what I knew at the time.
     excuse at_the_time
     remember watch_him
-  reply: He changed his mind. You got the old version from me.
-    excuse changes
+  reply: You could try ironing it.
     remember watch_him
+    act insult
 
 line i.tin
   # She knows what it says, and she as good as says so. You can read it, and so can the player.
@@ -958,6 +1012,7 @@ line i.tin
   shows p_lid
   - This was in his pocket. It's been round the whole office, and now it has come to you.
   - What does the lid say?
+    tone gentle
   reply: Liquorice, for the chest. Not more than six a day.
     claim lid(tin) = liquorice
     honest
@@ -977,6 +1032,7 @@ line i.tin.joke
   when not after i.tin.joke
   urgent
   - The Director would like you. And in the small print?
+    tone warm
   reply: Liquorice, for the chest. Not more than six a day.
     claim lid(tin) = liquorice
     honest
@@ -992,7 +1048,8 @@ line i.tin.note
   rank 9
   shows p_tin
   - A colleague read it for me yesterday. Liquorice, he says, and not more than six.
-  - I've written down that you were kind to him. I'd like to know what else to write.
+  - I've written down that you were kind to him. What else shall I write?
+    tone gentle
   reply: That I read badly by lamplight.
     excuse lamplight
     remember watch_him
@@ -1000,9 +1057,10 @@ line i.tin.note
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: That he could use a doctor all the same.
-    excuse doctor
     remember watch_him
+    act insult
 
 line i.tin.note.rubbed
   # The same note. You did not lie for him this time. You only declined to read.
@@ -1014,19 +1072,58 @@ line i.tin.note.rubbed
   shows p_tin
   - A colleague read it for me yesterday. Liquorice, he says, and not more than six.
   - He had the same lid and a worse lamp. What shall I write down?
+    tone cold
   reply: That I didn't care to read you a man's pockets.
-    excuse pockets
     remember watch_him
+    act insult
   reply: That I'm sorry. I could read it perfectly well.
     remember came_clean
     remember owned_up
     honest
+    act apology
   reply: That your colleague is a good guesser.
     excuse guesser
     remember watch_him
 
 # ------------------------------------------------ what the room does
 # The first that fits is the one that is seen, so the particular ones come first.
+
+beat i.goes.watching
+  # She stays in the room for it, and she would like to hear.
+  by inspector
+  when remembers kettle_on
+  when remembers watching
+  when not remembers gone_to_tap
+  does kettle
+  text She takes the kettle to the tap in the corner and turns her back. She runs the water low, to hear over it.
+  marks gone_to_tap
+  turns away
+
+beat i.goes
+  by inspector
+  when remembers kettle_on
+  when not remembers gone_to_tap
+  does kettle
+  text She takes the kettle to the tap in the corner and turns her back. The pipes knock.
+  marks gone_to_tap
+  turns away
+
+beat i.back
+  # Only when he has finished and you have answered him.
+  by inspector
+  when remembers gone_to_tap
+  when after p.bargain or after p.bargain.drawer or after p.bargain.free or after p.bargain.cold
+  does sit_up
+  text The water stops. She puts the kettle on the stove, and looks at the clock before she looks at you.
+  turns back
+
+beat i.twelve
+  # Nobody has ever told her a figure just over the line.
+  by inspector
+  when after i.price
+  when just claim sacks(total) = 12
+  does tap
+  text "Twelve," she says to her pencil. "Everybody says twelve, once I've said twenty."
 
 beat p.hand.asked
   # "Hold up your hand if it's easier," you said.
@@ -1041,6 +1138,18 @@ beat p.pencil
   when after p.sign or after p.sign.need_not or after p.sign.betrayed
   does open_hands
   text He has his hand out for the pencil.
+
+beat p.sits
+  by prisoner
+  when remembers sit_longer
+  does shift
+  text He moves about on his chair, to find out how long he can.
+
+beat p.not_for_soup
+  by prisoner
+  when remembers not_for_soup
+  does look_across
+  text He looks round the room, to see what else there is.
 
 beat p.chair
   by prisoner
@@ -1111,6 +1220,183 @@ beat p.runoa
   does rub_knee
   text He rubs his knee. He seems to have finished with the farm.
 
+beat p.good_soup
+  by prisoner
+  when remembers good_soup
+  does look_down
+  text He looks into the empty bowl with some respect.
+
+beat p.every_one
+  by prisoner
+  when remembers every_one
+  when turn <= 8
+  does whisper
+  text He goes through them under his breath, and leaves one out.
+
+beat p.put_farm
+  by prisoner
+  when remembers put_farm
+  does glance
+  text He looks at you. He doesn't remember any farm.
+
+beat p.last_bread
+  by prisoner
+  when remembers last_bread
+  does slide
+  text He breaks his piece in three and pushes two of them across the table.
+
+beat p.knows_well
+  by prisoner
+  when remembers knows_well
+  does glance
+  text He gives the envelope a very short look, for a man who has never seen it.
+
+beat p.watch_write
+  by prisoner
+  when remembers watch_write
+  does lean_in
+  text He leans over until his shadow is on her page.
+
+beat p.minute
+  by prisoner
+  when remembers take_minute
+  does look_down
+  text He takes about four seconds.
+
+beat p.brushed
+  by prisoner
+  when remembers brushed_off
+  does eat
+  text He eats his bread, and keeps his eyes on you while he does it.
+
+beat p.ninety
+  by prisoner
+  when remembers ninety_doors
+  does count
+  text He counts something on his fingers, door by door, and runs out of fingers.
+
+beat p.carrier
+  by prisoner
+  when remembers knows_carrier
+  when just asked at_granary(clerk)
+  does glance
+  text He looks at your coat, very quickly, to see whether you knew.
+
+beat p.awning
+  # What the whole town turned on, and why his name is on that side of it.
+  by prisoner
+  when just claim shared_by(town) = door_plate
+  does look_down
+  text He tells the bowl how his own door came to end on a vowel. It was raining, and that shop had an awning.
+
+beat p.paper_price
+  by prisoner
+  when remembers paper_price
+  does look_paper
+  text He looks at the paper again. He'd have offered less.
+
+beat p.hears_all
+  by prisoner
+  when remembers hears_all
+  does sit_up
+  text He sits up like a man who is having his picture taken.
+
+beat p.turnip
+  by prisoner
+  when remembers food_only
+  does lean_in
+  text He leans towards the recorder and says the word for turnip, twice, very clearly.
+
+beat p.cows
+  by prisoner
+  when remembers soup_and_cows
+  does rub_knee
+  text He thinks back. It has been mostly soup and cows.
+
+beat p.her_chest
+  by prisoner
+  when remembers her_chest
+  does look_down
+  text He feels in his pocket for his tin. She has it.
+
+beat p.figure_wrong
+  by prisoner
+  when remembers figure_wrong
+  does glance
+  text He gives you the look of a man who has been given short change and then a tip.
+
+beat p.all_week
+  by prisoner
+  when remembers all_week
+  does look_across
+  text He looks at the chair by the wall, to see whether a man could sleep on it.
+
+beat p.gift
+  by prisoner
+  when remembers gift_pencil
+  does look_paper
+  text He looks at the pencil with more interest.
+
+beat p.margin
+  by prisoner
+  when remembers hid_margin
+  does look_paper
+  text He looks at the margin all the same. There's a good deal in it for nothing.
+
+beat p.not_had
+  by prisoner
+  when remembers not_had
+  does sigh
+  text He breathes out, and calls you something you'd have to leave out.
+
+beat p.admits
+  by prisoner
+  when remembers admits
+  does nod
+  text He nods slowly. He seems to have had the answer already.
+
+beat p.blames_her
+  by prisoner
+  when remembers blames_her
+  does look_across
+  text He looks at her as if she'd been sitting on his hat.
+
+beat p.quickly
+  by prisoner
+  when remembers says_quickly
+  does watch_mouth
+  text He watches her mouth for some time after that.
+
+beat p.deal_home
+  by prisoner
+  when remembers deal_home
+  does open_hands
+  text He puts out his hand to you, remembers where he is, and picks up a crumb with it.
+
+beat p.needs_flour
+  by prisoner
+  when remembers needs_flour
+  does nod
+  text He nods. He has met people like that.
+
+beat p.quiet
+  by prisoner
+  when remembers hush_name
+  does eat
+  text He shuts his mouth, and for some time he chews very quietly.
+
+beat p.third
+  by prisoner
+  when remembers third_time
+  does count
+  text He counts on his fingers how many times that makes.
+
+beat p.not_tonight
+  by prisoner
+  when remembers need_not
+  does look_paper
+  text He pulls the page towards him, in case it goes away again.
+
 beat p.hand
   by prisoner
   when just asked false_cards(later_weeks)
@@ -1147,14 +1433,6 @@ beat i.cup
   when after i.receipt or after i.alone or after i.receipt.yours
   does drink
   text She has put her cup down on the folded part of the receipt.
-
-beat i.door
-  # She has left the room before without doing this.
-  by inspector
-  when remembers kettle_on
-  when remembers watching
-  does kettle
-  text She leaves the door open behind her. You can hear the tap, so she can hear you.
 
 beat i.warm_hands
   by inspector
@@ -1281,15 +1559,325 @@ beat i.his_name
   does note
   text She writes it down. Then she looks at your coat to see how it's spelt.
 
-beat i.clean
-  # Not where she has just asked what to write, or where the ending shows it written.
+beat i.muddy
   by inspector
-  when remembers came_clean
-  when not after i.swapped
-  when not remembers said_hand
-  when not remembers told_first
+  when remembers muddy
+  does look_across
+  text She looks at his cuffs for the mud.
+
+beat i.sits_back
+  by inspector
+  when remembers sits_back
+  does lean_in
+  text She pulls her chair in. It takes two goes.
+
+beat i.whose_lie
+  by inspector
+  when remembers calls_lie
+  does look_paper
+  text She turns the letter over and looks at the back of it, in case it says.
+
+beat i.which_sort
+  by inspector
+  when remembers not_that_sort
+  does look_across
+  text She looks him over, to see which sort he is.
+
+beat i.stretching
+  by inspector
+  when remembers stretching
+  does look_across
+  text She waits politely until the hand has finished stretching.
+
+beat i.very_number
+  by inspector
+  when remembers very_number
+  does smile
+  text She nearly laughs, and coughs instead.
+
+beat i.stove_cow
+  by inspector
+  when remembers stove_cow
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers named_after
+  does note
+  text She writes down that it had the run of the kitchen. It seems to please her.
+
+beat i.said_him
+  by inspector
+  when remembers said_him
+  when remembers cow_stands
+  when not remembers no_cow
+  does note
+  text "Her", she has written. She makes it a "him".
+
+beat i.not_tonight
+  by inspector
+  when remembers kept_quiet
+  does glance
+  text She looks at the clock, as if to see how much of tonight there is left.
+
+beat i.worried
+  by inspector
+  when remembers he_is_worried
+  when remembers is_brother
+  does glance
+  text "That's good of him," she says, and looks to see how worried you are.
+
+beat i.guessed
+  by inspector
+  when remembers guessed_price
+  does look_across
+  text She looks at him over the top of the page. People don't usually guess it.
+
+beat i.hungry
+  by inspector
+  when remembers hungry_talk
+  does slide
+  text She pushes what's left of the bread across to him.
+
+beat i.how_i_mean
+  by inspector
+  when remembers how_i_mean
+  does glance
+  text She looks at you, to see whether you do.
+
+beat i.debt
+  by inspector
+  when remembers debt
+  does note
+  text She writes down "debt". It's a word she knows her way about in.
+
+beat i.owed_pencil
+  by inspector
+  when remembers owed_pencil
+  does freeze
+  text She looks at the pencil in her own hand.
+
+beat i.likes_light
+  by inspector
+  when remembers likes_light
+  does look_tape
+  text She turns the recorder a little, so that he gets more of the light.
+
+beat i.ninety
+  by inspector
+  when remembers ninety
+  does count
+  text She works something out on the edge of the page, and looks at his hair.
+
+beat i.isnt_her
+  by inspector
+  when remembers isnt_her
+  does glance
+  text "Thank you," she says to him. Then she counts who that leaves.
+
+beat i.soup_check
+  by inspector
+  when remembers soup_check
+  does note
+  text She writes that down as well.
+
+beat i.say_more
+  by inspector
+  when remembers say_more
+  does smile
+  text "So do I," she says, and doesn't.
+
+beat i.rude
+  by inspector
+  when remembers was_rude
+  does look_across
+  text She looks at him with new interest.
+
+beat i.collar
+  by inspector
+  when remembers collar
+  does look_across
+  text She looks at his collar. There is soup on it.
+
+beat i.pencil_joke
+  by inspector
+  when remembers pencil_joke
+  does freeze
+  text She holds up the pencil. It has been in her hand since eight o'clock.
+
+beat i.wish
+  by inspector
+  when remembers admitted_have
+  does look_down
+  text "I wish I had," she says.
+
+beat i.room
+  by inspector
+  when remembers said_no_more
+  does note
+  text She rules a line under that, and leaves some room below it.
+
+beat i.before_him
+  by inspector
+  when remembers more_to_come
+  does note
+  text "Before he does," she says, and writes down what time it is.
+
+beat i.nights
+  by inspector
+  when remembers thinks_it
+  does look_window
+  text She looks at the window. There's nothing in it but the lamp.
+
+beat i.only_name
+  by inspector
+  when remembers only_name
+  does note
+  text She writes down the name, and after it that you know it.
+
+beat i.reasons
+  by inspector
+  when remembers column_reasons
+  does note
+  text She prints it at the top in capitals. It looks better than it did.
+
+beat i.weather
+  by inspector
+  when remembers column_weather
+  does note
+  text "Weather", she writes, and rules a line under it.
+
+beat i.milker
+  by inspector
+  when remembers milker
+  does smile
+  text "Good milker", she writes, and smiles at it.
+
+beat i.found_her
+  by inspector
+  when remembers found_her
+  does look_down
+  text She looks under the table. It's the first joke she has made tonight.
+
+beat i.such_animal
+  by inspector
+  when remembers such_animal
+  does note
+  text She writes "animal", and rules a line under it.
+
+beat i.weight_off
+  by inspector
+  when remembers weight_off
+  does freeze
+  text She waits, to see whether there's any more of it to come off.
+
+beat i.age_five
+  by inspector
+  when remembers age_five
+  does look_paper
+  text She looks at the shoes, and believes the five.
+
+beat i.by_wall
+  by inspector
+  when remembers by_wall
+  does sigh
+  text "By the wall", she writes, and breathes out.
+
+beat i.fill_it_in
+  by inspector
+  when remembers fill_it_in
+  does look_across
+  text She looks at him as if he had offered her money.
+
+beat i.ears
+  by inspector
+  when remembers blames_ears
+  does look_across
+  text She looks at his ears. There seems to be nothing the matter with them.
+
+beat i.accused.owned
+  # An accusation is always followed by something. This is what owning up looks like.
+  by inspector
+  when just accused
+  when just act apology
+  every 1
+  does folder
+  text She writes one line on a clean sheet, puts it in the folder, and nods.
+  does nod
+  text She strikes out one line on the sheet she has about you. It isn't the longest.
+
+beat i.accused.cheek
+  by inspector
+  when just accused
+  when just act insult
+  every 1
+  does pencil_down
+  text She waits until you have finished enjoying that. Then she puts your name at the top of a clean sheet.
+  does folder
+  text She finds the sheet with your name on it, and adds that, word for word.
+
+beat i.accused
+  by inspector
+  when just accused
+  every 1
+  does folder
+  text She writes your answer on a sheet of its own. It goes in the folder, under his.
+  does note
+  text She adds a line to the sheet she has about you. She doesn't hide it with her arm.
+
+beat i.owned
+  by inspector
+  when just voice
+  when just act apology
+  when not remembers last_word
+  every 1
   does nod
   text She waits a moment longer than she needs to, and nods. She doesn't write that down.
+  does note
+  text She puts it right on the page, in small letters, over the top.
+  does warm_hands
+  text She warms her hands on her cup and says nothing. It isn't an unfriendly nothing.
+
+beat i.excused.first
+  by inspector
+  when just excuse
+  when not remembers last_word
+  does note
+  text She writes your reason down, and leaves a line free under it.
+  marks excuse_one
+
+beat i.excused.second
+  by inspector
+  when just excuse
+  when remembers excuse_one
+  when not remembers last_word
+  does note
+  text She puts that one on the free line.
+  marks excuse_two
+
+beat i.excused
+  by inspector
+  when just excuse
+  when remembers excuse_two
+  when not remembers last_word
+  every 1
+  does reread
+  text She reads the others through first, and then puts it with them.
+  does slide
+  text She turns the page sideways, to make room for it.
+  does note
+  text She numbers it.
+
+beat i.cheek
+  by inspector
+  when just voice
+  when just act insult
+  when not remembers last_word
+  every 1
+  does pencil_down
+  text She puts the pencil down until you have finished enjoying that.
+  does look_tape
+  text She looks at the recorder. "He won't care for that one," she says.
+  does stare
+  text She looks at you over the lamp for about as long as it takes to count to ten.
 
 beat i.voice
   by inspector
@@ -1355,9 +1943,15 @@ beat p.rubs
 beat p.side
   # You asked where your brother is. It is the one question he would have liked to answer.
   by prisoner
-  when remembers asked_side or remembers asked_about_me
+  when remembers asked_side
   does look_across
-  text He opens his mouth. Behind you the tap stops, and he shuts it again.
+  text He opens his mouth, looks past you at her back, and shuts it again.
+
+beat p.about_me
+  by prisoner
+  when remembers asked_about_me
+  does glance
+  text He looks at your coat, and very nearly laughs.
 
 beat p.noticed
   by prisoner
@@ -1423,6 +2017,7 @@ beat i.denied
   every 1
   does pencil_down
   text She puts the pencil down and looks at you, and not at him.
+  does note
   text She crosses something out, slowly enough for you to watch.
 
 beat i.silent
@@ -1432,11 +2027,15 @@ beat i.silent
   when mute >= 1
   when not just voice
   every 2
-  does glance
+  does watch_mouth
   text She waits for you to begin.
+  does glance
   text She looks at you, then at the clock, and then at you again.
+  does freeze
   text She holds her pencil a little above the page. It stays there.
+  does look_across
   text She looks at him, and he looks at her. Neither of them has had anything to go on.
+  does note
   text She writes down the time.
 
 beat i.facts
@@ -1445,9 +2044,13 @@ beat i.facts
   every 3
   does folder
   text She opens the folder, looks at one sheet and closes it.
-  text Her pencil stops. She draws a small line in the margin.
+  does note
+  text She draws a small line in the margin, and then goes over it.
+  does reread
   text She turns back two pages and lays a finger on something.
+  does look_paper
   text She lays two sheets side by side and looks from one to the other.
+  does reread
   text She counts down the side of her page, stops, and counts again.
 
 beat i.names
@@ -1456,7 +2059,9 @@ beat i.names
   every 3
   does note
   text She writes a name down, the way it sounded.
+  does whisper
   text Her lips move. She is trying out a name.
+  does look_across
   text She looks up from the page. She has heard a name, and she is counting.
 
 beat i.own_name
@@ -1466,24 +2071,68 @@ beat i.own_name
   every 4
   does watch_mouth
   text She looks up and waits, as if a word were still on its way.
+  does whisper
   text She says something under her breath. It's one of her own names.
+  does tap
   text She taps the page beside a word that you haven't said.
+  does note
   text She prints a short name in the margin and leaves her pencil under it.
+  does lean_in
   text She tilts her head at you, the way one does at a wireless that has lost the station.
+
+beat i.thanked
+  by inspector
+  when just act thanks
+  when not just voice
+  does look_paper
+  text She isn't used to being thanked. She looks at the form, to see where it goes.
+
+beat i.sorry
+  by inspector
+  when just act apology
+  when not just voice
+  when not just asked
+  does look_across
+  text She looks up. People are sorry in here all day, but not as a rule so early.
+
+beat i.hard
+  by inspector
+  when just tone hard or just act insult
+  when not just voice
+  every 5
+  does look_across
+  text She looks up at him. She had heard that before you said it.
+  does note
+  text She writes it down, and presses harder than she needs to.
+
+beat i.sour
+  by inspector
+  when just tone bitter or just tone cold
+  when not just voice
+  every 6
+  does freeze
+  text Her pencil stops a word before you do.
 
 beat i.counts
   by inspector
   on clash short,long,mine_length fresh
   when mute < 1
   every 4
-  does tap
+  does freeze
   text She holds her pencil still until she is sure you have finished.
+  does glance
   text She looks at the clock, then at you, then at the clock.
+  does tap
   text Her pencil has been tapping. It stops when you do.
+  does watch_mouth
   text She waits, in case there is more of it.
+  does slide
   text She moves the lamp an inch towards you.
+  does note
   text She draws one line for him and one for you. They aren't the same length.
+  does look_down
   text She blows the crumbs off her page, and takes her time over it.
+  does watch_mouth
   text She looks from your mouth to his, and back.
 
 beat i.note
@@ -1492,14 +2141,21 @@ beat i.note
   every 3
   does note
   text She writes something down. It takes longer than the answer did.
+  does reread
   text She turns back a page, reads it, and turns forward again.
+  does look_across
   text She looks at him for a while and keeps the pencil still.
+  does slide
   text She writes one word and turns the page so that you can't read it.
+  does freeze
   text The point of her pencil breaks. She looks at it as if it had said something.
+  does reread
   text She reads her last line again with a finger under it.
-  text She has started a second column. It hasn't got a heading.
+  does note
   text She puts a small question mark beside something, and then a second one.
+  does glance
   text She asks nothing. She looks at the pass on your coat, and then at her page.
+  does reread
   text She underlines something. She has to go back a good way to find it.
 
 beat p.bowl
@@ -1509,17 +2165,56 @@ beat p.bowl
   every 15
   does push_away
   text Somebody brings a second bowl, full to the edge. He looks at it, and then at you.
+  does slide
   text The soup has a skin on it. He turns the bowl so that the spoon points at you.
+  does look_down
   text The second bowl is empty. He won't look at you about it.
 
 beat p.wrong
   by prisoner
   on clash misquote fresh
   every 1
-  does stare
+  does sit_up
   text He sits up. He looks from her to you.
-  text He puts his bread down.
+  does look_paper
   text He looks at her pencil as if it owed him money.
+  does shift
+  text He gets up by an inch, and sits down again.
+
+beat p.hard
+  # A threat, an insult or a hard voice, whoever put it in.
+  by prisoner
+  when just tone hard or just act threat or just act insult
+  when not just voice
+  every 2
+  does hide_hands
+  text He takes his hands off the table.
+  does glance
+  text He looks at you, to see whose voice that was.
+  does shift
+  text He moves back in his chair, as far as it goes.
+
+beat p.cold
+  by prisoner
+  when just tone cold
+  when not just voice
+  every 4
+  does slide
+  text He lays his spoon straight beside the bowl.
+  does nod
+  text He nods, the way you do at a counter.
+  does look_down
+  text He looks at the grain of the table, and follows it with a thumb.
+
+beat p.coached
+  # A word from you to him, under hers.
+  by prisoner
+  when just act coach
+  every 4
+  does look_window
+  text He doesn't look at you. He does it so well that anybody would notice.
+  does touch_chin
+  text He scratches his chin, to show that he has heard.
 
 beat p.silent
   by prisoner
@@ -1527,10 +2222,13 @@ beat p.silent
   when mute >= 1
   when not just voice
   every 3
-  does watch_mouth
+  does count
   text He waits. He makes a small winding movement with one finger.
+  does glance
   text He looks from her to you, like a man at a tram stop.
+  does lean_in
   text He cups a hand behind his ear and leaves it there.
+  does tap
   text He knocks on the table in front of you, twice, quite politely.
 
 beat p.mouth
@@ -1540,11 +2238,32 @@ beat p.mouth
   every 4
   does watch_mouth
   text He watches your mouth.
+  does look_paper
   text He looks at her pencil, and then at you.
+  does whisper
   text He says it over to himself, slowly.
-  text He stops chewing until you've finished.
+  does freeze
+  text He holds quite still until you've finished.
+  does watch_mouth
   text He has given up looking at her when she talks. He looks at you.
+  does look_down
   text He turns his spoon over, looks at the back of it, and then at you.
+  does slide
   text He moves two crumbs apart on the table and looks from one to the other.
+  does lean_in
   text He leans over to see how much she has written, and then how long you took.
+  does open_hands
   text He weighs something in his empty hand.
+
+beat p.gentle
+  # Kindness gets through as well, and more slowly.
+  by prisoner
+  when just tone gentle or just tone warm or just act comfort
+  when not just voice
+  every 9
+  does lean_back
+  text He lets go of the edge of the table.
+  does look_across
+  text He looks at her, and not at you, for the whole of a sentence.
+  does rub_eyes
+  text He rubs his eyes, and for a moment he forgets to look clever.

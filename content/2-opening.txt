@@ -16,22 +16,25 @@ line i.open
   rank 10
   - Good evening. I'm Kastep. There is a better chair, but the Director's in it.
     act apology
-    soft: Good evening. This is Inspector Kastep. She's sorry about the chair.
     alt: Good evening. I'm Kastep. They've given you the Director's own chair.
       act greet
       feel hope 1
       remember director_chair
+      tone warm
   - I need one number from you tonight, and your name under it.
-    soft: There's one number to settle tonight, and then a signature.
+    tone formal
     sharp: I want a number and a signature. I can sit here longer than you can.
       act threat
+      tone hard
+      remember sit_longer
     alt: One number, your name under it, and you can go home.
       act offer
       feel hope 1
       remember home_promised
+      tone gentle
   - Was the soup all right?
     ask liked(daulo, soup)
-    soft: I hope the soup was all right.
+    tone gentle
     alt: I made the soup myself. Was it all right?
       ask liked(daulo, soup)
       remember her_soup
@@ -43,26 +46,22 @@ line p.soup
   - It was warm. Somebody had shown it a carrot.
     claim liked(daulo, soup) = thin
     remember told_carrot
-    soft: It was warm.
-      means nothing
     sharp: It was hot water. I've washed in better.
       act insult
       remember soup_insult
-    alt: It was very good. Thank you.
-      claim liked(daulo, soup) = good
-      act thanks
+      tone mocking
     alt: It was so good I could manage another bowl.
       claim liked(daulo, soup) = good
-  - I'm a weighmaster. I've weighed heavier water than that soup.
+      act thanks
+      tone warm
+  - I'm a weighmaster, and I've to be home by the thirtieth.
     claim trade(daulo) = weighmaster
-    soft: I weigh things for a living. One notices.
-    alt: I'm a weighmaster. I'd sooner talk about weights than soup.
-      claim trade(daulo) = weighmaster
-  - I've to be home by the thirtieth.
     claim home_by(daulo) = birthday
-    soft: I'd like to go home at some point.
-      means nothing
-    alt: I'm in no hurry. It's dry in here.
+    alt: I'm a weighmaster. I'd sooner talk about flour than soup.
+      claim trade(daulo) = weighmaster
+      remember wants_flour
+    alt: I'm a weighmaster, and I'm in no hurry. It's dry in here.
+      claim trade(daulo) = weighmaster
       remember no_hurry
 
 line p.soup.chair
@@ -73,28 +72,25 @@ line p.soup.chair
   rank 2
   - If it's the Director's chair, tell him one leg's short.
     remember heard_chair
-    soft: One leg of this chair is short.
-      means nothing
+    tone warm
     alt: I'm very comfortable. Thank you.
       act thanks
   - The soup was warm. Somebody had shown it a carrot.
     claim liked(daulo, soup) = thin
     remember told_carrot
-    soft: The soup was warm.
-      means nothing
     sharp: The soup was hot water. I've washed in better.
       act insult
       remember soup_insult
+      tone mocking
     alt: The soup was very good. I could manage another bowl.
       claim liked(daulo, soup) = good
+      act thanks
   - I'm a weighmaster, and I've to be home by the thirtieth.
     claim trade(daulo) = weighmaster
     claim home_by(daulo) = birthday
-    soft: I'm a weighmaster, and I'd like to go home.
-      means instead
+    alt: I'm a weighmaster, and I'm in no hurry. It's dry in here.
       claim trade(daulo) = weighmaster
-    alt: I'm a weighmaster. I weigh more than this chair was built for.
-      claim trade(daulo) = weighmaster
+      remember no_hurry
 
 line p.soup.hers
   # T2. You told him she cooked it.
@@ -106,24 +102,17 @@ line p.soup.hers
     claim liked(daulo, soup) = good
     lie
     remember heard_cook
-    soft: It was very good. Thank you.
-      act thanks
-      lie
+    tone warm
     alt: It was warm. I've had thinner, but not often.
       claim liked(daulo, soup) = thin
-  - I'm a weighmaster. I noticed the carrot straight away.
+  - I'm a weighmaster, and I've to be home by the thirtieth.
     claim trade(daulo) = weighmaster
-    remember told_carrot
-    soft: There was a carrot in it.
-      means nothing
-      remember told_carrot
-    alt: I'm a weighmaster. I've weighed heavier water than that soup.
-      claim trade(daulo) = weighmaster
-  - I've to be home by the thirtieth.
     claim home_by(daulo) = birthday
-    soft: I'd like to go home at some point.
-      means nothing
-    alt: I'm in no hurry. It's dry in here.
+    alt: I'm a weighmaster. I'd sooner talk about flour than soup.
+      claim trade(daulo) = weighmaster
+      remember wants_flour
+    alt: I'm a weighmaster, and I'm in no hurry. It's dry in here.
+      claim trade(daulo) = weighmaster
       remember no_hurry
 
 line i.soup.same
@@ -137,13 +126,11 @@ line i.soup.same
   marks soup_done
   - Mine was the same. I'll tell the kitchen somebody noticed the carrot.
     act comfort
-    soft: I'll speak to the kitchen.
+    tone warm
     alt: That was the good soup. They only make it for visitors.
-    alt: You're not here for the soup.
-      tone cold
+      remember good_soup
   - The slip says you were born on a farm. What did you keep there?
     ask herd(uncle)
-    soft: You come off a farm, I see. What was on it?
     alt: This is from me. Who worked with you at the granary?
       ask worked_with(daulo)
 
@@ -157,13 +144,12 @@ line i.soup.thin
   marks soup_done
   - Mine was the same. I'll tell the kitchen it was noticed.
     act comfort
-    soft: I'll speak to the kitchen.
-    alt: That was the good soup. They only make it for visitors.
+    tone warm
     alt: You're not here for the soup.
       tone cold
+      remember not_for_soup
   - The slip says you were born on a farm. What did you keep there?
     ask herd(uncle)
-    soft: You come off a farm, I see. What was on it?
     alt: This is from me. Who worked with you at the granary?
       ask worked_with(daulo)
 
@@ -178,14 +164,11 @@ line i.soup.more
   - Really? Nobody's ever said that. There's half a pot, I'll have it sent up.
     act offer
     remember more_soup
-    soft: The kitchen will be pleased to hear it.
-      means instead
-      act thanks
+    tone warm
     alt: That's all there is, I'm afraid.
       act apology
   - The slip says you were born on a farm. What did you keep there?
     ask herd(uncle)
-    soft: You come off a farm, I see. What was on it?
     alt: This is from me. Who worked with you at the granary?
       ask worked_with(daulo)
 
@@ -198,12 +181,12 @@ line i.soup.quiet
   marks soup_done
   - As bad as that? I'll speak to the kitchen.
     act apology
-    soft: She's sorry about the soup.
+    tone gentle
     alt: You may as well get used to it.
       tone cold
+      remember not_for_soup
   - The slip says you were born on a farm. What did you keep there?
     ask herd(uncle)
-    soft: You come off a farm, I see. What was on it?
     alt: This is from me. Who worked with you at the granary?
       ask worked_with(daulo)
 
@@ -214,24 +197,15 @@ line p.herd
   marks named_her
   - Fourteen cows. My uncle gave every one of them a name.
     claim herd(uncle) = 14
-    soft: Cows. A dozen or so.
-      means instead
-      claim herd(uncle) = 10..16
+    tone warm
     alt: Three cows. It was a poor sort of farm.
       claim herd(uncle) = 3
       feel respect 1
-    alt: Cows. I stopped counting.
-      claim herd(uncle) = 2..99
   - Runoa was the red one. She kicked.
     claim who_is(runoa) = cow
-    soft: There was a red one that kicked.
-      means nothing
+    tone warm
     alt: Runoa was my aunt. She kicked.
       claim who_is(runoa) = aunt
-  - I could give you the weight of anything on that farm.
-    soft: I could go on about farms.
-    alt: I'd sooner get to the flour.
-      remember wants_flour
 
 line p.herd.more
   # T4. The same, for a man who has just been offered more of the soup.
@@ -242,22 +216,17 @@ line p.herd.more
   marks named_her
   - More of it? Is that the sentence?
     show anger
-    soft: I've had enough soup, thank you.
-    alt: That's more than I expected.
     alt: I'd be glad of it.
       act thanks
+      tone warm
   - Fourteen cows. My uncle gave every one of them a name.
     claim herd(uncle) = 14
-    soft: Cows. A dozen or so.
-      means instead
-      claim herd(uncle) = 10..16
     alt: Three cows. It was a poor sort of farm.
       claim herd(uncle) = 3
       feel respect 1
   - Runoa was the red one. She kicked.
     claim who_is(runoa) = cow
-    soft: There was a red one that kicked.
-      means nothing
+    tone warm
     alt: Runoa was my aunt. She kicked.
       claim who_is(runoa) = aunt
 
@@ -267,16 +236,12 @@ line p.with
   answers worked_with(daulo)
   - There was me and the clerk. He had the desk by the stove.
     claim worked_with(daulo) = clerk
-    soft: There were two of us.
-      means nothing
     alt: There was my uncle and the cows. The best one had the warm corner.
       claim herd(uncle) = 2..99
   - Ink to the elbow, that boy. You could read his lunch off his cuff.
-    soft: The boy wasn't tidy.
+    tone warm
     alt: Mud to the elbow, all year. You could read the weather off my cuff.
-  - You remind me of somebody, neighbour.
-    soft: You have a familiar sort of face.
-    alt: You'd know about farms, by the look of you.
+      remember muddy
 
 line i.bread.fourteen
   # T5. The number means something to her. She will not say what.
@@ -290,21 +255,19 @@ line i.bread.fourteen
   tape on
   - Fourteen.
     feel fear 1
-    soft: That's a fair herd.
-      feel fear 0
     alt: Fourteen. And you remember every one.
       feel fear 1
+      remember every_one
   - The red light is a recorder. One has to test it on something.
     claim use(red_light) = recorder
-    soft: Never mind the light.
-      means nothing
     alt: The red light is the heater. It takes a while.
       claim use(red_light) = heater
   - There's bread. Have it before it sets.
     act offer
-    soft: Have some bread.
-    alt: The bread is a good deal better than the soup.
+    tone warm
+    alt: There's bread. It's all there is, for the three of us.
       act offer
+      remember last_bread
 
 line i.bread.aunt
   # T5. She was told Runoa is an aunt.
@@ -316,13 +279,14 @@ line i.bread.aunt
   when not after p.ebbin.mute
   - An aunt who kicks. I should like to have met her.
     remember heard_aunt
-    soft: That's a lively family.
+    tone warm
     alt: A cow that kicks. I should like to have met her.
   - There's bread. Have it before it sets.
     act offer
-    soft: Have some bread.
-    alt: The bread is a good deal better than the soup.
+    tone warm
+    alt: There's bread. It's all there is, for the three of us.
       act offer
+      remember last_bread
 
 line i.bread.clerk
   # T5. She asked about a farm and was given a clerk.
@@ -334,14 +298,15 @@ line i.bread.clerk
   when not after p.ebbin.mute
   - I asked about a farm and I've been given a clerk. I'll take the clerk.
     feel fear 1
-    soft: A clerk. We'll come back to him.
     alt: I've put down the farm. Thank you.
       act thanks
+      remember put_farm
   - There's bread. Have it before it sets.
     act offer
-    soft: Have some bread.
-    alt: The bread is a good deal better than the soup.
+    tone warm
+    alt: There's bread. It's all there is, for the three of us.
       act offer
+      remember last_bread
 
 line i.bread.runoa
   # T5. A name went past and you did not give it to her.
@@ -353,13 +318,14 @@ line i.bread.runoa
   when not after p.ebbin.mute
   - Runoa?
     feel fear 1
-    soft: You said a name.
     alt: Runoa. That's a pretty name for a cow.
+      tone warm
   - There's bread. Have it before it sets.
     act offer
-    soft: Have some bread.
-    alt: The bread is a good deal better than the soup.
+    tone warm
+    alt: There's bread. It's all there is, for the three of us.
       act offer
+      remember last_bread
 
 line i.bread.plain
   # T5. Some cows, or nothing at all about cows.
@@ -369,11 +335,13 @@ line i.bread.plain
   when not after p.ebbin
   when not after p.ebbin.mute
   - We only ever had goats. One of them ate a tax demand.
-    soft: We only ever had goats.
+    tone warm
     alt: I don't need the farm. I need the flour.
       tone cold
+      remember needs_flour
   - There's bread. Have it before it sets.
     act offer
-    soft: Have some bread.
-    alt: The bread is a good deal better than the soup.
+    tone warm
+    alt: There's bread. It's all there is, for the three of us.
       act offer
+      remember last_bread

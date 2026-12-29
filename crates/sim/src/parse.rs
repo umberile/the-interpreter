@@ -247,6 +247,8 @@ enum Block {
     Line(Line),
     Beat(Beat),
     Ending(Ending),
+    /// Paragraphs that several endings use.
+    Shared(Ending),
 }
 
 pub struct Parser {
@@ -255,18 +257,25 @@ pub struct Parser {
     block: Block,
     last: Slotted,
     at: usize,
+    shared: Vec<(String, Vec<Para>)>,
 }
 
 const TOP: &[&str] = &[
     "person", "place", "thing", "time", "atom", "relation", "rule", "truth", "night", "want", "paper", "picture",
-    "memory", "line", "beat", "ending",
+    "memory", "line", "beat", "ending", "shared",
 ];
 
 /// Parse a whole set of content files. Returns everything that could be read,
 /// and every problem found.
 pub fn parse(files: &[(&str, &str)]) -> (Script, Vec<Problem>) {
-    let mut p =
-        Parser { script: Script::default(), problems: Vec::new(), block: Block::None, last: Slotted::None, at: 0 };
+    let mut p = Parser {
+        script: Script::default(),
+        problems: Vec::new(),
+        block: Block::None,
+        last: Slotted::None,
+        at: 0,
+        shared: Vec::new(),
+    };
     p.script.start_clock = 22 * 60;
     for (name, src) in files {
         let count = src.lines().count();
@@ -312,6 +321,10 @@ impl Parser {
             Block::Line(l) => self.script.lines.push(l),
             Block::Beat(b) => self.script.beats.push(b),
             Block::Ending(e) => self.script.endings.push(e),
+            Block::Shared(mut e) => {
+                e.paras.iter_mut().for_each(|p| p.group = Some(e.id.clone()));
+                self.shared.push((e.id, e.paras));
+            }
         }
     }
 
@@ -330,6 +343,8 @@ impl Parser {
             Block::Line(l) => self.line(l, key, rest, line),
             Block::Beat(b) => self.beat(b, key, rest),
             Block::Ending(e) => self.ending(e, key, rest),
+            Block::Shared(e) if matches!(key, "para" | "only") => self.ending(e, key, rest),
+            Block::Shared(_) => Err(format!("shared paragraphs have no \"{key}\"")),
         };
         self.block = block;
         r
@@ -502,6 +517,7 @@ impl Parser {
                     when: Vec::new(),
                     does: String::new(),
                     texts: Vec::new(),
+                    of: None,
                     then: Vec::new(),
                     every: 0,
                     at,
@@ -514,6 +530,17 @@ impl Parser {
                 self.block = Block::Ending(Ending {
                     id: id.to_string(),
                     title,
+                    rank: 0,
+                    when: Vec::new(),
+                    paras: Vec::new(),
+                    at,
+                });
+                Ok(())
+            }
+            "shared" => {
+                self.block = Block::Shared(Ending {
+                    id: rest.to_string(),
+                    title: String::new(),
                     rank: 0,
                     when: Vec::new(),
                     paras: Vec::new(),
@@ -684,7 +711,13 @@ impl Parser {
                     Some(w.atom(n).ok_or_else(|| format!("nothing is called \"{n}\""))?)
                 }),
                 "asked" => Cond::JustAsked(if c.end() { None } else { Some(w.pattern_at(&mut c, &mut vars, false)?) }),
+                "tone" => {
+                    let t = c.word()?;
+                    Cond::JustTone(lookup(TONES, t).ok_or_else(|| format!("no tone is called \"{t}\""))?)
+                }
                 "voice" => Cond::JustVoice,
+                "excuse" => Cond::JustExcuse,
+                "accused" => Cond::JustAccused,
                 o => return Err(format!("\"just {o}\" means nothing")),
             },
             o => return Err(format!("no condition starts with \"{o}\"")),
@@ -795,6 +828,13 @@ impl Parser {
                 let f = lookup(FEELS, a).ok_or_else(|| format!("no feeling is called \"{a}\""))?;
                 Effect::Feel(f, c.number()?)
             }
+            "turns" => Effect::Turn {
+                away: match c.word()? {
+                    "away" => true,
+                    "back" => false,
+                    o => return Err(format!("somebody turns away or back, not \"{o}\"")),
+                },
+            },
             "ends" => Effect::End,
             _ => return Ok(None),
         };
@@ -965,6 +1005,9 @@ impl Parser {
 
     fn beat(&mut self, b: &mut Beat, key: &str, rest: &str) -> Res<()> {
         match key {
+            "by" | "when" | "on" | "every" | "tape" | "shows" | "marks" | "moves" | "turns" if b.of.is_some() => {
+                return Err(format!("\"{key}\" belongs before the first text of a beat with several gestures"));
+            }
             "by" => b.who = Who::parse(rest).ok_or_else(|| format!("who is \"{rest}\"?"))?,
             "when" => {
                 let c = self.cond(rest)?;
@@ -976,6 +1019,21 @@ impl Parser {
                     return Err("a beat is \"on clash ...\"".into());
                 }
                 b.on = Some(self.clash_filter(&mut c)?);
+            }
+            // A gesture after a text: one more way to play the same beat.
+            "does" if !b.texts.is_empty() => {
+                let of = b.of.unwrap_or(self.script.beats.len());
+                let more = Beat {
+                    on: None,
+                    when: Vec::new(),
+                    then: Vec::new(),
+                    texts: Vec::new(),
+                    does: rest.to_string(),
+                    of: Some(of),
+                    every: 0,
+                    ..b.clone()
+                };
+                self.script.beats.push(std::mem::replace(b, more));
             }
             "does" => b.does = rest.to_string(),
             "text" => b.texts.push(rest.to_string()),
@@ -995,10 +1053,19 @@ impl Parser {
                 let c = self.cond(rest)?;
                 e.when.push(c)
             }
-            "para" => e.paras.push(Para { words: rest.to_string(), only: Vec::new() }),
+            "para" => e.paras.push(Para { words: rest.to_string(), only: Vec::new(), group: None }),
+            "use" => {
+                let (_, paras) = self
+                    .shared
+                    .iter()
+                    .find(|(id, _)| id == rest)
+                    .ok_or_else(|| format!("nothing shared is called \"{rest}\""))?;
+                e.paras.extend(paras.iter().cloned());
+            }
             "only" => {
                 let c = self.cond(rest)?;
-                e.paras.last_mut().ok_or("\"only\" follows a paragraph")?.only.push(c);
+                let last = e.paras.last_mut().filter(|p| p.group.is_none());
+                last.ok_or("\"only\" follows a paragraph")?.only.push(c);
             }
             _ => return Err(format!("an ending has no \"{key}\"")),
         }

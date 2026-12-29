@@ -586,7 +586,7 @@ fn every_written_night_is_played() {
                     assert!(v.room.minutes >= 18.0 * 60.0 && v.room.lines < 8.0);
                     late += v.room.tower as u32;
                 }
-                if m % 40 == 39 {
+                if m % 40 == 39 && m < night.moments.len() {
                     a = Acting::new(seed);
                 }
             }

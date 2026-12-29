@@ -101,22 +101,30 @@ impl Font {
         0.0
     }
 
-    /// Draw a glyph at `px` pixels per em, shifted right by `shift` of a pixel.
-    pub fn raster(&self, g: u16, px: f32, shift: f32) -> Option<Bitmap> {
+    /// Draw a glyph at `px` pixels per em, moved right and down by `shift` of a pixel and
+    /// turned clockwise by `turn` radians about the pen position.
+    pub fn raster(&self, g: u16, px: f32, shift: (f32, f32), turn: f32) -> Option<Bitmap> {
         let bb = self.face.glyph_bounding_box(GlyphId(g))?;
         let s = px / self.em;
-        let left = (bb.x_min as f32 * s + shift).floor() as i32 - 1;
-        let right = (bb.x_max as f32 * s + shift).ceil() as i32 + 1;
-        let top = (bb.y_max as f32 * s).ceil() as i32 + 1;
-        let bottom = (bb.y_min as f32 * s).floor() as i32 - 1;
+        let (sin, cos) = turn.sin_cos();
+        // Upwards is positive here, as in the font.
+        let turned = |x: f32, y: f32| (x * cos + y * sin + shift.0, y * cos - x * sin - shift.1);
+        let corners = [(bb.x_min, bb.y_min), (bb.x_max, bb.y_min), (bb.x_min, bb.y_max), (bb.x_max, bb.y_max)]
+            .map(|(x, y)| turned(x as f32 * s, y as f32 * s));
+        let least = |f: fn(&(f32, f32)) -> f32| corners.iter().map(f).fold(f32::MAX, f32::min).floor() as i32 - 1;
+        let most = |f: fn(&(f32, f32)) -> f32| corners.iter().map(f).fold(f32::MIN, f32::max).ceil() as i32 + 1;
+        let (left, right) = (least(|c| c.0), most(|c| c.0));
+        let (bottom, top) = (least(|c| c.1), most(|c| c.1));
         let (w, h) = ((right - left) as usize, (top - bottom) as usize);
         if w == 0 || h == 0 || w > 2000 || h > 2000 {
             return None;
         }
         let mut pen = Pen {
             s,
-            dx: shift - left as f32,
-            dy: top as f32,
+            dx: shift.0 - left as f32,
+            dy: top as f32 + shift.1,
+            sin,
+            cos,
             area: Area::new(w, h),
             at: (0.0, 0.0),
             start: (0.0, 0.0),
@@ -130,6 +138,8 @@ struct Pen {
     s: f32,
     dx: f32,
     dy: f32,
+    sin: f32,
+    cos: f32,
     area: Area,
     at: (f32, f32),
     start: (f32, f32),
@@ -137,7 +147,8 @@ struct Pen {
 
 impl Pen {
     fn map(&self, x: f32, y: f32) -> (f32, f32) {
-        (x * self.s + self.dx, self.dy - y * self.s)
+        let (x, y) = (x * self.s, y * self.s);
+        (x * self.cos + y * self.sin + self.dx, self.dy - y * self.cos + x * self.sin)
     }
 }
 
@@ -285,13 +296,24 @@ mod tests {
         let f = Font::new(include_bytes!("../../../assets/fonts/Spectral-Regular.ttf"));
         for c in "aQgé&8.".chars() {
             for px in [9.0, 17.3, 44.0] {
-                let b = f.raster(f.glyph(c), px, 0.25).unwrap();
+                let b = f.raster(f.glyph(c), px, (0.25, 0.0), 0.0).unwrap();
                 assert!(b.data.iter().any(|x| *x > 100), "{c} at {px}");
                 // The last column of every row is empty: the outline closed.
                 for y in 0..b.h {
                     assert!(b.data[y * b.w + b.w - 1] < 4, "{c} at {px} leaks");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_leaning_letter_has_as_much_ink() {
+        let f = Font::new(include_bytes!("../../../assets/fonts/Spectral-Regular.ttf"));
+        let ink = |b: &Bitmap| b.data.iter().map(|x| *x as f32).sum::<f32>();
+        for c in "aQg&8.".chars() {
+            let a = f.raster(f.glyph(c), 40.0, (0.0, 0.0), 0.0).unwrap();
+            let b = f.raster(f.glyph(c), 40.0, (0.5, 0.25), 0.04).unwrap();
+            assert!((ink(&a) / ink(&b) - 1.0).abs() < 0.01, "{c}: {} and {}", ink(&a), ink(&b));
         }
     }
 

@@ -1,7 +1,7 @@
 //! What a moment sounds like: who says it, how, and when each word comes.
 
 use interp_sim::*;
-use interp_sound::{Manner, Noises, RATE, Tongue, Voice, say};
+use interp_sound::{MOUTHS, Manner, Mouth, Noises, RATE, Tongue, Voice, say};
 
 /// Something for the ears, sent out by the screen that is showing.
 pub enum Cue {
@@ -25,6 +25,8 @@ pub struct Saying {
     pub seconds: f32,
     /// When each word starts.
     pub words: Vec<f32>,
+    /// The mouth it takes, `MOUTHS` times a second, for the face.
+    pub mouth: Vec<Mouth>,
 }
 
 /// Where they sit, from your chair at the end of the table.
@@ -75,6 +77,7 @@ fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cu
     };
     let mut samples: Vec<f32> = vec![];
     let mut words = vec![];
+    let mut mouth = vec![];
     for p in pieces.iter().filter(|p| spoken(&p.words) > 0) {
         // A name of several words is a name in each of them.
         let names: Vec<&str> = world
@@ -85,10 +88,14 @@ fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cu
             .filter(|n| n.starts_with(char::is_uppercase))
             .collect();
         let u = say(&p.words, tongue, &voice, manner(p.tone, &p.shows), |w| {
-            names.contains(&w) || w.strip_suffix("'s").is_some_and(|w| names.contains(&w))
+            let owner = w.strip_suffix("'s").or_else(|| w.strip_suffix("\u{2019}s"));
+            names.contains(&w) || owner.is_some_and(|w| names.contains(&w))
         });
         let at = samples.len() as f32 / RATE as f32;
         words.extend(u.words.iter().map(|t| t + at));
+        // Every piece begins on time, however the one before was rounded.
+        mouth.resize((at * MOUTHS as f32).round() as usize, Mouth::default());
+        mouth.extend(u.mouth);
         samples.extend(u.samples);
     }
     if samples.is_empty() {
@@ -96,7 +103,7 @@ fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cu
     }
     let seconds = samples.len() as f32 / RATE as f32;
     cues.push(Cue::Speak { samples, pan: seat(by), loud });
-    Some(Saying { seconds, words })
+    Some(Saying { seconds, words, mouth })
 }
 
 /// What is heard when moment `i` begins.
@@ -121,12 +128,14 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
                     let whisper = samples.iter().map(|x| x * 0.45);
                     match (&mut said, cues.last_mut()) {
                         (Some(s), Some(Cue::Speak { samples, .. })) => {
+                            s.mouth.resize((s.seconds * MOUTHS as f32).round() as usize, Mouth::default());
+                            s.mouth.extend(low.mouth);
                             s.seconds += low.seconds;
                             samples.extend(whisper);
                         }
                         _ => {
                             cues.push(Cue::Speak { samples: whisper.collect(), pan: 0.0, loud: 0.62 });
-                            said = Some(Saying { seconds: low.seconds, words: vec![] });
+                            said = Some(Saying { seconds: low.seconds, words: vec![], mouth: low.mouth });
                         }
                     }
                 }

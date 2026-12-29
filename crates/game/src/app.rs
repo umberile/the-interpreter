@@ -8,16 +8,20 @@ use std::time::Instant;
 use interp_gfx::*;
 use interp_sim::players::{Player, play_many};
 use interp_sim::*;
+use interp_stage::{Detail, Quality};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as WinKey, ModifiersState, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
+use crate::backdrop::Backdrop;
+use crate::book;
 use crate::content;
 use crate::ears::Ears;
 use crate::play::*;
-use crate::save::{self, Found, Settings};
+use crate::room::Scene;
+use crate::save::{self, Found, Look, Settings};
 use crate::ui::*;
 use crate::voices::Cue;
 
@@ -46,22 +50,24 @@ pub struct Game {
     screen: Screen,
     pub settings: Settings,
     warm: HashMap<u64, f32>,
-    scroll: f32,
-    /// How much of a long page is below the edge of the window.
-    below: f32,
+    /// Which page of the introduction or the ending is open.
+    page: usize,
+    cursor: Cursor,
     quit: bool,
     /// The settings are open on top of whatever is there.
     options: bool,
     /// Looked up when the title page appears.
     saved: Option<Saved>,
-    /// Which button Enter would press, on the title page and at the end.
-    at: usize,
     hold: f32,
     spots: Vec<(u64, Rect)>,
     /// Tests must not touch the player's own saves.
     keep: bool,
     /// Whether there is sound to show settings for.
     aloud: bool,
+    /// Whether there is a picture of the room. Without one, a night is words alone.
+    pub room: bool,
+    /// How far it is with getting ready, 0 to 1.
+    pub loading: f32,
     /// For the ears, since the last frame.
     cues: Vec<Cue>,
 }
@@ -74,22 +80,23 @@ impl Game {
             screen: Screen::Title,
             settings,
             warm: HashMap::new(),
-            scroll: 0.0,
-            below: 0.0,
+            page: 0,
+            cursor: Cursor::default(),
             quit: false,
             options: false,
             saved: None,
-            at: 0,
             hold: 0.0,
             spots: vec![],
             keep: true,
             aloud: false,
+            room: false,
+            loading: 1.0,
             cues: vec![],
         }
     }
 
     /// See what there is to go on with, and put it aside if it is of no use.
-    fn look(&self) -> Saved {
+    fn find_saved(&self) -> Saved {
         if !self.keep {
             return Saved::Nothing;
         }
@@ -108,21 +115,10 @@ impl Game {
 
     /// Run one frame. Returns the picture and whether another is wanted soon.
     pub fn frame(&mut self, fonts: &[Font], w: f32, h: f32, dt: f32, input: Input) -> (Canvas, bool) {
-        let fit = (w / 1600.0).min(h / 900.0);
         if matches!(self.screen, Screen::Title) && self.saved.is_none() {
-            self.saved = Some(self.look());
+            self.saved = Some(self.find_saved());
         }
-        let mut ui = Ui {
-            c: Canvas::new(w, h),
-            fonts,
-            input,
-            u: fit * self.settings.text as f32 / 100.0,
-            dt,
-            warm: &mut self.warm,
-            moving: false,
-            blocked: false,
-            spots: vec![],
-        };
+        let mut ui = Ui::new(w, h, fonts, input, self.settings.text, dt, &mut self.warm);
         if ui.key(Key::Bigger) || ui.key(Key::Smaller) {
             self.settings.text = (self.settings.text + if ui.key(Key::Bigger) { 10 } else { -10 }).clamp(70, 170);
             if self.keep {
@@ -136,21 +132,27 @@ impl Game {
             ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
         }
         let mut next = None;
-        // What is underneath stays in sight but does not react.
         let options = self.options;
-        let input = ui.input.clone();
-        if options {
-            ui.input = Input { mouse: (-9.0, -9.0), ..Default::default() };
-        }
+        let look = if self.room { self.settings.look } else { Look::Text };
         match &mut self.screen {
+            // A page of its own. The night waits underneath.
+            screen if options => {
+                if matches!(screen, Screen::Play(p) if p.look == Look::Room) {
+                    crate::room::foot_of_ink(&mut ui);
+                }
+                self.options = !book::settings(&mut ui, &mut self.settings, &mut self.cursor, self.aloud, self.room);
+                if !self.options {
+                    self.cursor = Cursor::default();
+                    if self.keep {
+                        self.settings.store();
+                    }
+                }
+            }
             Screen::Title => {
                 // Few words here, so there is no need for them to grow off the page.
-                ui.u = ui.u.min(fit * 1.3);
+                ui.u = ui.small();
                 let u = ui.u;
-                let s = ui.style(SERIF, 74.0, ink::BONE);
-                ui.text_center("The Interpreter", s, 0.0, h * 0.24, w);
-                let s = ui.style(ITALIC, 21.0, ink::DIM);
-                ui.text_center("One room. Two languages. Only you speak both.", s, 0.0, h * 0.24 + 112.0 * u, w);
+                let mut y = book::title(&mut ui);
                 let (go, lost) = match &self.saved {
                     Some(Saved::Night(n)) if n.over() => (Some("How the night ended"), None),
                     Some(Saved::Night(_)) => (Some("Go on with the night"), None),
@@ -158,60 +160,46 @@ impl Game {
                     _ => (None, None),
                 };
                 if let Some(why) = lost {
-                    let s = ui.style(ITALIC, 17.0, Color::hex(0xf0937f));
-                    ui.text_center(why, s, 40.0 * u, h * 0.52 - 48.0 * u, w - 80.0 * u);
+                    let s = ui.style(ITALIC, 19.0, ink::RED);
+                    y += ui.text_center(why, s, 40.0 * u, y - 14.0 * u, w - 80.0 * u);
                 }
-                let mut rows = match go {
-                    Some(name) => vec![(100, name), (101, "Begin again")],
-                    None => vec![(101, "Begin")],
+                let n = if go.is_some() { 4.0 } else { 3.0 };
+                let step = ((h - 24.0 * ui.fit - y) / n).min(62.0 * u);
+                ui.begin_menu(self.cursor);
+                let mut b = |ui: &mut Ui, n: u64, label: &str| {
+                    let r = Rect::new((w - 330.0 * u) * 0.5, y, 330.0 * u, step - 12.0 * u);
+                    y += step;
+                    ui.button(id(&[n]), r, label, "", false)
                 };
-                rows.extend([(104, "Settings"), (102, "Quit")]);
-                ui.step(&mut self.at, rows.len(), Key::Up, Key::Down);
-                let enter = ui.key(Key::Enter) || ui.key(Key::Space);
-                for (k, (i, name)) in rows.into_iter().enumerate() {
-                    let b = Rect::new((w - 320.0 * u) * 0.5, h * 0.52 + 68.0 * u * k as f32, 320.0 * u, 54.0 * u);
-                    let on = self.at == k;
-                    if !(ui.button(id(&[i]), b, name, if on { "Enter" } else { "" }, on) || (on && enter)) {
-                        continue;
-                    }
-                    match i {
-                        100 => {
-                            if let Some(Saved::Night(n)) = self.saved.take() {
-                                let over = n.over();
-                                let mut p = Box::new(Play::new(*n));
-                                next = Some(if over {
-                                    p.settle();
-                                    Screen::Ending(p)
-                                } else {
-                                    Screen::Play(p)
-                                });
-                            }
-                        }
-                        101 => next = Some(Screen::Intro),
-                        104 => self.options = true,
-                        _ => self.quit = true,
-                    }
+                if go.is_some_and(|name| b(&mut ui, 100, name))
+                    && let Some(Saved::Night(n)) = self.saved.take()
+                {
+                    let over = n.over();
+                    let mut p = Box::new(Play::new(*n));
+                    next = Some(if over {
+                        p.settle();
+                        Screen::Ending(p)
+                    } else {
+                        Screen::Play(p)
+                    });
                 }
-                let s = ui.style(SERIF, 15.0, ink::FAINT);
-                ui.text_center("F11 full screen     Ctrl + and Ctrl \u{2212} text size", s, 0.0, h - 36.0 * u, w);
+                if b(&mut ui, 101, if go.is_some() { "Begin again" } else { "Begin" }) {
+                    next = Some(Screen::Intro);
+                }
+                if b(&mut ui, 104, "Settings") {
+                    self.options = true;
+                }
+                if b(&mut ui, 102, "Quit") {
+                    self.quit = true;
+                }
+                self.cursor = ui.end_menu();
             }
             Screen::Intro => {
-                let u = ui.u;
-                let col = 720.0 * u;
-                let x = (w - col) * 0.5;
-                let s = ui.style(SERIF, 34.0, ink::BONE);
-                self.scroll = (self.scroll + ui.roll(h - 120.0 * u)).clamp(0.0, self.below);
-                let mut y = h * 0.13 - self.scroll;
-                y += ui.text(&self.script.title, s, x, y, col) + 22.0 * u;
-                for p in &self.script.intro {
-                    let s = ui.style(SERIF, 21.0, ink::BONE.alpha(0.92));
-                    let l = ui.lay(&[Span::new(p, s)], col, 1.45);
-                    ui.c.text(&l, x, y);
-                    y += l.h + 15.0 * u;
-                }
-                y += 18.0 * u;
-                let b = Rect::new(x, foot(&mut ui, y, 52.0), 260.0 * u, 52.0 * u);
-                if ui.button(id(&[103]), b, "Sit down", "Enter", true) || ui.key(Key::Enter) || ui.key(Key::Space) {
+                let paras: Vec<&str> = self.script.intro.iter().map(String::as_str).collect();
+                let pages = book::Pages::set(&ui, &self.script.title, &paras);
+                self.page = self.page.min(pages.len() - 1);
+                let foot = pages.draw(&mut ui, self.page);
+                if book::turn(&mut ui, foot, &mut self.page, pages.len()) {
                     if self.keep {
                         save::forget_night();
                     }
@@ -220,106 +208,86 @@ impl Game {
                 if ui.key(Key::Escape) {
                     next = Some(Screen::Title);
                 }
-                self.below = (y + self.scroll + 90.0 * u - h).max(0.0);
-                self.scroll = self.scroll.min(self.below);
             }
-            Screen::Play(p) => match {
+            // Nobody sits down in a room that is not there yet.
+            Screen::Play(_) if look == Look::Room && self.loading < 1.0 => {
+                book::inking(&mut ui, self.loading);
+                ui.moving = true;
+                if ui.key(Key::Escape) {
+                    next = Some(Screen::Title);
+                }
+            }
+            Screen::Play(p) => {
                 p.aloud = self.aloud;
+                p.look = look;
                 let leave = p.frame(&mut ui);
                 self.cues.append(&mut p.cues);
-                leave
-            } {
-                Leave::Stay => {}
-                Leave::Spoke => {
-                    // Kept when it is over too, until another begins: the ending can be read again.
-                    if self.keep {
-                        let kept = save::store_night(self.content, &p.night.choices);
-                        p.trouble = kept.err().map(|e| e.to_string());
+                match leave {
+                    Leave::Stay => {}
+                    Leave::Spoke => {
+                        // Kept when it is over too, until another begins: the ending can be read again.
+                        if self.keep {
+                            let kept = save::store_night(self.content, &p.night.choices);
+                            p.trouble = kept.err().map(|e| e.to_string());
+                        }
+                        ui.moving = true;
                     }
-                    ui.moving = true;
+                    Leave::Title => next = Some(Screen::Title),
+                    Leave::Quit => self.quit = true,
+                    Leave::Settings => self.options = true,
+                    Leave::Ended => {
+                        let mut p = Play::new(p.night.clone());
+                        p.settle();
+                        next = Some(Screen::Ending(Box::new(p)));
+                    }
                 }
-                Leave::Title => next = Some(Screen::Title),
-                Leave::Quit => self.quit = true,
-                Leave::Settings => self.options = true,
-                Leave::Ended => {
-                    let night = p.night.clone();
-                    let mut p = Play::new(night);
-                    p.settle();
-                    self.scroll = 0.0;
-                    next = Some(Screen::Ending(Box::new(p)));
+            }
+            Screen::Ending(p) if p.sheet != Sheet::None => {
+                // The notebook can still be read when it is over.
+                if p.frame(&mut ui) != Leave::Stay {
+                    next = Some(Screen::Title);
                 }
-            },
+                if p.sheet == Sheet::None {
+                    self.hold = HOLD;
+                }
+            }
             Screen::Ending(p) => {
-                if p.sheet != Sheet::None {
-                    // The notebook can still be read when it is over.
-                    if p.frame(&mut ui) != Leave::Stay {
+                let n = &p.night;
+                let title = n.ending.and_then(|e| n.script().endings.get(e)).map(|e| e.title.as_str()).unwrap_or("");
+                let paras = n.ending_text();
+                let pages = book::Pages::set(&ui, title, &paras);
+                self.page = self.page.min(pages.len() - 1);
+                let foot = pages.draw(&mut ui, self.page);
+                if self.page + 1 < pages.len() {
+                    book::turn(&mut ui, foot, &mut self.page, pages.len());
+                } else {
+                    if ui.key(Key::PageUp) && self.page > 0 {
+                        self.page -= 1;
+                    }
+                    let size = ui.u;
+                    ui.u = ui.small().min(foot.w / 700.0);
+                    let u = ui.u;
+                    ui.begin_menu(self.cursor);
+                    let (gap, tall) = (14.0 * u, 46.0 * u);
+                    let wide = (foot.w - 2.0 * gap) / 3.0;
+                    let b = |i: f32| Rect::new(foot.x + i * (wide + gap), foot.bottom() - tall, wide, tall);
+                    if ui.button(id(&[110]), b(0.0), "The same night again", "", true) {
+                        next = Some(Screen::Intro);
+                    }
+                    if ui.button(id(&[111]), b(1.0), "Read the notebook", "N", false) || ui.key(Key::Char('n')) {
+                        p.open(Sheet::Notebook);
+                    }
+                    if ui.button(id(&[112]), b(2.0), "Leave", "Esc", false) || ui.key(Key::Escape) {
                         next = Some(Screen::Title);
                     }
-                    if p.sheet == Sheet::None {
-                        self.hold = HOLD;
-                    }
-                } else {
-                    let u = ui.u;
-                    let col = 760.0 * u;
-                    let x = (w - col) * 0.5;
-                    let n = &p.night;
-                    self.scroll = (self.scroll + ui.roll(h - 120.0 * u)).clamp(0.0, self.below);
-                    let mut y = h * 0.12 - self.scroll;
-                    let title =
-                        n.ending.and_then(|e| n.script().endings.get(e)).map(|e| e.title.as_str()).unwrap_or("");
-                    let s = ui.style(SERIF, 38.0, ink::BONE);
-                    y += ui.text(title, s, x, y, col) + 20.0 * u;
-                    for t in n.ending_text() {
-                        let s = ui.style(SERIF, 21.0, ink::BONE.alpha(0.92));
-                        let l = ui.lay(&[Span::new(t, s)], col, 1.45);
-                        ui.c.text(&l, x, y);
-                        y += l.h + 15.0 * u;
-                    }
-                    y += 20.0 * u;
-                    let bw = 236.0 * u;
-                    let by = foot(&mut ui, y, 50.0);
-                    ui.step(&mut self.at, 3, Key::Left, Key::Right);
-                    let enter = ui.key(Key::Enter) || ui.key(Key::Space);
-                    let rows = [
-                        (110, "The same night again", "Enter", None),
-                        (111, "Read the notebook", "N", Some(Key::Char('n'))),
-                        (112, "Leave", "Esc", Some(Key::Escape)),
-                    ];
-                    for (k, (i, name, hint, key)) in rows.into_iter().enumerate() {
-                        let b = Rect::new(x + k as f32 * (bw + 16.0 * u), by, bw, 50.0 * u);
-                        let on = self.at == k;
-                        let hint = if on {
-                            "Enter"
-                        } else if k == 0 {
-                            ""
-                        } else {
-                            hint
-                        };
-                        let hit = ui.button(id(&[i]), b, name, hint, on);
-                        if hit || (on && enter) || key.is_some_and(|k| ui.key(k)) {
-                            match k {
-                                0 => next = Some(Screen::Intro),
-                                1 => p.open(Sheet::Notebook),
-                                _ => next = Some(Screen::Title),
-                            }
-                        }
-                    }
-                    self.below = (y + self.scroll + 90.0 * u - h).max(0.0);
-                    self.scroll = self.scroll.min(self.below);
+                    self.cursor = ui.end_menu();
+                    ui.u = size;
                 }
             }
         }
-        if options {
-            ui.input = input;
-            ui.blocked = false;
-            ui.spots.clear();
-            self.options = !settings_page(&mut ui, &mut self.settings, self.aloud);
-            if !self.options {
-                self.hold = HOLD;
-                if self.keep {
-                    self.settings.store();
-                }
-            }
+        if options != self.options {
+            self.cursor = Cursor::default();
+            self.hold = HOLD;
         }
         let moving = ui.moving || next.is_some() || options != self.options;
         self.spots = std::mem::take(&mut ui.spots);
@@ -330,86 +298,37 @@ impl Game {
             self.cues.push(Cue::Tape(false));
             self.screen = s;
             self.saved = None;
-            self.at = 0;
             self.hold = HOLD;
-            self.scroll = 0.0;
+            self.page = 0;
+            self.cursor = Cursor::default();
             self.warm.clear();
         }
         (c, moving)
     }
-}
 
-/// Where the buttons of a page go: below the text, or at the foot of the window if
-/// the text is longer than that, with the text passing underneath.
-fn foot(ui: &mut Ui, y: f32, tall: f32) -> f32 {
-    let (w, h, u) = (ui.c.w, ui.c.h, ui.u);
-    let low = h - (tall + 32.0) * u;
-    if y > low + 1.0 {
-        let top = low - 18.0 * u;
-        ui.c.fade(Rect::new(0.0, top - 40.0 * u, w, 40.0 * u), ink::NIGHT.alpha(0.0), ink::NIGHT);
-        ui.c.fill(Rect::new(0.0, top, w, h - top), ink::NIGHT);
-        let s = ui.style(ITALIC, 16.0, ink::DIM);
-        ui.text_right("more below", s, w - 16.0 * u, low + (tall * 0.5 - 11.0) * u);
-    }
-    y.min(low)
-}
-
-/// Returns true when it is done.
-fn settings_page(ui: &mut Ui, set: &mut Settings, aloud: bool) -> bool {
-    // Its own size, so that the buttons stay put while the text size changes.
-    let (w, h) = (ui.c.w, ui.c.h);
-    let text = ui.u;
-    ui.u = (w / 1600.0).min(h / 900.0) * 1.1;
-    let u = ui.u;
-    ui.c.fill(Rect::new(0.0, 0.0, w, h), Color::hex(0x070605).alpha(0.8));
-    let tall = if aloud { 460.0 } else { 400.0 } * u;
-    let r = Rect::new((w - 620.0 * u) * 0.5, (h - tall) * 0.5, 620.0 * u, tall);
-    ui.c.round(r, ink::PANEL, 8.0 * u);
-    ui.c.outline(r, ink::RULE, 8.0 * u, u.max(1.0));
-    let s = ui.style(SERIF, 26.0, ink::BONE);
-    ui.text_center("Settings", s, r.x, r.y + 22.0 * u, r.w);
-    let (left, right) = (r.x + 48.0 * u, r.right() - 48.0 * u);
-    let label = ui.style(SERIF, 20.0, ink::BONE);
-    let mut y = r.y + 88.0 * u;
-
-    ui.text("Text size", label, left, y + 9.0 * u, 300.0 * u);
-    let b = 46.0 * u;
-    if ui.button(id(&[121]), Rect::new(right - 210.0 * u, y, b, b), "\u{2212}", "", false) {
-        set.text = (set.text - 10).max(70);
-    }
-    if ui.button(id(&[122]), Rect::new(right - b, y, b, b), "+", "", false) {
-        set.text = (set.text + 10).min(170);
-    }
-    ui.text_center(&format!("{} %", set.text), label, right - 210.0 * u + b, y + 9.0 * u, 210.0 * u - 2.0 * b);
-    y += 58.0 * u;
-    // Shown at the size it will have.
-    ui.c.push_clip(Rect::new(r.x, y, r.w, 74.0 * u));
-    let s = Style::new(SERIF, 21.0 * text, ink::HASKAN);
-    ui.text("Where were you that night?", s, left, y, r.w);
-    ui.c.pop_clip();
-    y += 78.0 * u;
-
-    ui.text("Window", label, left, y + 9.0 * u, 300.0 * u);
-    for (i, (name, full)) in [("In a window", false), ("Full screen", true)].into_iter().enumerate() {
-        let b = Rect::new(right - 330.0 * u + i as f32 * 170.0 * u, y, 160.0 * u, b);
-        if ui.button(id(&[123, i as u64]), b, name, "", set.full == full) {
-            set.full = full;
+    /// Where the game is, in words, for tests and trials.
+    fn place(&self) -> String {
+        match &self.screen {
+            Screen::Title => "the title".into(),
+            Screen::Intro => "the introduction".into(),
+            Screen::Play(p) => {
+                format!("a night, {:?}, {:?} open, {} lines said", p.look, p.sheet, p.night.choices.len())
+            }
+            Screen::Ending(_) => "the ending".into(),
         }
     }
-    if aloud {
-        y += 60.0 * u;
-        ui.text("Volume", label, left, y + 9.0 * u, 300.0 * u);
-        if ui.button(id(&[125]), Rect::new(right - 210.0 * u, y, b, b), "\u{2212}", "", false) {
-            set.volume = (set.volume - 10).max(0);
+
+    /// The room, when it is to be printed behind the page that was just made. Nothing means plain ink.
+    pub fn scene(&self, w: f32, h: f32) -> Option<Scene<'_>> {
+        let (fit, u) = units(w, h, self.settings.text);
+        match &self.screen {
+            Screen::Play(_) if self.loading < 1.0 => None,
+            Screen::Play(p) if p.look == Look::Room && !matches!(p.sheet, Sheet::Notebook | Sheet::Folder) => {
+                Some(p.scene(w, h, u / fit))
+            }
+            _ => None,
         }
-        if ui.button(id(&[126]), Rect::new(right - b, y, b, b), "+", "", false) {
-            set.volume = (set.volume + 10).min(100);
-        }
-        let now = if set.volume == 0 { "off".to_string() } else { format!("{} %", set.volume) };
-        ui.text_center(&now, label, right - 210.0 * u + b, y + 9.0 * u, 210.0 * u - 2.0 * b);
     }
-    let b = Rect::new(r.x + (r.w - 220.0 * u) * 0.5, r.bottom() - 74.0 * u, 220.0 * u, 50.0 * u);
-    ui.button(id(&[124]), b, "Done", "Esc", true) || ui.key(Key::Escape) || ui.key(Key::Enter)
 }
 
 // ---- the window ----------------------------------------------------------------
@@ -419,6 +338,8 @@ struct Screenful {
     gpu: Gpu,
     surface: wgpu_surface::Held,
     painter: Painter,
+    /// The room, once there is one.
+    backdrop: Option<Backdrop>,
 }
 
 mod wgpu_surface {
@@ -466,8 +387,11 @@ struct App {
     last: Instant,
     /// Frames still to draw before going quiet.
     awake: u32,
-    /// Close by itself after this long: for the build machines.
+    /// Play by itself and close after this long: for the build machines.
     until: Option<Instant>,
+    /// When it last pressed Enter for that, and how long the pages took to lay out, in seconds.
+    pressed: Instant,
+    took: Vec<f32>,
     /// Whether the window is full screen right now.
     full: bool,
     drawn: u32,
@@ -502,10 +426,23 @@ impl App {
         }
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
-        let input = std::mem::take(&mut self.input);
+        let mut input = std::mem::take(&mut self.input);
         self.input.mouse = input.mouse;
         self.input.down = input.down;
+        if self.until.is_some() && self.pressed.elapsed().as_secs_f32() > 0.35 {
+            self.pressed = Instant::now();
+            input.keys.push(Key::Enter);
+        }
+        // The room gets ready while the title is read.
+        if let Some(b) = &mut s.backdrop {
+            let ready = b.ready();
+            (self.game.room, self.game.loading) = (ready.is_some(), ready.unwrap_or(1.0));
+        }
+        let begun = Instant::now();
         let (c, moving) = self.game.frame(&self.fonts, size.width as f32, size.height as f32, dt, input);
+        if self.until.is_some() {
+            self.took.push(begun.elapsed().as_secs_f32());
+        }
         let cues = std::mem::take(&mut self.game.cues);
         if let Some(e) = &self.ears {
             e.volume(self.game.settings.volume as f32 / 100.0);
@@ -517,7 +454,19 @@ impl App {
                 let view = t
                     .texture
                     .create_view(&TextureViewDescriptor { format: Some(s.surface.view_format), ..Default::default() });
-                s.painter.paint(&s.gpu, &self.fonts, &c, &view, Some(ink::NIGHT));
+                let window = (size.width as f32, size.height as f32);
+                let mut due = None;
+                let clear = match (self.game.scene(window.0, window.1), &mut s.backdrop) {
+                    (Some(scene), Some(b)) => {
+                        b.print(&s.gpu, &view, window, &scene, false);
+                        due = b.due();
+                        None
+                    }
+                    _ => Some(ink::INK),
+                };
+                // Sleep until something happens, or until the picture has moved on.
+                el.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+                s.painter.paint(&s.gpu, &self.fonts, &c, &view, clear);
                 s.window.pre_present_notify();
                 s.gpu.queue.present(t);
                 self.drawn += 1;
@@ -537,6 +486,10 @@ impl App {
             self.awake = 2;
             if Instant::now() > t {
                 println!("{} frames drawn in a real window with {}", self.drawn, s.gpu.name());
+                let (sum, most) = (self.took.iter().sum::<f32>(), self.took.iter().copied().fold(0.0, f32::max));
+                let each = sum / self.took.len().max(1) as f32;
+                println!("a page took {:.2} ms to lay out, {:.2} ms at most", each * 1000.0, most * 1000.0);
+                println!("it ended at {}", self.game.place());
                 if let Some(e) = &self.ears {
                     println!("sound: {}", e.state());
                 }
@@ -551,6 +504,12 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    fn new_events(&mut self, _: &ActiveEventLoop, why: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some(s)) = (why, &self.screen) {
+            s.window.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.screen.is_some() {
             return;
@@ -576,7 +535,10 @@ impl ApplicationHandler for App {
         let surface = wgpu_surface::Held::new(&gpu, surface.expect("no surface to draw on"), size.width, size.height)
             .expect("this graphics device cannot draw to the window");
         let painter = Painter::new(&gpu, surface.view_format);
-        self.screen = Some(Screenful { window, gpu, surface, painter });
+        // On request there are only words, for machines that have trouble with the picture.
+        let backdrop = (!std::env::args().any(|a| a == "--words"))
+            .then(|| Backdrop::new(&gpu, surface.view_format, (size.width, size.height), Detail::Auto));
+        self.screen = Some(Screenful { window, gpu, surface, painter, backdrop });
         self.apply_full();
         self.wake();
     }
@@ -652,10 +614,11 @@ pub fn run(trial: Option<u64>) {
     let el = EventLoop::new().expect("could not start the window system");
     el.set_control_flow(ControlFlow::Wait);
     let settings = Settings::load();
-    // Off until the voices belong to people: the first version is text alone.
-    let ears = std::env::args().any(|a| a == "--sound").then(|| Ears::open(settings.volume as f32 / 100.0));
+    let ears = (!std::env::args().any(|a| a == "--quiet")).then(|| Ears::open(settings.volume as f32 / 100.0));
     let mut game = Game::new(settings);
     game.aloud = ears.is_some();
+    // A trial presses Enter all the way through a night, and leaves the player's own alone.
+    game.keep = trial.is_none();
     let mut app = App {
         game,
         ears,
@@ -666,6 +629,8 @@ pub fn run(trial: Option<u64>) {
         last: Instant::now(),
         awake: 0,
         until: trial.map(|s| Instant::now() + std::time::Duration::from_secs(s)),
+        pressed: Instant::now(),
+        took: vec![],
         drawn: 0,
         full: false,
     };
@@ -678,7 +643,8 @@ pub fn run(trial: Option<u64>) {
 
 // ---- without a window -------------------------------------------------------------
 
-/// Draw a set of screens to files, for looking at.
+/// Draw every screen to files, for looking at: both looks, at a common size, in between, and in the
+/// smallest window with the largest text. More arguments are names, or parts of names, to draw only some.
 pub fn pictures(dir: &str) {
     let dir = Path::new(dir);
     std::fs::create_dir_all(dir).expect("could not make the folder for pictures");
@@ -686,137 +652,288 @@ pub fn pictures(dir: &str) {
     println!("drawing with {}", gpu.name());
     let fonts = fonts();
     let mut painter = Painter::new(&gpu, FORMAT);
-    let mut shoot = |name: &str, game: &mut Game, w: u32, h: u32| {
+    let mut backdrop = Some(Backdrop::new(&gpu, FORMAT, (1920, 1080), Detail::Fixed(Quality::Medium)));
+    backdrop.as_mut().unwrap().wait();
+    // Only some of them, when their names are given.
+    let only: Vec<String> = std::env::args().skip(3).collect();
+    let mut shoot = |name: &str, game: &mut Game, w: u32, h: u32, text: i32| {
+        if !only.is_empty() && !only.iter().any(|o| name.contains(o.as_str())) {
+            return;
+        }
+        game.settings.text = text;
+        let (wf, hf) = (w as f32, h as f32);
         let mut c = None;
-        for _ in 0..30 {
-            c = Some(
-                game.frame(&fonts, w as f32, h as f32, 0.05, Input { mouse: (-9.0, -9.0), ..Default::default() }).0,
-            );
+        // Let whatever eases into place get there, without the night going on.
+        let away = Input { mouse: (-9.0, -9.0), ..Default::default() };
+        for dt in [0.3, 0.3, 0.3, 0.0] {
+            let into = if let Screen::Play(p) = &game.screen { Some(p.into) } else { None };
+            c = Some(game.frame(&fonts, wf, hf, dt, away.clone()).0);
+            if let (Screen::Play(p), Some(into)) = (&mut game.screen, into) {
+                p.into = into;
+            }
+        }
+        let c = c.unwrap();
+        // While it comes up, the lowest lines are still below the window.
+        for f in crate::trial::faults(&c).iter().filter(|_| !name.starts_with("rise-")) {
+            println!("{name}: {f}");
         }
         let t = gpu.target(w, h);
-        painter.paint(&gpu, &fonts, &c.unwrap(), &t.create_view(&Default::default()), Some(ink::NIGHT));
+        let view = t.create_view(&Default::default());
+        let clear = match (game.scene(wf, hf), &mut backdrop) {
+            (Some(scene), Some(b)) => {
+                b.print(&gpu, &view, (wf, hf), &scene, true);
+                None
+            }
+            _ => Some(ink::INK),
+        };
+        painter.paint(&gpu, &fonts, &c, &view, clear);
         let path = dir.join(format!("{name}.png"));
         write_png(&path, w, h, &gpu.read(&t)).expect("could not write a picture");
         println!("{}", path.display());
     };
     write_png(&dir.join("icon.png"), 256, 256, &crate::icon::draw(256)).expect("could not write a picture");
+    let sizes = [("", 1920, 1080, 100), ("-middle", 1280, 720, 130), ("-small", 960, 600, 170)];
+    // Windows of an unusual shape, only where the room is behind the page.
+    let shapes = [("-wide", 2560, 1080, 100), ("-tall", 1080, 1400, 100)];
     let mut game = Game::new(Settings::default());
-    shoot("title", &mut game, 1600, 900);
-    game.options = true;
-    shoot("settings", &mut game, 1600, 900);
-    game.options = false;
-    game.screen = Screen::Intro;
-    shoot("intro", &mut game, 1600, 900);
-    game.settings.text = 170;
-    shoot("intro_large", &mut game, 1280, 720);
-    game.screen = Screen::Play(Box::new(Play::new(Night::new(content::load()))));
-    if let Screen::Play(p) = &mut game.screen {
+    game.keep = false;
+    game.aloud = true;
+    game.room = true;
+    game.script = crate::trial::with_papers(&crate::trial::writing());
+    let night = players::play(&game.script, Player::Honest, 0);
+    for (size, w, h, text) in sizes {
+        game.screen = Screen::Title;
+        shoot(&format!("title{size}"), &mut game, w, h, text);
+        game.options = true;
+        shoot(&format!("settings{size}"), &mut game, w, h, text);
+        game.options = false;
+        let mut p = Play::new(night.clone());
         p.settle();
+        for (n, page) in [("intro", 0), ("intro-last", 99), ("ending", 0), ("ending-last", 99)] {
+            game.screen = if n.starts_with('i') { Screen::Intro } else { Screen::Ending(Box::new(p.again())) };
+            game.page = page;
+            shoot(&format!("{n}{size}"), &mut game, w, h, text);
+        }
     }
-    shoot("first_large", &mut game, 1280, 720);
-    game.settings.text = 100;
-    // A reckless night, stopping at interesting places.
-    let script = content::load();
-    let mut done = [false; 6];
-    'seeds: for seed in 0..200u64 {
-        let mut d = players::Dice::new(seed);
-        let mut n = Night::new(script.clone());
-        while n.current.is_some() {
-            let k = n.current.as_ref().unwrap();
-            let spot = if !n.accusations.is_empty() && n.accusations.last().unwrap().moment == k.moment {
-                0
-            } else if !k.replies.is_empty() {
-                1
-            } else if k.pieces.len() >= 3 && n.turn > 4 {
-                2
-            } else if n.turn > 9 {
-                3
-            } else if !k.quiet.is_empty() {
-                4
-            } else {
-                5
-            };
-            if !done[spot] {
-                done[spot] = true;
-                let name = ["accused", "asked", "three", "later", "quiet", "first"][spot];
-                let mut p = Play::new(n.clone());
-                p.settle();
-                if spot == 2 {
-                    let picks: Vec<Pick> = k.pieces.iter().map(|p| *p.picks().last().unwrap()).collect();
-                    p.set_picks(&picks);
-                }
-                game.screen = Screen::Play(Box::new(p));
-                shoot(name, &mut game, 1600, 900);
-                if spot == 3 {
-                    if let Screen::Play(p) = &mut game.screen {
-                        p.open(Sheet::Notebook);
+    // Reckless nights, stopping at interesting places.
+    let places = ["accused", "asked", "breath", "pieces", "later", "first"];
+    let hard = crate::trial::stretched(&game.script);
+    for (script, kind) in [(game.script.clone(), ""), (hard, "-hard")] {
+        let mut done = [false; 6];
+        'seeds: for seed in 0..200u64 {
+            let mut d = players::Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while let Some(k) = n.current.clone() {
+                let spot = if n.accusations.last().is_some_and(|a| a.moment == k.moment) {
+                    0
+                } else if !k.replies.is_empty() {
+                    1
+                } else if !k.quiet.is_empty() {
+                    2
+                } else if k.pieces.len() >= 3 && n.turn > 4 {
+                    3
+                } else if n.turn > 9 {
+                    4
+                } else {
+                    5
+                };
+                if !done[spot] {
+                    done[spot] = true;
+                    let mut p = Play::new(n.clone());
+                    p.settle();
+                    if k.replies.is_empty() && spot != 5 {
+                        let picks: Vec<Pick> = k.pieces.iter().map(|p| *p.picks().last().unwrap()).collect();
+                        p.set_picks(&picks);
+                        p.set_focus(k.pieces.len().min(2) - 1);
                     }
-                    shoot("notebook", &mut game, 1600, 900);
-                    for (sheet, name) in [(Sheet::Folder, "papers"), (Sheet::Menu, "menu")] {
-                        if let Screen::Play(p) = &mut game.screen {
-                            p.open(sheet);
+                    // How the page comes up, print by print.
+                    game.settings.look = Look::Room;
+                    for i in (0..8).filter(|_| kind.is_empty() && spot < 2) {
+                        let mut q = p.again();
+                        q.pause_rise((i as f32 + 0.5) / 8.0);
+                        game.screen = Screen::Play(Box::new(q));
+                        shoot(&format!("rise-{}-{i}", places[spot]), &mut game, 960, 540, 100);
+                    }
+                    for (look, name) in [(Look::Room, "room"), (Look::Text, "text")] {
+                        let more = if look == Look::Room && kind.is_empty() { &shapes[..] } else { &[] };
+                        for (size, w, h, text) in sizes.iter().chain(more).copied() {
+                            game.settings.look = look;
+                            game.screen = Screen::Play(Box::new(p.again()));
+                            shoot(&format!("{name}-{}{kind}{size}", places[spot]), &mut game, w, h, text);
                         }
-                        shoot(name, &mut game, 1600, 900);
                     }
-                    game.settings.text = 130;
-                    if let Screen::Play(p) = &mut game.screen {
-                        p.sheet = Sheet::None;
-                    }
-                    shoot("small_window_big_text", &mut game, 1280, 720);
-                    game.settings.text = 100;
                 }
+                let who = if seed % 2 == 0 { Player::Reckless } else { Player::Occasional };
+                let c = players::choose(who, &n, &mut d);
+                n.choose(&c).unwrap();
             }
             if done.iter().all(|d| *d) {
                 break 'seeds;
             }
-            let who = if seed % 2 == 0 { Player::Reckless } else { Player::Occasional };
-            let c = players::choose(who, &n, &mut d);
-            n.choose(&c).unwrap();
         }
-    }
-    let n = players::play(&script, Player::Honest, 0);
-    let mut p = Play::new(n);
-    p.settle();
-    game.screen = Screen::Ending(Box::new(p));
-    shoot("ending", &mut game, 1600, 900);
-}
-
-/// Play a night by itself for a while and write down what would be heard, since
-/// the machine this was made on has no loudspeakers.
-pub fn listen(path: &str, seconds: usize) {
-    use interp_sound::{Mixer, RATE, noise, wav};
-    let fonts = fonts();
-    let mut g = Game::new(Settings::default());
-    g.keep = false;
-    g.aloud = true;
-    g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
-    let mut mixer = Mixer::new(1.0);
-    let mut out = Vec::with_capacity(seconds * RATE * 2);
-    let mut thinking = 0.0;
-    for _ in 0..seconds * 60 {
-        let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
-        if matches!(&g.screen, Screen::Play(p) if p.choosing()) {
-            thinking += 1.0 / 60.0;
-            if thinking > 1.2 {
-                thinking = 0.0;
-                input.keys.extend([Key::Char('1'), Key::Enter]);
+        // One night, moment by moment.
+        let n = players::play(&script, Player::Reckless, 4);
+        let find = |f: &dyn Fn(&Event) -> bool| n.moments.iter().skip(6).position(|m| f(&m.what)).map(|i| i + 6);
+        let moments = [
+            ("he-speaks", find(&|e| matches!(e, Event::Said { by: Who::Prisoner, pieces, .. } if pieces.len() > 1))),
+            ("she-speaks", find(&|e| matches!(e, Event::Said { by: Who::Inspector, .. }))),
+            ("you-speak", find(&|e| matches!(e, Event::Told { pieces, .. } if !pieces.is_empty()))),
+            ("reaction", find(&|e| matches!(e, Event::Did { .. }))),
+            ("recorder", find(&|e| matches!(e, Event::Tape(true)))),
+        ];
+        for (look, name) in [(Look::Room, "room"), (Look::Text, "text")] {
+            let more = if look == Look::Room && kind.is_empty() { &shapes[..] } else { &[] };
+            for (size, w, h, text) in sizes.iter().chain(more).copied() {
+                game.settings.look = look;
+                for (what, at) in &moments {
+                    let Some(at) = at else { continue };
+                    let mut p = Play::new(n.clone());
+                    p.pause_at(*at, 1.0);
+                    game.screen = Screen::Play(Box::new(p));
+                    shoot(&format!("{name}-{what}{kind}{size}"), &mut game, w, h, text);
+                }
             }
         }
-        let _ = g.frame(&fonts, 1600.0, 900.0, 1.0 / 60.0, input);
-        for c in g.cues.drain(..) {
+        // A paper as it is put down, and what can be opened over the night.
+        game.settings.look = Look::Room;
+        for (size, w, h, text) in sizes {
+            let mut night = n.clone();
+            for (at, item) in crate::trial::show_all(&mut night).into_iter().enumerate() {
+                let mut p = Play::new(night.clone());
+                p.pause_at(at, 1.0);
+                game.screen = Screen::Play(Box::new(p));
+                shoot(&format!("paper-{item}{kind}{size}"), &mut game, w, h, text);
+            }
+            for (what, sheet) in [("notebook", Sheet::Notebook), ("papers", Sheet::Folder), ("menu", Sheet::Menu)] {
+                let mut p = Play::new(if sheet == Sheet::Folder { night.clone() } else { n.clone() });
+                p.settle();
+                p.open(sheet);
+                game.screen = Screen::Play(Box::new(p));
+                shoot(&format!("{what}{kind}{size}"), &mut game, w, h, text);
+            }
+        }
+    }
+}
+
+/// A night that plays by itself, for looking at and listening to without a window.
+struct Film {
+    game: Game,
+    fonts: Vec<Font>,
+    mixer: interp_sound::Mixer,
+    who: Player,
+    dice: players::Dice,
+    /// How long the one who plays has been looking at the choices.
+    thinking: f32,
+    sound: Vec<f32>,
+}
+
+impl Film {
+    /// The night of this seed as this player plays it, after so many of their lines.
+    fn new(who: Player, seed: u64, after: usize) -> Film {
+        let mut game = Game::new(Settings::default());
+        (game.keep, game.aloud, game.room) = (false, true, true);
+        let mut dice = players::Dice::new(seed);
+        let mut night = Night::new(game.script.clone());
+        for _ in 0..after {
+            if night.current.is_none() {
+                break;
+            }
+            let c = players::choose(who, &night, &mut dice);
+            night.choose(&c).unwrap();
+        }
+        game.screen = Screen::Play(Box::new(Play::new(night)));
+        let mixer = interp_sound::Mixer::new(1.0);
+        Film { game, fonts: fonts(), mixer, who, dice, thinking: 0.0, sound: vec![] }
+    }
+
+    /// One sixtieth of a second.
+    fn tick(&mut self, w: f32, h: f32) -> Canvas {
+        use interp_sound::{RATE, noise};
+        let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
+        if let Screen::Play(p) = &mut self.game.screen
+            && p.choosing()
+        {
+            self.thinking += 1.0 / 60.0;
+            if self.thinking > 2.5 {
+                self.thinking = 0.0;
+                let c = players::choose(self.who, &p.night, &mut self.dice);
+                p.set_choice(&c);
+                input.keys.push(Key::Enter);
+            }
+        }
+        let c = self.game.frame(&self.fonts, w, h, 1.0 / 60.0, input).0;
+        for c in self.game.cues.drain(..) {
             match c {
-                Cue::Speak { samples, pan, loud } => mixer.speak(samples, pan, loud),
-                Cue::Noise { which, take, pan } => mixer.play(noise(which, take), pan, 1.0),
-                Cue::Tape(on) => mixer.air.tape = on,
-                Cue::Hush => mixer.hush(),
+                Cue::Speak { samples, pan, loud } => self.mixer.speak(samples, pan, loud),
+                Cue::Noise { which, take, pan } => self.mixer.play(noise(which, take), pan, 1.0),
+                Cue::Tape(on) => self.mixer.air.tape = on,
+                Cue::Hush => self.mixer.hush(),
             }
         }
         for _ in 0..RATE / 60 {
-            let (l, r) = mixer.next();
-            out.extend([l, r]);
+            let (l, r) = self.mixer.next();
+            self.sound.extend([l, r]);
         }
+        c
     }
-    std::fs::write(path, wav(&out, 2)).expect("could not write the sound");
+
+    fn write(&self, path: &Path) {
+        std::fs::write(path, interp_sound::wav(&self.sound, 2)).expect("could not write the sound");
+    }
+}
+
+/// Write down what would be heard in a night, since the machine this was made on has no loudspeakers.
+pub fn listen(path: &str, seconds: usize) {
+    let mut f = Film::new(Player::Careful, 0, 0);
+    for _ in 0..seconds * 60 {
+        f.tick(1600.0, 900.0);
+    }
+    f.write(path.as_ref());
+}
+
+/// The same with the picture: twelve a second as numbered files, the sound beside them, and what was on.
+/// `--film FOLDER SECONDS [PLAYER SEED AFTER WIDTH]`
+pub fn film(args: &[String]) {
+    let n = |i: usize, or: usize| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(or);
+    let dir = Path::new(args.first().map(String::as_str).unwrap_or("film"));
+    let named = |p: &&Player| Some(format!("{p:?}").to_lowercase()) == args.get(2).map(|a| a.to_lowercase());
+    let who = players::PLAYERS.iter().find(named).copied().unwrap_or(Player::Reckless);
+    let mut f = Film::new(who, n(3, 0) as u64, n(4, 0));
+    let w = n(5, 1280) as u32;
+    let h = w * 9 / 16;
+    std::fs::create_dir_all(dir).expect("could not make the folder");
+    let (gpu, _) = Gpu::new(|_| None, false).unwrap_or_else(|e| panic!("{e}"));
+    let mut painter = Painter::new(&gpu, FORMAT);
+    let mut backdrop = Backdrop::new(&gpu, FORMAT, (w, h), Detail::Fixed(Quality::Medium));
+    backdrop.wait();
+    let mut log = String::new();
+    let mut last = usize::MAX;
+    for i in 0..n(1, 20) * 60 {
+        let c = f.tick(w as f32, h as f32);
+        if let Screen::Play(p) = &f.game.screen
+            && p.seen != last
+        {
+            last = p.seen;
+            let what = p.night.moments.get(p.seen).map(|m| format!("{:?}", m.what));
+            log += &format!("{:04} {}\n", i / 5, what.unwrap_or("your turn".into()));
+        }
+        if i % 5 != 0 {
+            continue;
+        }
+        let t = gpu.target(w, h);
+        let view = t.create_view(&Default::default());
+        let clear = match f.game.scene(w as f32, h as f32) {
+            Some(scene) => {
+                backdrop.print(&gpu, &view, (w as f32, h as f32), &scene, true);
+                None
+            }
+            None => Some(ink::INK),
+        };
+        painter.paint(&gpu, &f.fonts, &c, &view, clear);
+        write_png(&dir.join(format!("{:04}.png", i / 5)), w, h, &gpu.read(&t)).expect("could not write a picture");
+    }
+    f.write(&dir.join("sound.wav"));
+    std::fs::write(dir.join("what.txt"), log).expect("could not write what was on");
 }
 
 /// Compare pictures drawn by two graphics drivers. They may differ by a hair, no more.
@@ -861,7 +978,8 @@ pub fn catch_crashes() {
         let path = save::folder().join("crash.txt");
         let _ = std::fs::create_dir_all(save::folder());
         let kept = std::fs::write(&path, &text).is_ok();
-        let windowed = std::env::args().len() == 1;
+        let windowed =
+            std::env::args().len() == 1 && !crate::backdrop::SETTING_UP.load(std::sync::atomic::Ordering::Relaxed);
         if windowed {
             let place = if kept { format!("\nThis note was saved as\n{}", path.display()) } else { String::new() };
             message(&format!("{text}{place}"));
@@ -886,38 +1004,67 @@ fn message(_: &str) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::room::View;
 
-    /// Click about at random, as a mouse would, and see that every screen can
-    /// be used at every size and nothing falls over.
-    fn wander(seed: u64, w: f32, h: f32, text: i32, mouse_only: bool) -> u32 {
-        let fonts = fonts();
-        let mut g = Game::new(Settings { text, full: false, volume: 80 });
+    /// The smallest window with the largest text, the shapes in between, a very wide one and a very tall one.
+    const HARD: [(f32, f32, i32); 8] = [
+        (960.0, 600.0, 170),
+        (960.0, 600.0, 100),
+        (1280.0, 720.0, 170),
+        (1366.0, 768.0, 130),
+        (1920.0, 1080.0, 70),
+        (3840.0, 2160.0, 170),
+        (3440.0, 1440.0, 170),
+        (1080.0, 1400.0, 170),
+    ];
+
+    fn game(text: i32, look: Look, script: Option<Arc<Script>>) -> Game {
+        let mut g = Game::new(Settings { text, look, ..Default::default() });
         g.keep = false;
+        g.room = true;
+        g.script = script.unwrap_or_else(crate::trial::writing);
+        g
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum With {
+        Mouse,
+        Keys,
+        Both,
+    }
+
+    /// Click or type about at random and see that every screen can be used and nothing falls over.
+    /// Returns how many nights came to an end.
+    fn wander(seed: u64, w: f32, h: f32, text: i32, look: Look, with: With) -> u32 {
+        let fonts = fonts();
+        let mut g = game(text, look, None);
         let mut d = players::Dice::new(seed);
         let mut ended = 0;
-        for step in 0..5000 {
+        // Long nights take many steps, and nobody has to wander through the same one twice.
+        for step in 0..20000 {
+            if ended > 0 && step > 5000 {
+                break;
+            }
             let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
             if step % 2 == 1 && !g.spots.is_empty() {
-                if mouse_only || d.below(2) == 0 {
+                if with == With::Mouse || with == With::Both && d.below(2) == 0 {
                     // The things that move the night on come up more often.
                     let on: Vec<_> = g
                         .spots
                         .iter()
-                        .filter(|(i, _)| [9, 40, 41, 60, 101, 103, 110, 124].iter().any(|k| *i == id(&[*k])))
+                        .filter(|(i, _)| {
+                            [8, 9, 40, 41, 60, 63, 101, 103, 105, 110, 124].iter().any(|k| *i == id(&[*k]))
+                        })
                         .collect();
-                    let talking = matches!(&g.screen, Screen::Play(p) if p.sheet == Sheet::None && !p.choosing());
-                    let (_, r) = if talking && d.below(4) > 0 {
-                        (0, Rect::new(0.0, h * 0.25, w, h * 0.5))
-                    } else if !on.is_empty() && d.below(3) > 0 {
-                        *on[0]
-                    } else {
-                        g.spots[d.below(g.spots.len())]
-                    };
+                    let (_, r) =
+                        if !on.is_empty() && d.below(3) > 0 { *on[0] } else { g.spots[d.below(g.spots.len())] };
                     input.mouse = (r.x + r.w * 0.5, r.y + r.h * 0.5);
                     input.clicked = true;
                     input.wheel = d.below(5) as f32 - 2.0;
                 } else {
                     let keys = [
+                        Key::Enter,
+                        Key::Enter,
                         Key::Enter,
                         Key::Space,
                         Key::Left,
@@ -930,6 +1077,7 @@ mod tests {
                         Key::Tab,
                         Key::PageUp,
                         Key::PageDown,
+                        Key::Char('1'),
                         Key::Char('2'),
                         Key::Char('4'),
                     ];
@@ -937,103 +1085,308 @@ mod tests {
                 }
             }
             let was_ending = matches!(g.screen, Screen::Ending(_));
+            let night = if let Screen::Play(p) = &g.screen { Some(p.night.clone()) } else { None };
             g.frame(&fonts, w, h, 0.5, input);
+            // The way it is shown must not wander off as well.
+            (g.settings.look, g.settings.text) = (look, text);
+            // A night that was left can be gone on with, as from the title page.
+            if let (Some(n), Screen::Title) = (night, &g.screen) {
+                g.screen = Screen::Play(Box::new(Play::new(n)));
+            }
             if !was_ending && matches!(g.screen, Screen::Ending(_)) {
                 ended += 1;
             }
-            // Buttons are always on the screen, except where the page scrolls.
-            for (i, r) in &g.spots {
-                if *i != 0 {
-                    assert!(
-                        r.x >= -1.0 && r.right() <= w + 1.0 && r.y >= -1.0 && r.bottom() <= h + 1.0,
-                        "{r:?} is outside {w} by {h}, text {text}"
-                    );
-                }
+            // Buttons are always on the screen.
+            for (_, r) in &g.spots {
+                assert!(
+                    r.x >= -1.0 && r.right() <= w + 1.0 && r.y >= -1.0 && r.bottom() <= h + 1.0,
+                    "{r:?} is outside {w} by {h}, text {text}, {look:?}"
+                );
             }
         }
         if ended == 0 {
-            let at = match &g.screen {
-                Screen::Title => "title".to_string(),
-                Screen::Intro => "intro".to_string(),
-                Screen::Play(p) => {
-                    format!("play, sheet {:?}, {} choices, over {}", p.sheet, p.night.choices.len(), p.night.over())
-                }
-                Screen::Ending(_) => "ending".to_string(),
-            };
-            eprintln!("{w} by {h}: {at}, spots {:?}", g.spots);
+            eprintln!("{w} by {h}: {}, spots {:?}", g.place(), g.spots);
         }
         ended
     }
 
-    /// A game at the table with nothing saved, and a way to run it for a while.
-    fn at_the_table(n: Night) -> Game {
-        let mut g = Game::new(Settings::default());
-        g.keep = false;
-        g.screen = Screen::Play(Box::new(Play::new(n)));
-        g
-    }
-    fn run(g: &mut Game, fonts: &[Font], mouse: (f32, f32), seconds: f32, click: bool, keys: &[Key]) {
-        let mut input = Input { mouse, clicked: click, keys: keys.to_vec(), ..Default::default() };
-        for _ in 0..(seconds * 60.0).round().max(1.0) as usize {
-            g.frame(fonts, 1600.0, 900.0, 1.0 / 60.0, input);
-            input = Input { mouse, ..Default::default() };
+    #[test]
+    fn nights_can_be_played_with_the_mouse_alone() {
+        for look in [Look::Room, Look::Text] {
+            assert!(wander(1, 1600.0, 900.0, 100, look, With::Mouse) > 0, "{look:?}");
         }
-    }
-    fn table(g: &Game) -> &Play {
-        match &g.screen {
-            Screen::Play(p) => p,
-            _ => panic!("not at the table"),
-        }
-    }
-    fn middle(g: &Game, i: &[u64]) -> (f32, f32) {
-        let (_, r) = g.spots.iter().find(|(k, _)| *k == id(i)).expect("no such button");
-        (r.x + r.w * 0.5, r.y + r.h * 0.5)
     }
 
     #[test]
-    fn a_click_that_comes_late_says_nothing() {
+    fn nights_can_be_played_with_the_keys_alone() {
+        for look in [Look::Room, Look::Text] {
+            assert!(wander(1, 1600.0, 900.0, 100, look, With::Keys) > 0, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn every_size_of_window_and_text_works() {
+        for look in [Look::Room, Look::Text] {
+            std::thread::scope(|s| {
+                for (i, (w, h, t)) in HARD.into_iter().enumerate() {
+                    s.spawn(move || {
+                        assert!(
+                            wander(i as u64 + 2, w, h, t, look, With::Both) > 0,
+                            "no night ended at {w} by {h}, text {t}, {look:?}"
+                        )
+                    });
+                }
+            });
+        }
+    }
+
+    /// Draw one page with everything in its place, and look for text that is cut off, covered or on
+    /// top of other text.
+    fn inspect(g: &mut Game, fonts: &[Font], (w, h, text): (f32, f32, i32), what: &str) -> Canvas {
+        let into = if let Screen::Play(p) = &g.screen { p.into } else { 0.0 };
+        let mut c = None;
+        for dt in [1.0, 0.0] {
+            c = Some(g.frame(fonts, w, h, dt, Input { mouse: (-9.0, -9.0), ..Default::default() }).0);
+            if let Screen::Play(p) = &mut g.screen {
+                p.into = into;
+            }
+        }
+        let c = c.unwrap();
+        let faults = crate::trial::faults(&c);
+        let look = g.settings.look;
+        assert!(faults.is_empty(), "{what}, {w} by {h}, text {text}, {look:?}: {faults:#?}");
+        for t in &c.written {
+            assert!(!t.words.contains(['\'', '"']), "{what}: a mark of a keyboard in {:?}", t.words);
+        }
+        c
+    }
+
+    /// The whole of a night, every line and every moment of it, at one size. Returns the size of the
+    /// smallest letters in it, in pixels.
+    fn read_a_night(script: Arc<Script>, size: (f32, f32, i32), look: Look, seed: u64) -> f32 {
         let fonts = fonts();
-        for late in [0.02, 0.06, 0.15, 0.25, 0.4] {
-            for keys in [&[][..], &[Key::Enter], &[Key::Space]] {
-                let mut g = at_the_table(Night::new(content::load()));
-                while !table(&g).choosing() {
-                    run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[]);
+        let mut smallest = f32::MAX;
+        let (w, h, text) = size;
+        let mut g = game(text, look, Some(script.clone()));
+        let mut d = players::Dice::new(seed);
+        let (fit, u) = units(w, h, text);
+        let v = View::of(w, h, u / fit);
+        let mut n = Night::new(script);
+        let mut seen = 0;
+        while !n.over() {
+            // Everything that happens, at its beginning and at its end.
+            for at in seen..n.moments.len() - 1 {
+                for into in [0.3, 99.0] {
+                    let mut p = Play::new(n.clone());
+                    p.pause_at(at, into);
+                    g.screen = Screen::Play(Box::new(p));
+                    let c = inspect(&mut g, &fonts, size, "listening");
+                    smallest = c.written.iter().map(|t| t.size).fold(smallest, f32::min);
+                    let paper = matches!(n.moments[at].what, Event::Shown { .. });
+                    for t in c.written.iter().filter(|_| look == Look::Room && !paper) {
+                        assert!(t.rect.y >= v.hands - 1.0, "a caption lies over the hands: {:?}, {size:?}", t.rect);
+                    }
                 }
-                run(&mut g, &fonts, (-9.0, -9.0), 1.0, false, &[]);
-                let say = middle(&g, &[40]);
-                run(&mut g, &fonts, say, 0.1, keys.is_empty(), keys);
-                assert_eq!(table(&g).night.choices.len(), 1);
-                // They talk until the end. Then the click that was meant for them.
-                while !table(&g).choosing() {
-                    run(&mut g, &fonts, say, 0.0, false, &[]);
+            }
+            seen = n.moments.len();
+            // Every piece of the line on the table, with the longest and the shortest thing chosen.
+            let cur = n.current.clone().unwrap();
+            let mut p = Play::new(n.clone());
+            p.settle();
+            for stop in 0..p.stops(&cur) {
+                for longest in [true, false] {
+                    p.set_focus(stop);
+                    let options = p.options(&cur, stop);
+                    let by_length = |o: &&Opt| if longest { o.words.len() } else { usize::MAX - o.words.len() };
+                    if let Some(o) = options.iter().max_by_key(by_length) {
+                        p.take(stop, o.does);
+                    }
+                    let mut p = p.again();
+                    p.set_focus(stop);
+                    g.screen = Screen::Play(Box::new(p));
+                    let c = inspect(&mut g, &fonts, size, "choosing");
+                    smallest = c.written.iter().map(|t| t.size).fold(smallest, f32::min);
+                    if look == Look::Room {
+                        for t in &c.written {
+                            assert!(t.rect.y >= v.faces - 1.0, "text lies over the faces: {:?}, {size:?}", t.rect);
+                        }
+                        for (_, r) in &c.fields {
+                            assert!(r.y >= v.faces - 1.0, "ink lies over the faces: {r:?}, {size:?}");
+                        }
+                    }
                 }
-                run(&mut g, &fonts, say, late, false, &[]);
-                run(&mut g, &fonts, say, 0.0, keys.is_empty(), keys);
-                run(&mut g, &fonts, say, 0.3, false, &[]);
-                assert_eq!(table(&g).night.choices.len(), 1, "{late} seconds late, {keys:?}");
-                run(&mut g, &fonts, say, 0.6, false, &[]);
-                assert!(table(&g).choosing());
+            }
+            let c = players::choose(Player::Reckless, &n, &mut d);
+            n.choose(&c).unwrap();
+        }
+        // Every kind of paper, held up and in the folder.
+        let papers = crate::trial::show_all(&mut n);
+        for at in 0..papers.len() {
+            let mut p = Play::new(n.clone());
+            p.pause_at(at, 1.0);
+            g.screen = Screen::Play(Box::new(p));
+            inspect(&mut g, &fonts, size, "a paper");
+        }
+        // What can be opened over it.
+        for sheet in [Sheet::Menu, Sheet::Notebook, Sheet::Folder] {
+            let mut p = Play::new(n.clone());
+            p.settle();
+            p.open(sheet);
+            for page in 0..6 {
+                p.page = page;
+                let mut q = p.again();
+                q.open(sheet);
+                q.page = page;
+                g.screen = Screen::Play(Box::new(q));
+                inspect(&mut g, &fonts, size, &format!("{sheet:?}"));
+            }
+        }
+        g.screen = Screen::Ending(Box::new(Play::new(n).again()));
+        for page in 0..4 {
+            g.page = page;
+            inspect(&mut g, &fonts, size, "the ending");
+        }
+        smallest
+    }
+
+    fn read_nights(script: Arc<Script>, least: f32) {
+        for look in [Look::Room, Look::Text] {
+            std::thread::scope(|s| {
+                for (i, size) in HARD.into_iter().enumerate() {
+                    let script = script.clone();
+                    s.spawn(move || {
+                        let smallest = read_a_night(script, size, look, i as u64);
+                        println!("{look:?}, {size:?}: the smallest letters are {smallest:.1} pixels");
+                        assert!(smallest >= least, "{look:?}, {size:?}: letters of {smallest:.1} pixels");
+                    });
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn no_text_is_cut_off_or_overlaps_at_the_hardest_sizes() {
+        // Hints and numbers are the smallest; the choices are a third larger.
+        read_nights(crate::trial::stretched(&crate::trial::with_papers(&crate::trial::writing())), 8.5);
+    }
+
+    #[test]
+    fn no_text_of_the_real_writing_is_cut_off_or_overlaps() {
+        read_nights(crate::trial::with_papers(&crate::trial::writing()), 10.0);
+    }
+
+    /// Whatever you choose, the line you are choosing for and the button stay where they are.
+    #[test]
+    fn nothing_moves_while_you_choose() {
+        let fonts = fonts();
+        let real = crate::trial::with_papers(&crate::trial::writing());
+        for (script, size) in
+            [(crate::trial::stretched(&real), HARD[0]), (real.clone(), HARD[0]), (real, (1920.0, 1080.0, 100))]
+        {
+            let (w, h, text) = size;
+            let mut g = game(text, Look::Room, Some(script.clone()));
+            let mut d = players::Dice::new(3);
+            let mut n = Night::new(script);
+            while let Some(cur) = n.current.clone() {
+                let mut p = Play::new(n.clone());
+                p.settle();
+                g.screen = Screen::Play(Box::new(p));
+                let mut first = None;
+                for _ in 0..24 {
+                    let keys = vec![[Key::Down, Key::Down, Key::Right][d.below(3)]];
+                    let input = Input { mouse: (-9.0, -9.0), keys, ..Default::default() };
+                    g.frame(&fonts, w, h, 0.0, input);
+                    let c = g.frame(&fonts, w, h, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() }).0;
+                    let line = c.written.iter().find(|t| t.rect.y > 0.0).map(|t| (t.rect, t.size)).unwrap();
+                    let button = g.spots.iter().find(|s| s.0 == id(&[40]) || s.0 == id(&[41])).unwrap().1;
+                    let now = (line, button);
+                    let first = *first.get_or_insert(now);
+                    // Another part of a long line may be shown, but in the same place and size.
+                    let near = |a: Rect, b: Rect| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.h - b.h).abs() < 0.01;
+                    let still = near(first.0.0, line.0) && first.0.1 == line.1 && first.1 == button;
+                    assert!(still, "{first:?} became {now:?}, {size:?}, {} pieces", cur.pieces.len());
+                }
+                let c = players::choose(Player::Occasional, &n, &mut d);
+                n.choose(&c).unwrap();
             }
         }
     }
 
+    /// Whoever hammers on Enter or the mouse sees every reaction all the same, and never says a line that
+    /// was not read.
     #[test]
-    fn the_buttons_at_the_top_work_while_they_talk() {
+    fn nobody_can_hurry_past_a_reaction_or_into_a_line() {
         let fonts = fonts();
-        for (button, sheet) in [(2, Sheet::Menu), (3, Sheet::Notebook)] {
-            let mut g = at_the_table(Night::new(content::load()));
-            run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[]);
-            assert!(!table(&g).choosing());
-            let b = middle(&g, &[button]);
-            run(&mut g, &fonts, b, 0.0, true, &[]);
-            assert_eq!(table(&g).sheet, sheet);
-            assert!(!table(&g).choosing(), "the talk was skipped");
+        let dt = 1.0 / 60.0;
+        for (look, seed, mouse) in
+            [(Look::Room, 4, true), (Look::Room, 1, false), (Look::Text, 4, false), (Look::Text, 1, true)]
+        {
+            let mut g = game(100, look, Some(crate::trial::practice()));
+            let night = players::play(&g.script, Player::Reckless, seed);
+            g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
+            let mut reactions = 0;
+            for c in &night.choices {
+                // Ten presses a second, wherever the button is or will be.
+                let (mut last, mut shown, mut waited) = (usize::MAX, 0.0, 0.0);
+                for step in 0..6000 {
+                    let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                    let (seen, len, said) = (p.seen, p.night.moments.len(), p.night.choices.len());
+                    if seen != last {
+                        if last < len {
+                            assert!(seen == last + 1, "{} moments at once", seen - last);
+                            if matches!(
+                                p.night.moments[last].what,
+                                Event::Did { .. } | Event::Tape(_) | Event::Silence { .. }
+                            ) {
+                                reactions += 1;
+                                assert!(shown >= 0.35, "a reaction was there for {shown} seconds");
+                            }
+                        }
+                        (last, shown) = (seen, 0.0);
+                    }
+                    let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
+                    if step % 6 == 0 && mouse {
+                        let at = g.spots.iter().find(|s| [8, 40, 41].iter().any(|k| s.0 == id(&[*k])));
+                        input.mouse = at.map_or((800.0, 872.0), |(_, r)| (r.x + r.w * 0.5, r.y + r.h * 0.5));
+                        input.clicked = true;
+                    } else if step % 6 == 0 {
+                        input.keys.push(Key::Enter);
+                    }
+                    let c = g.frame(&fonts, 1600.0, 900.0, dt, input).0;
+                    shown += dt;
+                    let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                    assert_eq!(p.night.choices.len(), said, "a press that was meant for something else said a line");
+                    if let Some(Event::Did { text, .. }) = p.night.moments.get(p.seen).map(|m| &m.what) {
+                        let begins = text.split(' ').next().unwrap();
+                        assert!(c.written.iter().any(|t| t.words.contains(begins)), "{text:?} is not on the page");
+                    }
+                    waited += if p.choosing() || p.night.over() { dt } else { 0.0 };
+                    if waited > 2.0 {
+                        break;
+                    }
+                }
+                assert!(waited > 2.0, "it never became your turn");
+                // Then somebody reads it, and says what was said in the night that this one follows.
+                let away = Input { mouse: (-9.0, -9.0), ..Default::default() };
+                for _ in 0..40 {
+                    g.frame(&fonts, 1600.0, 900.0, dt, away.clone());
+                }
+                let Screen::Play(p) = &mut g.screen else { panic!("the night was left") };
+                p.set_choice(c);
+                let said = p.night.choices.len();
+                g.frame(&fonts, 1600.0, 900.0, dt, Input { keys: vec![Key::Enter], ..away });
+                let Screen::Play(p) = &g.screen else { panic!("the night was left") };
+                assert_eq!(p.night.choices.len(), said + 1, "a press that was meant did not say it");
+            }
+            assert!(reactions > 3, "only {reactions} reactions in that night");
         }
     }
 
+    /// A line has the colour of its language wherever it is written, and the red light goes on with the
+    /// words that say so.
     /// The first turn of some night that has what you ask for.
-    fn turn_with(f: impl Fn(&Current) -> bool) -> Night {
-        let script = content::load();
+    fn turn_with(f: impl Fn(&interp_sim::Current) -> bool) -> Night {
+        let script = crate::trial::writing();
         for seed in 0..60 {
             let mut d = players::Dice::new(seed);
             let mut n = Night::new(script.clone());
@@ -1049,73 +1402,222 @@ mod tests {
     }
 
     #[test]
+    fn the_buttons_work_while_they_talk() {
+        let fonts = fonts();
+        for look in [Look::Room, Look::Text] {
+            for (button, sheet) in [(2, Sheet::Menu), (3, Sheet::Notebook)] {
+                let mut g = game(100, look, None);
+                g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
+                g.frame(&fonts, 1600.0, 900.0, 0.1, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                let (_, r) = *g.spots.iter().find(|(k, _)| *k == id(&[button])).expect("no such button");
+                let mouse = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+                g.frame(&fonts, 1600.0, 900.0, 0.0, Input { mouse, clicked: true, ..Default::default() });
+                let Screen::Play(p) = &g.screen else { panic!("not at the table") };
+                assert_eq!(p.sheet, sheet);
+                assert!(!p.choosing() && p.seen == 0, "the talk was skipped");
+            }
+        }
+    }
+
+    #[test]
     fn a_whisper_can_be_chosen_by_keys() {
         let fonts = fonts();
         let n = turn_with(|c| c.replies.is_empty() && !c.quiet.is_empty());
         let (turns, pieces) = (n.choices.len(), n.current.as_ref().unwrap().pieces.len());
-        let mut g = at_the_table(n);
-        run(&mut g, &fonts, (-9.0, -9.0), 20.0, false, &[]);
-        for _ in 0..pieces {
-            run(&mut g, &fonts, (-9.0, -9.0), 0.0, false, &[Key::Right]);
+        for look in [Look::Room, Look::Text] {
+            let mut g = game(100, look, None);
+            let mut p = Play::new(n.clone());
+            p.settle();
+            g.screen = Screen::Play(Box::new(p));
+            let mut keys = vec![Key::Right; pieces];
+            keys.extend([Key::Down, Key::Enter]);
+            for k in keys {
+                g.frame(
+                    &fonts,
+                    1600.0,
+                    900.0,
+                    0.02,
+                    Input { mouse: (-9.0, -9.0), keys: vec![k], ..Default::default() },
+                );
+            }
+            let Screen::Play(p) = &g.screen else { panic!("not at the table") };
+            assert_eq!(p.night.choices.len(), turns + 1);
+            assert!(matches!(p.night.choices.last(), Some(Choice::Render { quiet: Some(0), .. })), "{look:?}");
         }
-        run(&mut g, &fonts, (-9.0, -9.0), 0.0, false, &[Key::Down]);
-        run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[Key::Enter]);
-        let p = table(&g);
-        assert_eq!(p.night.choices.len(), turns + 1);
-        assert!(matches!(p.night.choices.last(), Some(Choice::Render { quiet: Some(0), .. })));
     }
 
     #[test]
-    fn nothing_moves_under_the_mouse_while_you_choose() {
+    fn both_looks_print_the_same_colours() {
         let fonts = fonts();
-        let script = content::load();
-        let mut d = players::Dice::new(5);
-        for (seed, w, h) in [(1, 1600.0, 900.0), (2, 1280.0, 720.0), (3, 960.0, 600.0)] {
-            let mut e = players::Dice::new(seed);
-            let mut n = Night::new(script.clone());
-            while let Some(c) = n.current.clone() {
-                if c.replies.is_empty() {
-                    let mut g = at_the_table(n.clone());
-                    if let Screen::Play(p) = &mut g.screen {
-                        p.settle();
+        let script = crate::trial::practice();
+        let night = players::play(&script, Player::Reckless, 4);
+        let mut kinds = [0; 4];
+        for look in [Look::Room, Look::Text] {
+            let mut g = game(100, look, Some(script.clone()));
+            for (i, m) in night.moments.iter().enumerate() {
+                let mut p = Play::new(night.clone());
+                p.pause_at(i, 99.0);
+                g.screen = Screen::Play(Box::new(p));
+                let c = inspect(&mut g, &fonts, (1600.0, 900.0, 100), "a line");
+                let (words, who, kind) = match &m.what {
+                    Event::Said { by, pieces, .. } => (&pieces[0].words, *by, 0),
+                    Event::Told { to, pieces, .. } if !pieces.is_empty() => (&pieces[0].words, *to, 1),
+                    Event::Voice { to, words, .. } => (&words.words, *to, 2),
+                    Event::Tape(on) => {
+                        kinds[3] += 1;
+                        let has = |t: &str| c.written.iter().any(|w| w.words == t);
+                        assert!(has(if *on { "Recording" } else { "Not recording" }) && has(click(*on)), "{look:?}");
+                        continue;
                     }
-                    let mut tall = vec![];
-                    for _ in 0..6 {
-                        let picks: Vec<Pick> = c.pieces.iter().map(|p| p.picks()[d.below(p.picks().len())]).collect();
-                        if let Screen::Play(p) = &mut g.screen {
-                            p.set_picks(&picks);
+                    _ => continue,
+                };
+                kinds[kind] += 1;
+                let begins: Vec<&str> = words.split(' ').take(3).collect();
+                let begins = begins.join(" ");
+                // The lowest of them, if it was said before.
+                let lines = c.written.iter().filter(|t| t.words.contains(&begins));
+                let line = lines.max_by(|a, b| a.rect.y.total_cmp(&b.rect.y));
+                let line = line.unwrap_or_else(|| panic!("{words:?} is not on the page, {look:?}"));
+                assert_eq!(line.color, language(who), "{words:?}, {look:?}");
+            }
+        }
+        assert!(kinds.iter().all(|n| *n > 0), "{kinds:?}");
+    }
+
+    /// Whoever asks for large letters gets large letters, also when the line is long.
+    #[test]
+    fn large_text_is_large() {
+        let fonts = fonts();
+        let real = crate::trial::writing();
+        // Only a page with two papers and a long question on it grows less than by half.
+        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.25, "written")] {
+            for look in [Look::Room, Look::Text] {
+                for (w, h) in [(960.0, 600.0), (1280.0, 720.0), (1920.0, 1080.0)] {
+                    let mut d = players::Dice::new(3);
+                    let mut n = Night::new(script.clone());
+                    let mut worst = (f32::MAX, 0.0, 0.0);
+                    while n.current.is_some() {
+                        let choices = |text: i32| {
+                            let mut g = game(text, look, Some(script.clone()));
+                            let mut p = Play::new(n.clone());
+                            p.settle();
+                            let first = p.options(n.current.as_ref().unwrap(), 0)[0].words.clone();
+                            g.screen = Screen::Play(Box::new(p));
+                            let c = g.frame(&fonts, w, h, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() }).0;
+                            let first = first.split(' ').next().unwrap();
+                            c.written
+                                .iter()
+                                .filter(|t| t.words.contains(first))
+                                .map(|t| t.size)
+                                .fold(f32::MAX, f32::min)
+                        };
+                        let (usual, large) = (choices(100), choices(170));
+                        if large / usual < worst.0 {
+                            worst = (large / usual, usual, large);
                         }
-                        g.frame(&fonts, w, h, 0.02, Input { mouse: (-9.0, -9.0), ..Default::default() });
-                        tall.push(table(&g).tall);
+                        let c = players::choose(Player::Reckless, &n, &mut d);
+                        n.choose(&c).unwrap();
                     }
-                    assert!(tall.iter().all(|t| (t - tall[0]).abs() < 0.5), "{tall:?} at {}", script.lines[c.line].id);
+                    let (k, usual, large) = worst;
+                    println!(
+                        "{name}, {look:?}, {w} by {h}: choices of {usual:.1} pixels become {large:.1}, {k:.2} times"
+                    );
+                    assert!(k >= least, "{name}, {look:?}, {w} by {h}: {usual} pixels only become {large}");
                 }
-                let c = players::choose(Player::Random, &n, &mut e);
-                n.choose(&c).unwrap();
             }
         }
     }
 
     #[test]
-    fn nights_can_be_played_with_the_mouse_alone() {
-        assert!(wander(1, 1600.0, 900.0, 100, true) > 0);
+    fn settings_can_be_changed_with_the_keys_alone() {
+        let fonts = fonts();
+        let mut g = game(100, Look::Room, None);
+        g.options = true;
+        g.aloud = true;
+        let press = |g: &mut Game, k: Key| {
+            let input = Input { mouse: (-9.0, -9.0), keys: vec![k], ..Default::default() };
+            g.frame(&fonts, 1600.0, 900.0, 0.02, input);
+        };
+        let before = (g.settings.text, g.settings.full, g.settings.volume);
+        // Nothing happens by accident on the way in.
+        press(&mut g, Key::Enter);
+        assert_eq!((g.settings.text, g.settings.full, g.settings.volume), before);
+        press(&mut g, Key::Right);
+        press(&mut g, Key::Right);
+        press(&mut g, Key::Left);
+        assert_eq!(g.settings.text, 110);
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Right);
+        assert_eq!(g.settings.look, Look::Text);
+        press(&mut g, Key::Right);
+        assert_eq!(g.settings.look, Look::Text, "the end of a row is its end");
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Right);
+        assert!(g.settings.full);
+        press(&mut g, Key::Down);
+        press(&mut g, Key::Left);
+        assert_eq!(g.settings.volume, before.2 - 10);
+        press(&mut g, Key::Down);
+        assert!(g.options);
+        press(&mut g, Key::Enter);
+        assert!(!g.options, "Enter on the last row leaves");
+        g.options = true;
+        press(&mut g, Key::Escape);
+        assert!(!g.options, "and Escape leaves from anywhere");
+    }
+
+    /// A page that is slow to lay out makes the picture behind it stumble.
+    #[test]
+    fn the_heaviest_pages_are_quick_to_lay_out() {
+        let fonts = fonts();
+        let script = crate::trial::stretched(&crate::trial::with_papers(&crate::trial::writing()));
+        let night = players::play(&script, Player::Reckless, 1);
+        let first = Night::new(script.clone());
+        let last = Night::replay(script.clone(), &night.choices[..night.choices.len() - 1]).unwrap();
+        for (what, n, sheet) in [
+            ("the notebook of a whole night", &night, Sheet::Notebook),
+            ("the longest line to choose for", &first, Sheet::None),
+            ("the last line of a night", &last, Sheet::None),
+        ] {
+            for look in [Look::Room, Look::Text] {
+                let mut g = game(170, look, Some(script.clone()));
+                let mut p = Play::new(n.clone());
+                p.settle();
+                p.open(sheet);
+                g.screen = Screen::Play(Box::new(p));
+                // The quickest of them: other tests run beside this one, and what they take says nothing.
+                let mut each = f32::MAX;
+                for _ in 0..20 {
+                    let begun = Instant::now();
+                    g.frame(&fonts, 960.0, 600.0, 0.0, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                    each = each.min(begun.elapsed().as_secs_f32() * 1000.0);
+                }
+                println!("{what}, {look:?}: {each:.2} ms, {} exchanges", n.choices.len());
+                // Generous: build machines are busy, and this one is not built for speed.
+                assert!(each < 30.0, "{what} takes {each} ms");
+            }
+        }
     }
 
     #[test]
-    fn every_size_of_window_and_text_works() {
-        std::thread::scope(|s| {
-            for (i, (w, h, t)) in [
-                (960.0, 600.0, 100),
-                (1280.0, 720.0, 170),
-                (1920.0, 1080.0, 70),
-                (3840.0, 2160.0, 130),
-                (2560.0, 1080.0, 170),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                s.spawn(move || assert!(wander(i as u64 + 2, w, h, t, false) > 0, "no night ended at {w} by {h}"));
+    fn the_pages_of_the_book_are_whole() {
+        let fonts = fonts();
+        for size in HARD {
+            let mut g = game(size.2, Look::Room, None);
+            g.aloud = true;
+            inspect(&mut g, &fonts, size, "the title");
+            g.options = true;
+            inspect(&mut g, &fonts, size, "the settings");
+            g.options = false;
+            // An introduction as long as one can get.
+            let mut s = (*g.script).clone();
+            s.intro = vec!["It was late, and nobody in the building was asleep. ".repeat(9).trim().to_string(); 5];
+            g.script = Arc::new(s);
+            g.screen = Screen::Intro;
+            for page in 0..9 {
+                g.page = page;
+                inspect(&mut g, &fonts, size, "the introduction");
             }
-        });
+        }
     }
 }
