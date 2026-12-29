@@ -24,6 +24,7 @@ cargo run -p the-interpreter -- --pictures out   # draw every screen to out/*.pn
 cargo run -p the-interpreter -- --check      # whole nights without a window
 cargo run -p the-interpreter -- --quiet      # without voices; --words leaves the picture out as well
 cargo run -p the-interpreter -- --listen night.wav   # a minute of a night as a sound file
+cargo run -p the-interpreter -- --film DIR 20 reckless 4 12 960   # a piece of a night as numbered pictures and sound: seconds, player, seed, lines already said, width
 xvfb-run -a cargo run -p the-interpreter -- --software --try 25   # open the real window on a virtual screen; it presses Enter by itself
 cargo run --release -p interp_stage --example draw -- WHAT FILE.png   # the picture alone, see docs/STAGE.md
 cargo run --release -p interp_acting --example view -- gestures|night|moods ...   # the acting alone, described at its top

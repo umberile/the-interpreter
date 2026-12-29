@@ -65,12 +65,11 @@ impl View {
 pub struct Scene<'a> {
     pub view: View,
     pub night: &'a Night,
-    /// Which night this is, and for how long it has been in sight.
+    /// Which night this is.
     pub number: u64,
-    pub time: f64,
     /// How many moments are over; the next one is going on now.
     pub seen: usize,
-    /// Seconds since it began, and how it sounds, if somebody can be heard.
+    /// Seconds since it began, or since it is your turn, and how it sounds, if somebody can be heard.
     pub into: f32,
     pub saying: Option<&'a crate::voices::Saying>,
     /// Where the player is looking, -1 to 1 across and down.
@@ -158,7 +157,6 @@ impl Play {
             view: View::of(w, h, text),
             night: &self.night,
             number: self.number,
-            time: self.time,
             seen: self.seen,
             into: self.into,
             saying: self.saying.as_ref(),

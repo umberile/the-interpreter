@@ -815,42 +815,125 @@ pub fn pictures(dir: &str) {
     }
 }
 
-/// Play a night by itself for a while and write down what would be heard, since
-/// the machine this was made on has no loudspeakers.
-pub fn listen(path: &str, seconds: usize) {
-    use interp_sound::{Mixer, RATE, noise, wav};
-    let fonts = fonts();
-    let mut g = Game::new(Settings::default());
-    g.keep = false;
-    g.aloud = true;
-    g.screen = Screen::Play(Box::new(Play::new(Night::new(g.script.clone()))));
-    let mut mixer = Mixer::new(1.0);
-    let mut out = Vec::with_capacity(seconds * RATE * 2);
-    let mut thinking = 0.0;
-    for _ in 0..seconds * 60 {
+/// A night that plays by itself, for looking at and listening to without a window.
+struct Film {
+    game: Game,
+    fonts: Vec<Font>,
+    mixer: interp_sound::Mixer,
+    who: Player,
+    dice: players::Dice,
+    /// How long the one who plays has been looking at the choices.
+    thinking: f32,
+    sound: Vec<f32>,
+}
+
+impl Film {
+    /// The night of this seed as this player plays it, after so many of their lines.
+    fn new(who: Player, seed: u64, after: usize) -> Film {
+        let mut game = Game::new(Settings::default());
+        (game.keep, game.aloud, game.room) = (false, true, true);
+        let mut dice = players::Dice::new(seed);
+        let mut night = Night::new(game.script.clone());
+        for _ in 0..after {
+            if night.current.is_none() {
+                break;
+            }
+            let c = players::choose(who, &night, &mut dice);
+            night.choose(&c).unwrap();
+        }
+        game.screen = Screen::Play(Box::new(Play::new(night)));
+        let mixer = interp_sound::Mixer::new(1.0);
+        Film { game, fonts: fonts(), mixer, who, dice, thinking: 0.0, sound: vec![] }
+    }
+
+    /// One sixtieth of a second.
+    fn tick(&mut self, w: f32, h: f32) -> Canvas {
+        use interp_sound::{RATE, noise};
         let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
-        if matches!(&g.screen, Screen::Play(p) if p.choosing()) {
-            thinking += 1.0 / 60.0;
-            if thinking > 1.2 {
-                thinking = 0.0;
-                input.keys.extend([Key::Char('1'), Key::Enter]);
+        if let Screen::Play(p) = &mut self.game.screen
+            && p.choosing()
+        {
+            self.thinking += 1.0 / 60.0;
+            if self.thinking > 2.5 {
+                self.thinking = 0.0;
+                let c = players::choose(self.who, &p.night, &mut self.dice);
+                p.set_choice(&c);
+                input.keys.push(Key::Enter);
             }
         }
-        let _ = g.frame(&fonts, 1600.0, 900.0, 1.0 / 60.0, input);
-        for c in g.cues.drain(..) {
+        let c = self.game.frame(&self.fonts, w, h, 1.0 / 60.0, input).0;
+        for c in self.game.cues.drain(..) {
             match c {
-                Cue::Speak { samples, pan, loud } => mixer.speak(samples, pan, loud),
-                Cue::Noise { which, take, pan } => mixer.play(noise(which, take), pan, 1.0),
-                Cue::Tape(on) => mixer.air.tape = on,
-                Cue::Hush => mixer.hush(),
+                Cue::Speak { samples, pan, loud } => self.mixer.speak(samples, pan, loud),
+                Cue::Noise { which, take, pan } => self.mixer.play(noise(which, take), pan, 1.0),
+                Cue::Tape(on) => self.mixer.air.tape = on,
+                Cue::Hush => self.mixer.hush(),
             }
         }
         for _ in 0..RATE / 60 {
-            let (l, r) = mixer.next();
-            out.extend([l, r]);
+            let (l, r) = self.mixer.next();
+            self.sound.extend([l, r]);
         }
+        c
     }
-    std::fs::write(path, wav(&out, 2)).expect("could not write the sound");
+
+    fn write(&self, path: &Path) {
+        std::fs::write(path, interp_sound::wav(&self.sound, 2)).expect("could not write the sound");
+    }
+}
+
+/// Write down what would be heard in a night, since the machine this was made on has no loudspeakers.
+pub fn listen(path: &str, seconds: usize) {
+    let mut f = Film::new(Player::Careful, 0, 0);
+    for _ in 0..seconds * 60 {
+        f.tick(1600.0, 900.0);
+    }
+    f.write(path.as_ref());
+}
+
+/// The same with the picture: twelve a second as numbered files, the sound beside them, and what was on.
+/// `--film FOLDER SECONDS [PLAYER SEED AFTER WIDTH]`
+pub fn film(args: &[String]) {
+    let n = |i: usize, or: usize| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(or);
+    let dir = Path::new(args.first().map(String::as_str).unwrap_or("film"));
+    let named = |p: &&Player| Some(format!("{p:?}").to_lowercase()) == args.get(2).map(|a| a.to_lowercase());
+    let who = players::PLAYERS.iter().find(named).copied().unwrap_or(Player::Reckless);
+    let mut f = Film::new(who, n(3, 0) as u64, n(4, 0));
+    let w = n(5, 1280) as u32;
+    let h = w * 9 / 16;
+    std::fs::create_dir_all(dir).expect("could not make the folder");
+    let (gpu, _) = Gpu::new(|_| None, false).unwrap_or_else(|e| panic!("{e}"));
+    let mut painter = Painter::new(&gpu, FORMAT);
+    let mut backdrop = Backdrop::new(&gpu, FORMAT, (w, h), Detail::Fixed(Quality::Medium));
+    backdrop.wait();
+    let mut log = String::new();
+    let mut last = usize::MAX;
+    for i in 0..n(1, 20) * 60 {
+        let c = f.tick(w as f32, h as f32);
+        if let Screen::Play(p) = &f.game.screen
+            && p.seen != last
+        {
+            last = p.seen;
+            let what = p.night.moments.get(p.seen).map(|m| format!("{:?}", m.what));
+            log += &format!("{:04} {}\n", i / 5, what.unwrap_or("your turn".into()));
+        }
+        if i % 5 != 0 {
+            continue;
+        }
+        let t = gpu.target(w, h);
+        let view = t.create_view(&Default::default());
+        let clear = match f.game.scene(w as f32, h as f32) {
+            Some(scene) => {
+                backdrop.print(&gpu, &view, (w as f32, h as f32), &scene, true);
+                None
+            }
+            None => Some(ink::INK),
+        };
+        painter.paint(&gpu, &f.fonts, &c, &view, clear);
+        write_png(&dir.join(format!("{:04}.png", i / 5)), w, h, &gpu.read(&t)).expect("could not write a picture");
+    }
+    f.write(&dir.join("sound.wav"));
+    std::fs::write(dir.join("what.txt"), log).expect("could not write what was on");
 }
 
 /// Compare pictures drawn by two graphics drivers. They may differ by a hair, no more.

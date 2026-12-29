@@ -24,6 +24,8 @@ fn main() {
         Some("--pictures") => app::pictures(args.get(1).map(String::as_str).unwrap_or("out")),
         // Write what a minute of a night sounds like.
         Some("--listen") => app::listen(args.get(1).map(String::as_str).unwrap_or("night.wav"), 60),
+        // A piece of a night as pictures and sound.
+        Some("--film") => app::film(&args[1..]),
         // Say how different two folders of pictures are.
         Some("--compare") if args.len() == 3 => std::process::exit(app::compare(&args[1], &args[2])),
         // Play whole nights without a window and say how it went.

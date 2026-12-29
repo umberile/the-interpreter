@@ -34,11 +34,9 @@ pub struct Play {
     pub look: Look,
     /// How many moments have been shown.
     pub seen: usize,
-    /// Seconds into showing the latest one.
+    /// Seconds into showing the latest one, or into waiting for you: the two of them live on meanwhile.
     pub into: f32,
-    /// Seconds this night has been in sight, and which night it is: no two have the same number, not even
-    /// the same night taken up again. For the people in the room, who live between the moments too.
-    pub(crate) time: f64,
+    /// Which night this is: no two have the same number, not even the same night taken up again.
     pub(crate) number: u64,
     picks: Vec<Pick>,
     pub(crate) quiet: Option<u8>,
@@ -222,7 +220,6 @@ impl Play {
             look: Look::Text,
             seen: 0,
             into: 0.0,
-            time: 0.0,
             number: NIGHTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             picks: vec![],
             quiet: None,
@@ -305,7 +302,6 @@ impl Play {
     pub fn set_picks(&mut self, p: &[Pick]) {
         self.picks = p.to_vec();
     }
-    #[cfg(test)]
     pub fn set_choice(&mut self, c: &Choice) {
         match c {
             Choice::Render { picks, quiet } => (self.picks, self.quiet) = (picks.clone(), *quiet),
@@ -385,7 +381,6 @@ impl Play {
         if self.sheet != Sheet::None || self.still {
             return;
         }
-        self.time += ui.dt as f64;
         let (x, y) = (ui.input.mouse.0 / ui.c.w * 2.0 - 1.0, ui.input.mouse.1 / ui.c.h * 2.0 - 1.0);
         if self.look == Look::Room && !self.choosing() && x.abs() <= 1.0 && y.abs() <= 1.0 {
             let k = 1.0 - (-ui.dt * 3.0).exp();
@@ -408,6 +403,7 @@ impl Play {
         let press = (ui.input.clicked && !on_links) || ui.go();
         let len = self.night.moments.len();
         if self.seen >= len {
+            self.into += ui.dt;
             // A press that was meant to hurry them along must not say a line nobody has read.
             if self.calm > 0.0 {
                 self.calm -= ui.dt;
