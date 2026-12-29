@@ -28,6 +28,8 @@ use crate::ui::*;
 const LEAST: (u32, u32) = (960, 600);
 /// How long to leave a window alone that cannot be drawn to just now.
 const PATIENCE: Duration = Duration::from_millis(250);
+/// How often to look whether the room is ready.
+const LOOK: Duration = Duration::from_millis(200);
 /// The least time from one picture to the next. No screen shows more, and a window that nobody can see is drawn as
 /// fast as the game can count, unless somebody holds it back. Without a graphics card the page must leave
 /// something for the picture behind it.
@@ -333,6 +335,29 @@ impl App {
         }
     }
 
+    /// Whether anybody can see the window. While it is minimised the night rests: the one who is talking, the
+    /// sounds of the room and the time stop where they are and go on from there. A window that is only behind
+    /// others goes on.
+    fn look_away(&mut self, el: &ActiveEventLoop) {
+        let Some(w) = &self.window else { return };
+        let size = w.inner_size();
+        let away = size.width == 0 || size.height == 0 || w.is_minimized() == Some(true);
+        if away == self.away {
+            return;
+        }
+        self.away = away;
+        self.game.rest(away);
+        if let Some(e) = &self.ears {
+            e.rest(away);
+        }
+        if away {
+            self.awake = 0;
+            el.set_control_flow(ControlFlow::Wait);
+        } else {
+            self.last = Instant::now();
+        }
+    }
+
     /// Wait a little and try again. What was pressed meanwhile counts then.
     fn rest(&mut self, el: &ActiveEventLoop, input: Input) {
         self.input = input;
@@ -410,17 +435,13 @@ impl App {
     fn draw(&mut self, el: &ActiveEventLoop) {
         el.set_control_flow(ControlFlow::Wait);
         let Some(window) = self.window.clone() else { return };
-        // What is not there to be seen is not drawn, and the one who is talking waits.
-        let size = window.inner_size();
-        let away = size.width == 0 || size.height == 0 || window.is_minimized() == Some(true);
-        if away != self.away {
-            self.away = away;
-            self.game.rest(away);
-        }
-        if away {
+        // What is not there to be seen is not drawn.
+        self.look_away(el);
+        if self.away {
             self.awake = 0;
             return;
         }
+        let size = window.inner_size();
         if let Some(t) = self.later {
             if Instant::now() < t {
                 el.set_control_flow(ControlFlow::WaitUntil(t));
@@ -532,6 +553,10 @@ impl App {
         s.painter.paint(&s.gpu, &self.fonts, &page, &view, clear);
         window.pre_present_notify();
         s.gpu.queue.present(sheet);
+        // The room gets ready on its own, and what the page says about it has to appear without a hand on the mouse.
+        if self.game.loading < 1.0 {
+            due = Some(due.unwrap_or(self.last + LOOK).min(self.last + LOOK));
+        }
         // Sleep until something happens, or until the picture has moved on.
         if let Some(due) = due {
             el.set_control_flow(ControlFlow::WaitUntil(due));
@@ -683,8 +708,12 @@ impl ApplicationHandler for App {
                     self.input.keys.push(key);
                 }
             }
-            WindowEvent::Resized(_) | WindowEvent::Moved(_) => self.note_place(),
-            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Focused(_) | WindowEvent::Occluded(_) => {}
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                self.look_away(el);
+                self.note_place();
+            }
+            WindowEvent::Focused(_) | WindowEvent::Occluded(_) => self.look_away(el),
+            WindowEvent::ScaleFactorChanged { .. } => {}
             _ => return,
         }
         self.wake();

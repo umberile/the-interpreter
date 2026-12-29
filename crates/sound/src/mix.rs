@@ -148,6 +148,9 @@ pub struct Mixer {
     /// 0 to 1, as set by the player.
     pub volume: f32,
     smooth: f32,
+    /// Nobody is there: nothing sounds and nothing goes by. How far it is awake, 0 to 1.
+    resting: bool,
+    awake: f32,
 }
 
 impl Default for Mixer {
@@ -160,6 +163,8 @@ impl Default for Mixer {
             patient: true,
             volume: 0.8,
             smooth: 0.0,
+            resting: false,
+            awake: 1.0,
         }
     }
 }
@@ -216,8 +221,15 @@ impl Mixer {
     pub fn busy(&self) -> usize {
         self.playing.len()
     }
+    /// Everything stops where it is, and goes on from there when it is told so again.
+    pub fn rest(&mut self, on: bool) {
+        self.resting = on;
+    }
     /// Time goes by and nobody hears it: there is no loudspeaker.
     pub fn pass(&mut self, seconds: f32) {
+        if self.resting {
+            return;
+        }
         for p in &mut self.playing {
             if !p.track.needle.held() {
                 p.at += (seconds * RATE as f32) as usize;
@@ -236,6 +248,12 @@ impl Mixer {
 
     /// The next moment, for the left ear and the right.
     pub fn next(&mut self) -> (f32, f32) {
+        // Twice as long as a line that is held needs, so that it has gone back to where it was before all stops.
+        let step = 0.5 / (FADE * RATE as f32);
+        self.awake = (self.awake + if self.resting { -step } else { step }).clamp(0.0, 1.0);
+        if self.resting && self.awake <= 0.0 {
+            return (0.0, 0.0);
+        }
         let (mut l, mut r, mut wet) = (0.0, 0.0, 0.0);
         for p in &mut self.playing {
             let x = p.next(self.patient);
@@ -257,7 +275,8 @@ impl Mixer {
         if goal == 0.0 && self.smooth < 1e-5 {
             self.smooth = 0.0;
         }
-        self.guard.run((l + wl * 0.35 + al) * self.smooth, (r + wr * 0.35 + ar) * self.smooth)
+        let loud = self.smooth * self.awake;
+        self.guard.run((l + wl * 0.35 + al) * loud, (r + wr * 0.35 + ar) * loud)
     }
 }
 
@@ -322,6 +341,38 @@ mod tests {
             "and goes on from there"
         );
         assert!(straight[RATE * 2].is_none(), "nobody hears what is over");
+    }
+
+    #[test]
+    fn a_room_that_rests_goes_on_where_it_was() {
+        // Somebody talks, a noise that lasts, and the hum of the room, with and without a break of half a minute.
+        let play = |away: usize| {
+            let mut m = Mixer::new(1.0);
+            m.air.tape = true;
+            let line = Track::from((0..RATE).map(|i| (i as f32 * 0.05).sin() * 0.3).collect::<Vec<_>>());
+            let needle = line.needle.clone();
+            m.speak(line, 0.5, 1.0);
+            m.play(vec![0.1; RATE * 2], -0.5, 1.0);
+            (0..RATE / 2).for_each(|_| _ = m.next());
+            if away > 0 {
+                m.rest(true);
+                needle.hold(true);
+                let x: Vec<(f32, f32)> = (0..away).map(|_| m.next()).collect();
+                m.pass(30.0);
+                assert!(x[RATE / 10..].iter().all(|x| *x == (0.0, 0.0)), "it is quiet");
+                let jump = x.windows(2).map(|w| (w[0].0 - w[1].0).abs()).fold(0.0, f32::max);
+                assert!(jump < 0.03, "without a click: {jump}");
+                m.report(0.0);
+                m.rest(false);
+                needle.hold(false);
+            }
+            let at = needle.at().unwrap_or(0.0);
+            let left = (0usize..).find(|_| (m.next(), m.busy()).1 == 0).unwrap();
+            (at, left)
+        };
+        let (straight, away) = (play(0), play(RATE * 30));
+        assert!((away.0 - 0.5).abs() < 0.05, "the line stands at {}", away.0);
+        assert!(straight.1.abs_diff(away.1) < RATE / 10, "nothing was lost: {} and {}", straight.1, away.1);
     }
 
     #[test]

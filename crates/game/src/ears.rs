@@ -81,6 +81,13 @@ impl Ears {
         }
     }
 
+    /// Nobody is there to hear it: everything stops where it is, or goes on from there.
+    pub fn rest(&self, on: bool) {
+        // Without a loudspeaker it is as if the time between had not been.
+        lock(&self.since).when = Instant::now();
+        lock(&self.mixer).rest(on);
+    }
+
     /// What it is playing through, or why it is not.
     pub fn state(&self) -> String {
         lock(&self.state).clone()
