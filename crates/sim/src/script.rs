@@ -329,8 +329,14 @@ pub enum Cond {
     JustAct(Act),
     JustName(Option<Atom>),
     JustAsked(Option<Pattern>),
+    /// Some of what was just heard was put like this.
+    JustTone(Tone),
     /// The last thing heard was the interpreter's own voice.
     JustVoice,
+    /// It was, and it was an excuse.
+    JustExcuse,
+    /// It was, and it answered an accusation.
+    JustAccused,
     Accused(Cmp, i32),
     /// Lines in a row, up to now, of which the interpreter passed on nothing at all.
     Mute(Cmp, i32),
@@ -431,6 +437,9 @@ pub struct Beat {
     /// Which gesture the figure plays.
     pub does: String,
     pub texts: Vec<String>,
+    /// This is one more way of playing an earlier beat, with a gesture of its own. The earlier one
+    /// decides when, and they take turns.
+    pub of: Option<usize>,
     pub then: Vec<Effect>,
     pub every: u32,
     pub at: usize,
@@ -440,6 +449,8 @@ pub struct Beat {
 pub struct Para {
     pub words: String,
     pub only: Vec<Cond>,
+    /// Of the paragraphs with the same group only the first that applies is shown.
+    pub group: Option<String>,
 }
 
 #[derive(Clone, Debug)]

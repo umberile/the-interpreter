@@ -442,7 +442,7 @@ impl Night {
     fn behave(&mut self, who: Who) {
         let script = self.script.clone();
         for (i, b) in script.beats.iter().enumerate() {
-            if b.who != who {
+            if b.who != who || b.of.is_some() {
                 continue;
             }
             let since = self.turn - self.beaten[i];
@@ -459,10 +459,16 @@ impl Night {
             if !b.when.iter().all(|c| self.holds(c, who)) {
                 continue;
             }
-            let count = self.moments.iter().filter(|m| matches!(m.what, Event::Did { beat, .. } if beat == i)).count();
-            let text = b.texts.get(count % b.texts.len().max(1)).cloned().unwrap_or_default();
+            let mine = |k: usize| k == i || script.beats[k].of == Some(i);
+            let count = self.moments.iter().filter(|m| matches!(m.what, Event::Did { beat, .. } if mine(beat))).count();
+            let texts: Vec<(usize, &String)> = (i..script.beats.len())
+                .take_while(|k| mine(*k))
+                .flat_map(|k| script.beats[k].texts.iter().map(move |t| (k, t)))
+                .collect();
+            let (beat, text) =
+                texts.get(count % texts.len().max(1)).map(|(k, t)| (*k, t.to_string())).unwrap_or((i, String::new()));
             self.beaten[i] = self.turn;
-            self.push(Event::Did { beat: i, who, text }, cause);
+            self.push(Event::Did { beat, who, text }, cause);
             self.apply(&b.then, who, cause);
             return;
         }
@@ -559,7 +565,12 @@ impl Night {
                 Some(p) => m.just.asks.iter().any(|(s, _)| w.match_slot(p, s, &mut [None; VARS])),
                 None => !m.just.asks.is_empty(),
             },
+            Cond::JustTone(t) => m.just.tones.contains(t),
             Cond::JustVoice => m.just.voice,
+            Cond::JustExcuse => m.just.excuse,
+            Cond::JustAccused => {
+                m.just.voice && self.last.is_some_and(|(by, _, l)| by == who && self.script.lines[l].accuses)
+            }
             Cond::Accused(cmp, n) => cmp.holds(m.accused, *n),
             Cond::Mute(cmp, n) => cmp.holds(self.mute(), *n),
             Cond::Passed(cmp, n) => cmp.holds(self.passed(), *n),
@@ -909,12 +920,23 @@ impl Night {
     /// The paragraphs of the ending that apply.
     pub fn ending_text(&self) -> Vec<&str> {
         match self.ending.and_then(|e| self.script.endings.get(e)) {
-            Some(e) => e
-                .paras
-                .iter()
-                .filter(|p| p.only.iter().all(|c| self.holds(c, Who::Inspector)))
-                .map(|p| p.words.as_str())
-                .collect(),
+            Some(e) => {
+                let mut had: Vec<&str> = vec![];
+                let fits = |p: &&Para| p.only.iter().all(|c| self.holds(c, Who::Inspector));
+                e.paras
+                    .iter()
+                    .filter(fits)
+                    .filter(|p| match p.group.as_deref() {
+                        Some(g) if had.contains(&g) => false,
+                        Some(g) => {
+                            had.push(g);
+                            true
+                        }
+                        None => true,
+                    })
+                    .map(|p| p.words.as_str())
+                    .collect()
+            }
             None => vec![],
         }
     }
@@ -923,7 +945,8 @@ impl Night {
 /// Conditions about what was just heard make a line a reaction.
 fn reacts(c: &Cond) -> bool {
     match c {
-        Cond::JustClaim(_) | Cond::JustAct(_) | Cond::JustName(_) | Cond::JustAsked(_) | Cond::JustVoice => true,
+        Cond::JustClaim(_) | Cond::JustAct(_) | Cond::JustName(_) | Cond::JustAsked(_) => true,
+        Cond::JustTone(_) | Cond::JustVoice | Cond::JustExcuse | Cond::JustAccused => true,
         // So is noticing that nothing came out again.
         Cond::Mute(..) => true,
         Cond::Any(cs) => cs.iter().any(reacts),
