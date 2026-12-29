@@ -552,9 +552,11 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         let mut hold_it = manner(who, live.tone);
         for s in &live.shows {
             hold_it = hold_it.plus(&showing(*s), if his { 1.0 } else { 0.8 });
-            if *s == Show::Trembling || *s == Show::Weeping {
-                c.shake = c.shake.max(0.35);
-            }
+            c.shake = c.shake.max(match s {
+                Show::Trembling => 0.6,
+                Show::Weeping => 0.35,
+                _ => 0.0,
+            });
         }
         let asks = live.words.trim_end().ends_with('?');
         c = c.body(a.max(0.12), 0.3, hold_it);
@@ -563,7 +565,10 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         let open = !matches!(live.tone, Tone::Hard | Tone::Cold | Tone::Bitter)
             && (!his || live.tone != Tone::Mocking)
             && !live.shows.contains(&Show::Anger);
-        for (i, s) in hits.iter().enumerate() {
+        // Whoever nods nods. The stresses of the sentence would make a head of it that merely talks.
+        let nods = live.shows.iter().any(|s| matches!(s, Show::Nodding | Show::Headshake));
+        let heavy: &[Stress] = if nods { &[] } else { &hits };
+        for (i, s) in heavy.iter().enumerate() {
             let w = (s.weight + 0.25) * if his { 1.1 } else { 0.95 } * drive(live.tone);
             flip = !flip;
             let side = if flip { 1.0 } else { -1.0 };
@@ -591,7 +596,7 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
             }
             let after = hold_it.plus(&Look { roll: l.roll * 0.6, yaw: side * d.within(0.0, 2.2), ..Z }, 1.0);
             c = c.body_by((s.at - 0.07).max(0.1), 0.1, hold_it.plus(&l, 1.0), Pace::Quick);
-            let next = hits.get(i + 1).map(|n| n.at).unwrap_or(b);
+            let next = heavy.get(i + 1).map(|n| n.at).unwrap_or(b);
             c = c.body(s.at + 0.1, (next - s.at - 0.15).clamp(0.12, 0.35), after);
         }
         if asks {
@@ -604,7 +609,9 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
             for i in 0..n {
                 let t = a + 0.1 + 0.42 * i as f32;
                 let (down, up) = match s {
-                    Show::Nodding => (Look { pitch: 8.0, ..Z }, Look { pitch: -3.0, ..Z }),
+                    Show::Nodding => {
+                        (Look { pitch: 11.0, neck: [3.0, 0.0], lid: [-0.15; 2], ..Z }, Look { pitch: -5.0, ..Z })
+                    }
                     Show::Headshake => (Look { yaw: 9.0, ..Z }, Look { yaw: -9.0, ..Z }),
                     Show::Laughing => (
                         Look { shoulder: [3.0; 2], breath: 0.6, pitch: -3.0, ..Z },
@@ -631,6 +638,10 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
             continue;
         }
         if hits.is_empty() || b - a < 0.45 {
+            continue;
+        }
+        // Hands that tremble are seen to when they lie still.
+        if live.shows.contains(&Show::Trembling) {
             continue;
         }
         // Nothing for a hand to do in a cold voice.

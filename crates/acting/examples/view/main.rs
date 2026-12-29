@@ -18,6 +18,7 @@
 //!   you see on the sheets and open `key_moments.txt` after that
 //! `view blindtones DIR him|her SEED`  the same words in all ten tones, shuffled; `key_tones.txt` says which is which
 //! `view blindlines DIR him|her SEED`  the same for lines as they come in nights; `key_lines.txt`
+//! `view blindshown DIR him|her SEED`  the same for what is marked inside of lines: anger, pointing, laughing...
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! `view cost`  how long a print takes
 //! Set `COLS` for the number of cells in a row, `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
@@ -343,8 +344,8 @@ fn main() {
     if arg[0] == "blind" {
         return blind::moments(&arg[1], arg[2].parse().unwrap());
     }
-    if arg[0] == "blindlines" {
-        return blind::lines(&arg[1], who, arg[3].parse().unwrap());
+    if arg[0] == "blindlines" || arg[0] == "blindshown" {
+        return blind::lines(&arg[1], who, arg[3].parse().unwrap(), arg[0] == "blindshown");
     }
     if arg[0] == "blindtones" {
         return blind::tones(&arg[1], who, arg[3].parse().unwrap());
