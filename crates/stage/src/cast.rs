@@ -4,6 +4,7 @@ use crate::hand::*;
 use crate::head::{self, IF, PF};
 use crate::rib::{self, Ribs};
 use crate::sdf::*;
+use crate::{Hold, Room, Thing, View};
 use glam::{Mat4, Vec3};
 
 /// Cut the front opening and the neck out of a jacket, but only down to just under what is worn beneath.
@@ -11,7 +12,7 @@ fn open_front(p: Vec3, coat: f32, body: f32, hw: f32, neck: f32) -> f32 {
     let cut = if p.z > 0.0 { neck.min(p.x.abs() - hw) } else { neck };
     smin(smax(coat, -cut, 0.25), body + 1.7, 0.05)
 }
-// ---------------------------------------------------------------- prisoner's borrowed jacket
+// ---------------------------------------------------------------- prisoner's old jacket
 fn p_body(p: Vec3) -> f32 {
     let a = v(p.x.abs(), p.y, p.z);
     let mut d = ell(a, v(0., 1., 0.5), v(16.8, 23., 12.0));
@@ -28,36 +29,42 @@ fn p_v(p: Vec3) -> f32 {
 fn p_jacket(p: Vec3) -> f32 {
     let a = v(p.x.abs(), p.y, p.z);
     let mut d = p_body(p);
-    // It does not fit: cloth drags from the one done-up button to the armholes and along the shoulders.
+    // It fitted him once. Nothing fills it now: from the shoulder's edge the cloth hangs in long folds, and over the
+    // chest it sags between the lapel and the armhole.
     let s = if p.x > 0.0 { 1.0 } else { -1.0 };
-    for (k, (x1, y1, z1, r)) in
-        [(13.5f32, 9.5f32, 9.0f32, 0.5f32), (14.5, 5.0, 8.2, 0.55), (14.0, 0.5, 8.0, 0.5), (12.0, -4.0, 9.0, 0.4)]
-            .iter()
-            .enumerate()
-    {
-        let o = if s > 0.0 { 0.8 } else { -0.5 } * k as f32 * 0.3;
+    for (x0, y0, z0, x1, z1, x2, r) in [
+        (14.6f32, 15.5f32, 6.0f32, 13.2f32, 9.0f32, 12.2f32, 0.75f32),
+        (11.8, 14.0, 8.6, 10.4, 11.6, 9.4, 0.65),
+        (8.6, 9.5, 11.6, 7.4, 13.2, 6.6, 0.5),
+    ] {
+        let o = 0.35 * s;
         let ln = catmull(
             &[
-                (v(2.4, 3.0 - 0.4 * k as f32, 13.0), 0.1),
-                (v(7.5, mix(3.0, *y1, 0.45) - 0.9 + o, 12.2), *r),
-                (v(*x1, *y1 + o, *z1), 0.15),
+                (v(x0, y0 + o, z0), 0.1),
+                (v(x1 + o, y0 - 8.0, z1), r),
+                (v(x2, y0 - 19.0, z1 + 0.6), r * 0.8),
+                (v(x2 + 0.4, y0 - 27.0, z1), 0.1),
             ],
             5,
         );
-        d = scut(d, tube(a, &ln), 1.5);
+        d = scut(d, tube(a, &ln), 1.3);
     }
-    for k in 0..4 {
-        let y = 17.5 - 3.0 * k as f32;
+    for k in 0..2 {
+        let y = 13.6 - 3.6 * k as f32 + 0.5 * s;
+        let ln =
+            catmull(&[(v(6.4, y + 1.0, 11.0), 0.1), (v(9.4, y - 1.4, 11.0), 0.5), (v(13.4, y + 1.6, 7.6), 0.1)], 5);
+        d = scut(d, tube(a, &ln), 1.1);
+    }
+    // the padding stands where a shoulder used to be; behind it the cloth falls in
+    d = scut(d, tube(a, &[(v(12.0, 18.6, 3.4), 0.2), (v(15.4, 17.0, 3.8), 0.7), (v(18.2, 13.6, 4.0), 0.2)]), 1.6);
+    for k in 0..3 {
+        let x = 6.0 + 4.2 * k as f32;
         let ln = [
-            (v(9.0, y + 1.5, -9.0 + 0.3 * k as f32), 0.12),
-            (v(14.0, y + 0.3, -6.5), 0.45),
-            (v(18.5, y - 1.8, -2.5), 0.1),
+            (v(x, 15.0 - k as f32, -12.6 + 1.3 * k as f32), 0.12),
+            (v(x + 0.8, 5.0, -13.2 + 1.5 * k as f32), 0.7),
+            (v(x + 0.4, -8.0, -12.0 + 1.4 * k as f32), 0.2),
         ];
         d = scut(d, tube(a, &ln), 1.4);
-    }
-    for k in 0..3 {
-        let ln = [(v(15.0, 12.0 - 2.5 * k as f32, 8.0), 0.45), (v(11.5, 11.0 - 3.0 * k as f32, 10.2), 0.15)];
-        d = scut(d, tube(a, &ln), 1.2);
     }
     // lapel lies on the chest as a thicker leaf
     let hw = p_v(p);
@@ -66,10 +73,10 @@ fn p_jacket(p: Vec3) -> f32 {
     if p.z > 0.0 {
         d -= 0.55 * ss(lw + 0.25, lw - 0.25, lap) * ss(3.0, 5.0, p.y);
     }
-    // collar stands off the neck and rides up
+    // the collar stands away from the neck all round: a finger's breadth of dark
     let c = v(0., 19.6, -1.2);
     let q = p - c;
-    let rr = ((q.x / 8.0).powi(2) + (q.z / 8.6).powi(2)).sqrt();
+    let rr = ((q.x / 8.7).powi(2) + (q.z / 9.3).powi(2)).sqrt();
     let col = v((rr - 1.0) * 7.0, 0., (p.y - 19.6 - 0.16 * -q.z).abs() - 2.0);
     let col = v(col.x.abs() - 0.55, col.z, 0.).max(Vec3::ZERO).length() - 0.35;
     if a.x > hw * 0.7 || p.z < 0.0 {
@@ -166,22 +173,23 @@ fn i_blouse(p: Vec3) -> f32 {
 /// Jacket: a few big zones and nothing else. Most of it stays black.
 fn p_marks(r: &mut Ribs, knit: &mut Ribs) {
     let f: rib::F = &p_jacket;
-    // it does not close: cloth drags from the one button to the armholes
+    // long hanging folds from the edge of the shoulder, on the side of the lamp
     r.fan(
         f,
-        &[v(8.2, 6.0, 14.0), v(10.5, 8.5, 12.0), v(14.0, 12.5, 8.0)],
-        &[v(6.2, 0.6, 14.0), v(9.5, 0.8, 13.0), v(14.5, 3.0, 8.5)],
+        &[v(14.2, 13.8, 7.4), v(13.6, 7.0, 9.6), v(12.8, -2.0, 10.6), v(12.4, -9.0, 10.4)],
+        &[v(8.6, 8.8, 12.6), v(7.6, 3.0, 14.0), v(6.8, -4.0, 14.4), v(6.6, -10.0, 14.0)],
         4,
-        (0.14, 0.34),
-        0.25,
+        (0.16, 0.42),
+        0.35,
         rib::CUT,
     );
+    // and the sag across the chest
     r.fan(
         f,
-        &[v(9.6, 19.4, 6.0), v(12.5, 18.8, 4.5), v(16.0, 17.2, 2.5)],
-        &[v(9.8, 12.4, 11.0), v(12.5, 12.4, 9.0), v(16.0, 11.6, 6.0)],
-        5,
-        (0.16, 0.42),
+        &[v(7.0, 17.4, 9.6), v(10.0, 15.6, 9.4), v(14.6, 17.4, 4.4)],
+        &[v(8.6, 13.4, 11.0), v(11.0, 11.6, 10.4), v(14.4, 13.6, 6.8)],
+        3,
+        (0.16, 0.40),
         0.3,
         rib::CUT,
     );
@@ -195,9 +203,12 @@ fn p_marks(r: &mut Ribs, knit: &mut Ribs) {
             0.35,
         ); // armhole seam
         r.mark(f, &m(&[[6.5, 22.5, 1.5], [10.0, 21.0, 0.5], [14.5, 19.8, 0.0]]), 0.17, rib::DARK, 0.4); // shoulder seam
-        // the back is stretched flat: the cloth pulls sideways from the armhole
-        for (y0, y1, w) in [(15.5f32, 14.5f32, 0.26f32), (12.5, 12.2, 0.34)] {
-            r.mark(f, &m(&[[17.5, y0, -5.0], [13.0, y0 - 0.4, -9.5], [6.0, y1, -13.5]]), w, rib::DARK, 0.25);
+        // behind the padding the back falls in, and hangs
+        for (x, y, w) in [(13.0f32, 14.0f32, 0.30f32), (9.4, 13.0, 0.24)] {
+            r.mark(f, &m(&[[x + 1.0, y, -10.5], [x + 0.8, y - 7.0, -11.5], [x, y - 16.0, -12.0]]), w, rib::DARK, 0.3);
+        }
+        for (x, y, w) in [(13.0f32, 11.0f32, 0.26f32), (9.4, 8.0, 0.22)] {
+            r.mark(f, &m(&[[x + 0.6, y, 9.6], [x - 0.4, y - 8.0, 11.6], [x - 1.0, y - 17.0, 12.0]]), w, rib::DARK, 0.3);
         }
     }
     // ribbed collar of the sweater, seen turning
@@ -247,7 +258,7 @@ fn i_marks(r: &mut Ribs, _blouse: &mut Ribs) {
     }
 }
 /// The drawing inside the black: jaw, ear and the cord of the neck, on whichever side the lamp does not reach.
-fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, es: f32) {
+fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, es: f32, w: f32) {
     for s in [1.0f32, -1.0] {
         let m = |q: &[Vec3]| q.iter().map(|p| v(p.x * s, p.y, p.z)).collect::<Vec<_>>();
         r.mark(f, &m(jaw), 0.13, rib::DARK, 0.62);
@@ -264,16 +275,26 @@ fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, 
                 [0.6, -1.7, -0.9],
                 [0.5, -2.9, 0.1],
             ]),
-            0.15,
+            0.15 * w,
             rib::DARK,
             0.45,
         );
-        r.mark(f, &e(&[[0.6, 1.5, 0.5], [0.6, 1.2, -0.7], [0.6, 0.0, -0.95], [0.6, -1.1, -0.2]]), 0.10, rib::DARK, 0.4);
+        r.mark(
+            f,
+            &e(&[[0.6, 1.5, 0.5], [0.6, 1.2, -0.7], [0.6, 0.0, -0.95], [0.6, -1.1, -0.2]]),
+            0.10 * w,
+            rib::DARK,
+            0.4,
+        );
+        // the lobe
+        let lobe = e(&[[0.62, -0.9, 0.9], [0.6, -1.9, 1.1], [0.5, -2.8, 0.95], [0.4, -3.2, 0.4], [0.4, -2.7, -0.3]]);
+        r.mark(f, &lobe, 0.13 * w, rib::DARK, 0.4);
     }
 }
-/// An ear on the side away from the lamp must not shine.
+/// An ear on the side away from the lamp must not shine, and the other one stays a tone under the cheek, or the two
+/// would run together where the ear only just looks past it.
 fn dim_ear(p: Vec3, l: Vec3, t: f32, x: f32) -> f32 {
-    if p.x.abs() > x && p.z < 1.0 { t * ss(0.0, 0.45, l.x * p.x.signum()) } else { t }
+    if p.x.abs() > x && p.z < 1.0 { t.min(0.50) * ss(0.0, 0.45, l.x * p.x.signum()) } else { t }
 }
 /// Lips: the upper one looks down and goes a tone darker, the lower one catches the lamp.
 fn lips(f: &head::Face, p: Vec3, t: f32) -> f32 {
@@ -298,13 +319,20 @@ fn throat(f: &head::Face, p: Vec3, t: f32) -> f32 {
     let k = ss(0.0, 0.5, d);
     mix(t, (t * 0.62 - 0.42 * ss(4.2, 1.2, d)).max(0.0), k)
 }
-fn p_light(p: Vec3, _n: Vec3, l: Vec3, t: f32) -> f32 {
-    throat(&PF, p, lips(&PF, p, dim_ear(p, l, t, 6.35)))
+/// A head bent low, or turned from the lamp, hides its own mouth. The table under it is lit, and gives a little back:
+/// enough to keep mouth and chin in the picture, on the lamp's side of the face.
+fn from_table(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
+    let k = ss(0.68, 0.78, l.y).max(ss(0.32, 0.16, l.z)) * ss(-3.2, -4.6, p.y) * ss(1.0, 3.0, p.z);
+    let b = v(l.x, -0.45, 0.70).normalize();
+    t.max(0.44 * k * ss(0.40, 0.68, n.dot(b)))
 }
-fn i_light(p: Vec3, _n: Vec3, l: Vec3, t: f32) -> f32 {
+fn p_light(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
+    throat(&PF, p, lips(&PF, p, dim_ear(p, l, from_table(p, n, l, t), 6.35)))
+}
+fn i_light(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
     ss(-9.6, -8.4, p.y + 3.2 * ss(2.5, 5.0, p.z))
         * (1.0 - ss(6.3, 6.6, p.x.abs()) * ss(0.8, 1.6, p.y))
-        * throat(&IF, p, lips(&IF, p, dim_ear(p, l, t, 5.75)))
+        * throat(&IF, p, lips(&IF, p, dim_ear(p, l, from_table(p, n, l, t), 5.75)))
 }
 
 fn p_nicks(r: &mut Ribs) {
@@ -358,10 +386,11 @@ fn p_nicks(r: &mut Ribs) {
     shade_lines(
         r,
         f,
-        &[v(6.4, -4.6, -0.6), v(6.1, -7.2, 0.4), v(5.0, -9.0, 3.0), v(3.2, -10.7, 5.8)],
+        &[v(6.2, -6.6, 0.2), v(5.7, -8.1, 1.6), v(4.7, -9.4, 3.6), v(3.2, -10.7, 5.8)],
         &[v(6.0, -7.5, -3.0), v(4.6, -11.5, -1.4), v(2.6, -17.0, 1.4)],
         v(7.1, -1.3, -1.6),
         1.0,
+        1.7,
     );
 }
 fn i_nicks(r: &mut Ribs) {
@@ -373,11 +402,12 @@ fn i_nicks(r: &mut Ribs) {
         &[v(4.7, -6.0, -2.6), v(3.4, -11.0, -1.2), v(1.8, -17.0, 0.6)],
         v(6.4, -1.4, -1.5),
         0.9,
+        1.2,
     );
     // the throat stays in the shadow of the chin; its cords are cut out of the black
     for s in [1.0f32, -1.0] {
         r.mark(f, &[v(4.3 * s, -9.2, 0.6), v(3.7 * s, -12.5, 0.4), v(2.9 * s, -16.5, 0.8)], 0.17, rib::DARK, 0.35);
-        r.mark(f, &[v(1.3 * s, -11.8, 4.0), v(1.0 * s, -14.0, 3.6), v(0.8 * s, -16.6, 3.0)], 0.10, rib::DARK, 0.3);
+        r.mark(f, &[v(1.6 * s, -13.0, 2.0), v(1.3 * s, -14.8, 2.2), v(0.9 * s, -16.8, 2.6)], 0.10, rib::DARK, 0.3);
     }
 }
 /// Grey hair drawn back: a few long lines from the hairline to the knot part it into locks.
@@ -463,9 +493,10 @@ pub fn prisoner() -> Spec {
         shoulder: v(17.0, 13.6, 0.0),
         upper: 29.0,
         fore: 26.5,
-        sleeve: [7.0, 6.0, 4.7, 3.7],
-        cuff_short: 2.4,
-        fold: 0.6,
+        sleeve: [6.9, 6.1, 5.1, 4.1],
+        cuff_short: 2.1,
+        fold: 0.85,
+        seam: 7.5,
         hand: worker(),
         root: p_root(),
         beard: 1.0,
@@ -492,6 +523,7 @@ pub fn inspector() -> Spec {
         sleeve: [5.1, 4.3, 3.8, 3.2],
         cuff_short: 1.2,
         fold: 0.42,
+        seam: 0.0,
         hand: careful(),
         root: i_root(),
         beard: 0.0,
@@ -531,6 +563,7 @@ pub const NEUTRAL: Pose = Pose {
     flare: 0.,
     shoulder: [0.; 2],
     lean: [0., 0.],
+    twist: 0.,
     breath: 0.,
     arm: [ARM0; 2],
 };
@@ -571,6 +604,7 @@ pub fn prisoner_hero() -> Pose {
         flare: 0.6,
         shoulder: [3.5, 4.0],
         lean: [10., 0.],
+        twist: 0.,
         breath: 0.6,
         arm: [
             room_arm(p_root(), [-30.8, 9.0, 3.6], [-0.44, -0.12, 0.90], [0.0, 1.0, 0.18], [1.0, -0.5, 0.0], GRIPPING),
@@ -601,12 +635,32 @@ pub fn inspector_hero() -> Pose {
         flare: 0.0,
         shoulder: [0.; 2],
         lean: [2., 0.],
+        twist: 0.,
         breath: 0.2,
         arm: [
             room_arm(i_root(), [47.0, 3.6, 13.5], [-0.97, -0.10, 0.10], [0.02, 0.97, 0.22], [0.8, -0.5, 0.4], REST),
             room_arm(i_root(), [28.5, 5.0, 1.0], [-0.86, -0.20, 0.46], [0.10, 0.62, -0.78], [-0.3, -0.5, -0.4], PENCIL),
         ],
     }
+}
+
+/// Two poses brought together as the main picture has them: hands on the table and on each other, the pencil on the
+/// page, and each looking at the other's nearer eye.
+pub fn staged(cast: &[Asset; 2], pp: &Pose, ip: &Pose) -> View {
+    let mut p = cast[0].settle(pp, 0, Some(1), 0.0, 0.35);
+    let mut i = cast[1].settle(ip, 0, None, 1.0, 0.0);
+    i.arm[1].pose = pinch(&cast[1].spec.hand, &i.arm[1].pose, 0.75);
+    let tip = cast[1].pencil_line(&i, 1).0;
+    i.arm[1].wrist.y -= tip.y - 1.0;
+    let (pe, ie) = (cast[0].eye(&p, 1), cast[1].eye(&i, 0));
+    cast[0].look(&mut p, ie);
+    cast[1].look(&mut i, pe);
+    let mut room = Room { minutes: 23.0 * 60.0 + 47.0, recording: true, lines: 4.4, ..Room::default() };
+    room.put(Thing::Notebook);
+    View { people: [p, i], holds: [[Hold::Nothing; 2], [Hold::Nothing, Hold::Pencil]], room }
+}
+pub fn hero(cast: &[Asset; 2]) -> View {
+    staged(cast, &prisoner_hero(), &inspector_hero())
 }
 
 // ---------------------------------------------------------------- the sheet
@@ -647,6 +701,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 1.0,
                     shoulder: [9.5, 10.5],
                     lean: [-3., -4.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([-33.0, 9.4, 0.5], [-0.44, -0.12, 0.90], [0.0, 1.0, 0.18], el_l, GRIPPING),
@@ -677,6 +732,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.0,
                     shoulder: [0.5, 5.0],
                     lean: [-2., 4.],
+                    twist: 0.,
                     breath: 0.2,
                     arm: [
                         arm([-20.0, 4.4, 5.0], [-0.55, -0.10, 0.82], [0.05, 1.0, 0.15], el_l, RELAX),
@@ -707,6 +763,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.0,
                     shoulder: [0.0, 0.0],
                     lean: [2., 0.],
+                    twist: 0.,
                     breath: 0.4,
                     arm: [
                         arm([-24.5, 6.6, 9.0], [-0.90, -0.12, 0.40], [0.0, 1.0, 0.15], el_l, DRAPE),
@@ -738,6 +795,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                 flare: 1.6,
                 shoulder: [6.0, 6.0],
                 lean: [11., -2.],
+                twist: 0.,
                 breath: 1.0,
                 arm: [
                     arm([-13.0, 4.6, 5.0], [-0.72, -0.04, 0.70], [-0.10, 0.95, 0.10], el_l, FIST),
@@ -767,6 +825,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.6,
                     shoulder: [-1.5, 0.5],
                     lean: [9., 0.],
+                    twist: 0.,
                     breath: -0.4,
                     arm: [
                         arm([-29.0, 7.6, 7.0], [-0.62, -0.16, 0.76], [0.0, 1.0, 0.18], el_l, GRIPPING),
@@ -797,6 +856,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.3,
                     shoulder: [-3.0, -3.0],
                     lean: [-1., 0.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([-15.0, 4.0, 4.0], [-0.55, -0.06, 0.80], [0.0, 1.0, 0.1], el_l, FLAT),
@@ -835,6 +895,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.9,
                     shoulder: [6.5, 6.5],
                     lean: [-7., 0.],
+                    twist: 0.,
                     breath: 1.0,
                     arm: [
                         arm([40.0, 17.5, 4.5], [-0.72, 0.62, -0.30], [0.10, 0.50, 0.85], el_l, RELAX),
@@ -910,6 +971,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 1.5,
                     shoulder: [3.5, 3.5],
                     lean: [12., 0.],
+                    twist: 0.,
                     breath: 0.9,
                     arm: [
                         arm([42.0, 4.8, 13.0], [-0.95, -0.02, 0.20], [0.05, 0.75, 0.62], el_l, FIST),
@@ -940,6 +1002,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.3,
                     shoulder: [-1.0, 0.0],
                     lean: [8., 0.],
+                    twist: 0.,
                     breath: -0.3,
                     arm: [
                         arm([38.5, 6.6, 10.0], [-0.92, -0.14, 0.24], [0.0, 1.0, 0.2], el_l, GRIPPING),
@@ -970,6 +1033,7 @@ pub fn sheet(who: usize, col: usize, a: &Asset) -> Pose {
                     flare: 0.2,
                     shoulder: [-3.0, -3.0],
                     lean: [-5., 0.],
+                    twist: 0.,
                     breath: 0.9,
                     arm: [near, arm([26.5, 4.2, 1.0], [-0.72, -0.10, 0.66], [0.0, 1.0, 0.1], el_r, FLAT)],
                     ..h
