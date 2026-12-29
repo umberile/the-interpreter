@@ -9,10 +9,12 @@ line i.flour
   when not after i.flour.done
   shows p_letter
   - Now the flour. This came by post, and nobody has signed it.
+    remember told_letter
     tone formal
     alt: Now the flour. This is from somebody who knows you well.
       feel fear 1
       remember knows_well
+      remember told_letter
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
     tone formal
@@ -37,11 +39,13 @@ line i.flour.wanted
   when not after i.flour.done
   shows p_letter
   - You were asking for the flour. This came by post, and nobody has signed it.
+    remember told_letter
     remember heard_wanted
     tone formal
     alt: Now the flour. This is from somebody who knows you well.
       feel fear 1
       remember knows_well
+      remember told_letter
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
     tone formal
@@ -68,10 +72,12 @@ line i.flour.done
   when not after i.flour.wanted
   shows p_letter
   - Nothing yet, that I know of. This is about the flour, and nobody has signed it.
+    remember told_letter
     tone formal
     alt: It's you I'm asking about. This is from somebody who knows you well.
       feel fear 1
       remember knows_well
+      remember told_letter
   - It says you drew flour on five ration cards for families that don't exist.
     claim accused_of(daulo) = 5
     tone formal
@@ -116,7 +122,7 @@ line p.flour.plain
   - Ration cards! And I thought it was about the soup.
     show laughing
     tone warm
-    alt: Somebody's been telling tales.
+    alt: Somebody's been telling tales, and I'd like to know who.
       tone hard
       remember calls_lie
   - Say a man was hungry. A sensible man would stop at five.

@@ -10,6 +10,7 @@ line p.ebbin
   when not after p.ebbin
   when not after p.ebbin.mute
   - You're from the pump end of town, neighbour. You swallow your endings.
+    remember told_endings
     tone warm
     alt: Does she always sit that far back?
       remember sits_back

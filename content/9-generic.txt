@@ -1120,11 +1120,53 @@ beat i.back
   text The water stops. She puts the kettle on the stove, and looks at the clock before she looks at you.
   turns back
 
+# What he can see for himself and has not been told about.
+
+beat p.after_soup
+  by prisoner
+  when not remembers told_number
+  when turn <= 1
+  when mute < 1
+  does look_across
+  text He waits for the rest of it. There is generally something after the soup.
+
+beat p.bread_there
+  by prisoner
+  when after i.bread.fourteen or after i.bread.aunt or after i.bread.clerk or after i.bread.runoa or after i.bread.plain
+  when not remembers told_bread
+  when turn <= 8
+  when mute < 1
+  when not just voice
+  does eat
+  text He looks at the bread. Nobody says anything about it, so he takes some.
+
+beat p.no_introduction
+  by prisoner
+  when after i.flour or after i.flour.wanted or after i.flour.done
+  when not remembers told_letter
+  when just claim accused_of(daulo) = _ or just asked
+  when mute < 1
+  when turn <= 16
+  does look_paper
+  text He looks at the letter, and then at you. Nobody has introduced them.
+
+beat p.kettle_why
+  by prisoner
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when not remembers told_water
+  when not after p.bargain
+  when not after p.bargain.drawer
+  when not after p.bargain.free
+  when not after p.bargain.cold
+  when mute < 1
+  does look_across
+  text He watches her get up with the kettle, and looks to you for the reason.
+
 beat p.uncounted
   # He gave her a figure, and it has come back as none.
   by prisoner
   when after i.uncounted
-  when just tone mocking or just tone cold or just act coach
+  when just tone mocking
   does count
   text He holds up ten fingers, and then two. She is writing, and misses it.
 
@@ -1205,6 +1247,24 @@ beat p.home
   when turn <= 2
   does look_across
   text He looks at the door as if he were working out its weight.
+
+beat i.endings
+  by inspector
+  when remembers told_endings
+  does watch_mouth
+  text "Which endings?" she says, and looks at your mouth.
+
+beat i.cuffs
+  by inspector
+  when remembers told_ink
+  does glance
+  text She looks at your cuffs. They're clean.
+
+beat i.cat
+  by inspector
+  when remembers told_cat
+  does note
+  text She writes down the cat, and the time.
 
 beat i.no_hurry
   # "I'm in no hurry," you had him say. Very well.

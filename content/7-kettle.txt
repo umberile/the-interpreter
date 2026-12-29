@@ -179,7 +179,9 @@ line i.kettle
       remember shoes_kept
       tone cold
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -199,7 +201,9 @@ line i.kettle.drawer
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -221,7 +225,9 @@ line i.kettle.two
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 
@@ -241,7 +247,9 @@ line i.kettle.thumb
       remember shoes_promised
       tone gentle
   - They turn the water off at ten. I'll go and fill the kettle.
+    remember told_water
     alt: She's turning her back. You've got two minutes.
+      remember told_water
       act coach
       feel trust 1
 

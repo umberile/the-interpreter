@@ -34,6 +34,7 @@ line p.ninth
     alt: Me. I was on my own, and I kept the stove in.
       claim at_granary(clerk) = no
   - The cat was in till ten. I didn't ask her where she went.
+    remember told_cat
     claim left(cat) = 22:00
     tone warm
     alt: Nobody called. It was a filthy night.

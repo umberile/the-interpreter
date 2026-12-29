@@ -39,6 +39,9 @@ shared shoes
     only prisoner: remembers shoes_kept
   para She puts the shoes away in her drawer. He went up believing they were as good as across the line.
     only prisoner: remembers shoes_promised
+  para The shoes are in the post bag, for the thirtieth. He went up without knowing. You hadn't passed it on.
+    only after i.kettle
+    only not prisoner: told goes_across(bag) = birthday
   para She has tied a label to the shoes, for a girl in Pump Row. He had said they were his own.
     only inspector: told shoes_for(shoes) = neighbours_child
     only prisoner: said shoes_for(shoes) = daulo
