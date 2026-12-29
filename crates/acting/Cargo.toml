@@ -1,0 +1,15 @@
+[package]
+name = "interp_acting"
+description = "Turns the state of the night into movement: who looks where, what the hands do, how somebody sits."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+interp_sim = { path = "../sim" }
+interp_sound = { path = "../sound" }
+interp_stage = { path = "../stage" }
+glam = "0.30"
+
+[dev-dependencies]
+interp_gfx = { path = "../gfx" }

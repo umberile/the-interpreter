@@ -95,6 +95,23 @@ pub const ACTS: &[(&str, Act)] = &[
     ("accept", Act::Accept),
     ("apology", Act::Apology),
 ];
+/// Everything `does` may say: the table under "Behaviour" in docs/CONTENT.md. `interp_acting` plays them.
+#[rustfmt::skip]
+pub const GESTURES: &[&str] = &[
+    // with paper
+    "note", "reread", "folder", "slide", "fold", "pencil_down", "tap", "count",
+    // eyes
+    "glance", "stare", "watch_mouth", "look_across", "look_down", "look_window", "look_tape", "look_paper",
+    // body
+    "lean_in", "lean_back", "sit_up", "shift", "freeze", "shrug", "nod", "shake_head", "wince", "whisper",
+    // hands
+    "hide_hands", "open_hands", "point", "rub_knee", "touch_chin", "rub_eyes", "cover_face", "glasses", "warm_hands",
+    "push_away",
+    // table
+    "drink", "eat", "kettle", "pour", "tape",
+    // feeling
+    "smile", "laugh", "weep", "anger", "sigh",
+];
 pub const FEELS: &[(&str, Feel)] = &[
     ("trust", Feel::Trust),
     ("fear", Feel::Fear),

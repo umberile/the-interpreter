@@ -29,6 +29,15 @@ fn the_practice_scene_is_sound() {
 }
 
 #[test]
+fn an_unknown_gesture_is_a_fault() {
+    let (s, problems) = parse(&[("practice.txt", &PRACTICE.replace("does glance", "does somersault"))]);
+    assert!(problems.is_empty());
+    let r = check::check(&s);
+    assert_eq!(r.faults.len(), 1);
+    assert!(r.faults[0].to_string().contains("somersault"));
+}
+
+#[test]
 fn an_honest_night_raises_no_doubt() {
     let mut n = Night::new(script());
     while n.current.is_some() {
