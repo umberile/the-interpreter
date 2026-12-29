@@ -3,9 +3,11 @@
 //! `view gestures OUT.png him|her WORD...`  eight keys of each gesture in a row
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
 //! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
+//!   with `AT=word|item|text|doubt` FROM and TO are counted from there
 //! `view moods OUT.png`  the six states
 //! `view sits OUT.png him|her`  the seven ways to sit
 //! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
+//! `view table OUT.png [Name,x,z,turn,height...]`  what lies on the table
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! Set `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
 
@@ -15,6 +17,7 @@ use draw::*;
 use glam::*;
 use interp_acting::actor::*;
 use interp_acting::gestures::gesture;
+use interp_acting::laid::Push;
 use interp_acting::look::*;
 use interp_acting::measure;
 use interp_acting::rehearse::*;
@@ -55,7 +58,18 @@ fn run(who: Who, word: &str, sit: usize) -> (f32, Vec<(Pose, Vec<Thing>)>) {
     for n in 0..12 {
         a.step(n, &w);
     }
-    let s = a.scene(2.0, 0);
+    let mut s = a.scene(2.0);
+    // `slide:cup`, `slide:you` and `slide:water` move something that stands there; `count:4` shows four fingers.
+    let (word, how) = word.split_once(':').unwrap_or((word, ""));
+    s.number = how.parse().ok();
+    if ["cup", "you", "water"].contains(&how) {
+        use interp_stage::Thing::*;
+        let what = if (how == "water") != (who == Who::Prisoner) { Water } else { ChippedCup };
+        let from = interp_acting::laid::place(what);
+        let k = if who == Who::Prisoner { 1.0 } else { -1.0 };
+        let d = if how == "you" { vec3(4.5 * k, 0.0, 15.0) } else { vec3(3.0 * k, 0.0, 7.0) };
+        s.push = Push { what, from: Some(from), to: Mat4::from_translation(d) * from, under: None, stays: false };
+    }
     let score = gesture(word, &s).unwrap_or_else(|| panic!("no gesture {word}"));
     let len = score.len;
     a.play(12, Rank::Deed, score);
@@ -77,7 +91,7 @@ fn numbers(who: Who, words: &[String], sits: std::ops::Range<usize>) {
             for n in 0..12 {
                 a.step(n, &w);
             }
-            let s = a.scene(2.0, 0);
+            let s = a.scene(2.0);
             let score = gesture(word, &s).unwrap();
             let len = score.len;
             a.play(12, Rank::Deed, score);
@@ -156,7 +170,9 @@ fn script(seed: u64) -> Arc<Script> {
     };
     let list: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let (s, problems) = interp_sim::parse(&list);
-    assert!(problems.is_empty(), "{} problems", problems.len());
+    if let Some(p) = problems.first() {
+        panic!("{} problems, the first: {p:?}", problems.len());
+    }
     Arc::new(s)
 }
 
@@ -234,6 +250,16 @@ fn nights(count: u64) {
     }
 }
 
+/// Whether what is on now is what somebody is looking for: a word that is done, an item that is shown, some text, or
+/// `doubt`.
+fn is(night: &Night, i: usize, w: &str) -> bool {
+    match night.moments.get(i).map(|m| &m.what) {
+        Some(Event::Did { beat, text, .. }) => night.script().beats[*beat].does == w || w.len() > 6 && text.contains(w),
+        Some(Event::Shown { item, .. }) => night.script().items[*item].id == w,
+        Some(Event::Said { pieces, .. }) => pieces.iter().any(|p| w.len() > 6 && p.words.contains(w)),
+        _ => false,
+    }
+}
 fn main() {
     let arg: Vec<String> = std::env::args().skip(1).collect();
     let who = if arg.get(2).is_some_and(|a| a == "her") { Who::Inspector } else { Who::Prisoner };
@@ -257,10 +283,27 @@ fn main() {
         let hurry = num("HURRY", [0.0, 0.3, 1.0, 3.0][seed as usize / 5 % 4]);
         let voiced = std::env::var("VOICE").is_ok();
         let mut r = Rehearsal::new(script(seed), players::PLAYERS[seed as usize % 5], seed, hurry, voiced);
-        let items = r.night.script().items.clone();
         let mut cells = vec![];
         let (mut last, step) = (i64::MIN, num("STEP", 6.0) as i64);
-        while let Some(f) = r.next() {
+        // Not from the beginning but from where this word is done, this thing shown, or this feeling had.
+        let (mut from, mut to) = (from, to);
+        let mut waits = std::env::var("AT").ok();
+        loop {
+            if r.next().is_none() {
+                break;
+            }
+            let f = r.acting.last().unwrap();
+            if let Some(w) = &waits {
+                let nth = num("NTH", -1.0);
+                let doubt = w == "doubt" && r.acting.doubting().contains(&true);
+                let on = doubt || is(&r.night, r.moment, w) && (nth < 0.0 || nth as usize == r.moment);
+                if !on {
+                    continue;
+                }
+                println!("print {} is where {w} begins", f.print);
+                (from, to) = (f.print + from, f.print + to);
+                waits = None;
+            }
             if f.print == last || f.print < from || (f.print - from) % step != 0 {
                 continue;
             }
@@ -268,7 +311,7 @@ fn main() {
                 break;
             }
             last = f.print;
-            let seen = view::view(f, &items);
+            let seen = view::view(f);
             cells.push(v.draw(&seen, c));
             if std::env::var("SAY").is_ok() {
                 let a = r.acting.actors().unwrap();
@@ -293,6 +336,81 @@ fn main() {
         let (px, w, h) = sheet(&cells, c, num("COLS", 8.0) as u32, 3);
         interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
         return println!("{} pictures", cells.len());
+    }
+    if arg[0] == "find" {
+        // In which nights a word is done, and when.
+        for seed in 0..num("SEEDS", 40.0) as u64 {
+            let (mut night, mut d) = (Night::new(script(seed)), players::Dice::new(seed + 1));
+            while night.current.is_some() {
+                let c = players::choose(players::PLAYERS[seed as usize % 5], &night, &mut d);
+                night.choose(&c).unwrap();
+            }
+            for w in &arg[2..] {
+                let at: Vec<usize> = (0..night.moments.len()).filter(|i| is(&night, *i, w)).collect();
+                if !at.is_empty() {
+                    println!("{w:12} night {seed}: moments {at:?}");
+                }
+            }
+        }
+        return;
+    }
+    if arg[0] == "free" {
+        // How much room there is between resting arms, for something standing on the table: centimetres.
+        use interp_stage::rig::{Stick, hand_sticks};
+        let mut all: Vec<(usize, usize, Stick)> = vec![];
+        for (k, who) in [Who::Prisoner, Who::Inspector].into_iter().enumerate() {
+            for sit in 0..7 {
+                let mut a = Actor::new(who, 7, sit, &wish(who));
+                a.step(0, &wish(who));
+                for s in 0..2 {
+                    let j = a.p.spec.arm(&a.pose, s);
+                    let m = a.p.spec.hand_mat(&a.pose, s);
+                    let mut v: Vec<Stick> =
+                        hand_sticks(&a.p.spec.hand, &a.pose.arm[s].pose).iter().map(|x| x.moved(&m)).collect();
+                    v.push(Stick { a: j[1], b: j[2], ra: 5.5, rb: 4.0 });
+                    all.extend(v.into_iter().map(|x| (k, sit, x.moved(&a.p.spec.root))));
+                }
+            }
+        }
+        for z in (-14..=28).step_by(3) {
+            let row = (-20..=22).step_by(3).map(|x| {
+                let mut near = [(99.0f32, 0); 2];
+                for (k, sit, s) in &all {
+                    for y in [1.0, 4.0] {
+                        let d = s.to(vec3(x as f32, y, z as f32));
+                        if d < near[*k].0 {
+                            near[*k] = (d, *sit);
+                        }
+                    }
+                }
+                let n = if near[0].0 < near[1].0 { ("h", near[0]) } else { ("i", near[1]) };
+                format!("{:5.0}{}{}", n.1.0, n.0, n.1.1)
+            });
+            println!("z {z:3} {}", row.collect::<Vec<_>>().join(" "));
+        }
+        return println!("  x   {}", (-20..=22).step_by(3).map(|x| format!("{x:7}")).collect::<Vec<_>>().join(" "));
+    }
+    if arg[0] == "table" {
+        // The table with these on it, each `Name,x,z,turn,height`.
+        let c = cut([-26.0, 38.0, -12.0, 24.0], cell);
+        let rest = [Who::Prisoner, Who::Inspector].map(|who| {
+            let mut a = Actor::new(who, 7, sit, &wish(who));
+            a.step(0, &wish(who));
+            a.pose
+        });
+        let mut v = seen(rest, &[]);
+        for a in &arg[2..] {
+            let q: Vec<&str> = a.split(',').collect();
+            let t = interp_stage::Thing::ALL.into_iter().find(|t| format!("{t:?}") == q[0]).unwrap();
+            let n: Vec<f32> = q[1..].iter().map(|x| x.parse().unwrap()).collect();
+            let up = Mat4::from_translation(vec3(0.0, n.get(3).copied().unwrap_or(0.0), 0.0));
+            v.room.put_at(
+                t,
+                if n.is_empty() { t.place().at } else { up * interp_stage::Place::flat(n[0], n[1], n[2]).at },
+            );
+        }
+        let px = Press::new(c).draw(&v, c);
+        return interp_gfx::write_png(std::path::Path::new(&arg[1]), c.w, c.h, &px).unwrap();
     }
     if arg[0] == "moods" {
         // Each of the six for both of them, and what the simulation can make of them on top.

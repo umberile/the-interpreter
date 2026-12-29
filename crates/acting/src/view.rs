@@ -3,26 +3,7 @@
 use crate::night::Frame;
 use crate::things::{self, Kind};
 use glam::Mat4;
-use interp_sim::*;
 use interp_stage::{Hold, Place, Room, Thing, View};
-
-/// What the stage has for an item of the content files, by what it is called there.
-pub fn thing(item: &Item) -> Thing {
-    let title = item.title.to_lowercase();
-    let has = |w: &str| title.split(|c: char| !c.is_alphanumeric()).any(|t| t == w);
-    let list: [(&[&str], Thing); 9] = [
-        (&["note", "page", "statement"], Thing::Letter),
-        (&["receipt", "bill"], Thing::Receipt),
-        (&["slip", "form", "card"], Thing::Sheet),
-        (&["unsigned", "typed", "report", "order", "certificate"], Thing::Typed),
-        (&["letter"], Thing::Letter),
-        (&["tin", "lid"], Thing::Tin),
-        (&["shoes"], Thing::Shoes),
-        (&["soup", "bowl"], Thing::Soup),
-        (&["bread", "loaf"], Thing::Bread),
-    ];
-    list.iter().find(|(words, _)| words.iter().any(|w| has(w))).map(|l| l.1).unwrap_or(Thing::Sheet)
-}
 
 /// What the stage calls a thing that is handled.
 fn stage(kind: Kind) -> Thing {
@@ -61,8 +42,8 @@ pub fn put(r: &mut Room, moved: &[things::Thing]) {
     }
 }
 
-/// One print as the stage wants it. `items` are those of the script.
-pub fn view(f: &Frame, items: &[Item]) -> View {
+/// One print as the stage wants it.
+pub fn view(f: &Frame) -> View {
     let mut room = bare();
     room.minutes = f.clock;
     room.recording = f.tape;
@@ -70,8 +51,9 @@ pub fn view(f: &Frame, items: &[Item]) -> View {
     room.chin = f.ink;
     // A new page is empty.
     room.lines = f.lines % crate::room::PAD_LINES as f32;
-    for (item, at) in &f.papers {
-        room.put_at(items.get(*item).map(thing).unwrap_or(Thing::Sheet), *at);
+    (room.tower, room.steam, room.drift) = (f.tower, f.steam, f.drift);
+    for (thing, at) in &f.laid {
+        room.put_at(*thing, *at);
     }
     put(&mut room, &f.things);
     View { people: f.pose, holds: [[Hold::Nothing; 2]; 2], room }

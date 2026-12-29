@@ -6,6 +6,7 @@ use crate::body::Solid;
 use crate::dice::Dice;
 use crate::gestures::{Scene, gesture};
 use crate::hold::*;
+use crate::laid::Push;
 use crate::limb::{Limb, Order, step};
 use crate::look::Look;
 use crate::room;
@@ -291,7 +292,9 @@ impl Actor {
     }
     /// Make an end of what is in the hands. True while something still is.
     fn put_away(&mut self, print: i64, veiled: bool) -> bool {
-        let holding = self.held.iter().any(|h| h.kind != Kind::Sheet || self.brought.is_empty());
+        let cup = |k: Kind| matches!(k, Kind::CupHers | Kind::CupHis);
+        let holding = self.held.iter().any(|h| h.kind != Kind::Sheet || self.brought.is_empty())
+            || self.brought.iter().any(|b| cup(b.0));
         let mut busy = false;
         for p in self.plays.iter_mut().filter(|p| p.gone.is_none() && (!veiled || p.score.veiled)) {
             let Some(away) = p.score.away else {
@@ -342,6 +345,11 @@ impl Actor {
     pub fn busy(&self, rank: Rank) -> bool {
         self.plays.iter().any(|p| p.rank >= rank && p.gone.is_none())
     }
+    /// This word is being played, or will be as soon as the hands are free.
+    pub fn doing(&self, word: &str) -> bool {
+        self.plays.iter().any(|p| p.gone.is_none() && p.score.name == word)
+            || self.waiting.as_ref().is_some_and(|w| w.0 == word)
+    }
     /// What is being played, for reports: rank and time.
     pub fn playing(&self) -> Vec<String> {
         let name = |p: &Play| {
@@ -359,8 +367,9 @@ impl Actor {
     pub fn at_rest(&self) -> bool {
         self.limbs.iter().all(|l| !l.moving())
     }
-    pub fn scene(&mut self, lines: f32, papers: usize) -> Scene {
-        Scene { who: self.p.who, pencil: self.pencil, lines, papers, stays: true, take: self.dice.next() }
+    pub fn scene(&mut self, lines: f32) -> Scene {
+        let push = Push { stays: true, ..Push::default() };
+        Scene { who: self.p.who, pencil: self.pencil, lines, push, number: None, take: self.dice.next() }
     }
     /// The face, in the room.
     pub fn face(&self) -> Vec3 {
@@ -375,7 +384,7 @@ impl Actor {
             At::Mouth => room::YOUR_MOUTH,
             At::Spot(p) => self.p.flip(p),
             At::Tape => room::tape_light(),
-            At::Window => room::WINDOW,
+            At::Window => room::window(self.p.who),
             At::Paper => w.paper,
             At::Hands => {
                 let busy = |s: usize| self.orders[s].is_some();
@@ -718,9 +727,17 @@ impl Actor {
                 if let Some(h) = self.held.iter().find(|h| h.kind == kind).cloned() {
                     let m = self.carried(&h);
                     self.held.retain(|h| h.kind != kind);
-                    // A sheet stays where it was put; what has a place of its own goes back to it.
+                    self.brought.retain(|b| b.0 != kind);
+                    // A sheet stays where it was put, and so does a cup that was moved; what has a place of its
+                    // own and is as good as there goes back to it.
+                    let cup = matches!(kind, Kind::CupHers | Kind::CupHis);
+                    let off = m.w_axis.truncate() - home(kind).w_axis.truncate();
                     if kind == Kind::Sheet {
                         self.bring(kind, m);
+                    } else if cup && off.length() > 2.5 {
+                        let (_, q, at) = m.to_scale_rotation_translation();
+                        let turn = Mat4::from_rotation_y(q.to_euler(glam::EulerRot::YXZ).0);
+                        self.bring(kind, Mat4::from_translation(at * vec3(1.0, 0.0, 1.0)) * turn);
                     }
                 }
             }

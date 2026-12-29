@@ -3,6 +3,7 @@
 
 use interp_acting::actor::{Actor, Rank, STEP, Wish};
 use interp_acting::gestures::{Scene, gesture};
+use interp_acting::laid::Push;
 use interp_acting::look::{Look, Mood, mood};
 use interp_acting::measure::measure;
 use interp_acting::rehearse::{Rehearsal, everything};
@@ -36,8 +37,14 @@ fn film(text: &str, seed: u64, hurry: f32) -> Vec<(i64, [Pose; 2])> {
 fn everybody_knows_every_word() {
     for who in [Who::Prisoner, Who::Inspector] {
         for pencil in [false, true] {
-            let s =
-                Scene { who, pencil: pencil && who == Who::Inspector, lines: 2.4, papers: 1, stays: pencil, take: 5 };
+            let s = Scene {
+                who,
+                pencil: pencil && who == Who::Inspector,
+                lines: 2.4,
+                push: Push::default(),
+                number: None,
+                take: 5,
+            };
             for w in GESTURES {
                 let g = gesture(w, &s).unwrap_or_else(|| panic!("{w}"));
                 assert!(g.len > 0.4 && g.len < 9.0, "{w} takes {}", g.len);
@@ -202,11 +209,15 @@ fn a_picture_of_two_people_waiting_is_mostly_still() {
     let night = Night::new(script(PRACTICE));
     let mut a = Acting::new(9);
     let (mut still, mut run, mut pauses) = (0, 0, 0);
+    let mut was = None;
     let all = 12 * 120;
     for n in 0..all {
         let t = n as f64 / 12.0 + 0.01;
         let f = a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t);
-        run = if f.changed { 0 } else { run + 1 };
+        // The steam goes its own way.
+        let same = was.as_ref().is_some_and(|w| *w == (f.pose, f.things.clone()));
+        was = Some((f.pose, f.things.clone()));
+        run = if same { run + 1 } else { 0 };
         still += (run > 0) as i32;
         pauses += (run == 9) as i32;
     }
@@ -376,7 +387,7 @@ fn a_glance_begins_with_the_eyes() {
             a.step(n, &w);
         }
         let before = a.pose;
-        let s = a.scene(0.0, 0);
+        let s = a.scene(0.0);
         a.play(20, Rank::Answer, gesture("stare", &s).unwrap());
         a.step(20, &w);
         let (eyes, head) = ((a.pose.gaze[0] - before.gaze[0]).abs(), (a.pose.yaw - before.yaw).abs());
@@ -408,7 +419,6 @@ fn feelings_change_the_body() {
 /// A paper that is pushed across is in a hand until it lies where the room keeps it, and there is only one of it.
 #[test]
 fn a_paper_lands_where_it_stays() {
-    use interp_acting::things::Kind;
     // One with the word for it, one without.
     let text = format!(
         "{PRACTICE}\npaper letter \"a letter\"\n  known prisoner\n  - Monday.\n    claim where(tam, monday) = mill\n\n\
@@ -418,28 +428,105 @@ fn a_paper_lands_where_it_stays() {
     let mut landed = 0;
     for seed in 0..8 {
         let mut r = Rehearsal::new(script(&text), PLAYERS[seed as usize % 5], seed, 0.0, false);
-        let mut before: Option<(Vec<(usize, glam::Mat4)>, Vec<glam::Mat4>)> = None;
+        let mut before: Vec<(interp_stage::Thing, glam::Mat4)> = vec![];
+        let mut moving = 0;
         while let Some(f) = r.next() {
-            let sheets: Vec<_> = f.things.iter().filter(|t| t.kind == Kind::Sheet).map(|t| t.at).collect();
-            if let Some((papers, held)) = &before {
-                assert!(papers.iter().all(|p| f.papers.contains(p)), "night {seed}: a paper is gone");
-                for (_, at) in f.papers.iter().filter(|p| !papers.contains(p)) {
-                    // It may be turned end for end: nobody can see that.
-                    let corners = [glam::vec3(-7.0, 0.0, 5.0), glam::vec3(7.0, 0.0, 5.0)];
-                    let far = |a: &glam::Mat4, s: f32| {
-                        let gap = |c: glam::Vec3| a.transform_point3(c * s).distance(at.transform_point3(c));
-                        gap(corners[0]).max(gap(corners[1]))
-                    };
-                    let jump = held.iter().map(|a| far(a, 1.0).min(far(a, -1.0))).fold(99.0, f32::min);
-                    assert!(jump < 0.6, "night {seed}: a paper jumps {jump:.1}");
-                    assert!(sheets.len() < held.len(), "night {seed}: a paper is there twice");
-                    landed += 1;
+            for (t, at) in &before {
+                let Some((_, now)) = f.laid.iter().find(|l| l.0 == *t) else {
+                    panic!("night {seed}: {t:?} is gone");
+                };
+                let jump = [glam::vec3(-7.0, 0.0, 5.0), glam::vec3(7.0, 0.0, 5.0)]
+                    .map(|c| now.transform_point3(c).distance(at.transform_point3(c)));
+                let jump = jump[0].max(jump[1]);
+                let (a, b) = (at.w_axis, now.w_axis);
+                assert!(jump < 14.0, "night {seed} print {}: {t:?} jumps {jump:.1} from {a:.1} to {b:.1}", f.print);
+                if jump > 0.0 {
+                    moving = 1;
+                } else {
+                    landed += moving;
+                    moving = 0;
                 }
             }
-            before = Some((f.papers.clone(), sheets));
+            before = f.laid.clone();
+        }
+        for (t, at) in before {
+            assert_eq!(at, interp_acting::laid::place(t), "night {seed}: {t:?} is not where it belongs");
         }
     }
-    assert!(landed >= 16, "only {landed} papers");
+    assert!(landed >= 16, "only {landed} things");
+}
+
+/// Everything the game does with the one way in.
+#[test]
+fn it_can_be_paused_left_and_opened_again() {
+    let mut night = Night::new(script(&everything(PRACTICE, 3)));
+    let mut d = players::Dice::new(8);
+    while night.current.is_some() && night.moments.len() < 60 {
+        let c = players::choose(PLAYERS[1], &night, &mut d);
+        night.choose(&c).unwrap();
+    }
+    let now = |moment: usize, since: f32| Now { night: &night, moment, since, speech: None };
+    let fresh = |moment: usize, since: f32| Acting::new(4).view(&now(moment, since)).clone();
+    let mut a = Acting::new(4);
+    // It goes on by itself, and while the time stands still nothing moves.
+    let mut seen = vec![];
+    for n in 0..80 {
+        let v = a.view(&now(3, n as f32 / 30.0)).clone();
+        assert_eq!(v, *a.view(&now(3, n as f32 / 30.0)), "it moves during a pause");
+        if seen.last() != Some(&v) {
+            seen.push(v);
+        }
+    }
+    assert!((10..=34).contains(&seen.len()), "{} pictures in 2.7 s", seen.len());
+    // Clicking on, one after the other: nobody jumps.
+    let mut was = a.view(&now(3, 2.7)).clone();
+    for m in 4..14 {
+        for n in 0..6 {
+            let v = a.view(&now(m, n as f32 / 12.0)).clone();
+            for k in 0..2 {
+                let far = (0..2).map(|s| v.people[k].arm[s].wrist.distance(was.people[k].arm[s].wrist));
+                assert!(far.fold(0.0, f32::max) < 12.6, "a hand jumps in moment {m}");
+            }
+            was = v;
+        }
+    }
+    // Far ahead, back, and to where the player has to choose: the same as if it had been opened there.
+    for (m, t) in [(50, 0.0), (7, 0.4), (night.moments.len(), 3.0), (7, 0.4), (7, 0.1)] {
+        assert_eq!(*a.view(&now(m, t)), fresh(m, t), "moment {m} does not open the same way twice");
+    }
+    // Another night with as many moments: nobody has to say so.
+    let mut other = Night::new(script(&everything(PRACTICE, 3)));
+    let mut d = players::Dice::new(21);
+    while other.current.is_some() && other.moments.len() < 60 {
+        let c = players::choose(PLAYERS[3], &other, &mut d);
+        other.choose(&c).unwrap();
+    }
+    let then = Now { night: &other, moment: 40, since: 1.0, speech: None };
+    a.view(&now(40, 0.5));
+    assert_eq!(*a.view(&then), *Acting::new(4).view(&then));
+    // Nonsense for a time or a number does no harm.
+    a.view(&now(9999, f32::NAN));
+    a.view(&now(9999, -4.0));
+    a.view(&now(9999, 1e9));
+    let v = a.view(&now(9999, 1e9 + 1000.0));
+    assert!(v.people.iter().all(|p| p.yaw.is_finite()));
+}
+
+/// The same things lie on the table whether somebody watched them come or not.
+#[test]
+fn a_table_is_laid_the_same_way_for_those_who_come_late() {
+    let text = format!("{PRACTICE}\nbeat x.one\n  by inspector\n  does slide\n  text .\n  shows report\n");
+    let mut r = Rehearsal::new(script(&everything(&text, 2)), PLAYERS[0], 5, 0.4, false);
+    while r.next().is_some() {}
+    let end = Now { night: &r.night, moment: r.night.moments.len(), since: 9.0, speech: None };
+    let late = Acting::new(5).view(&end).clone();
+    let last = r.acting.last().unwrap();
+    assert!(!last.laid.is_empty());
+    for (t, at) in &last.laid {
+        assert_eq!(late.room.things[*t as usize].map(|p| p.at), Some(*at), "{t:?}");
+    }
+    assert_eq!(late.room.lines, last.lines % 8.0);
+    assert_eq!((late.room.minutes, late.room.recording), (last.clock, last.tape));
 }
 
 /// Fingers get to what they are there for.
@@ -461,7 +548,7 @@ fn hands_reach_what_they_touch() {
         for n in 0..10 {
             a.step(n, &w);
         }
-        let s = a.scene(2.0, 0);
+        let s = a.scene(2.0);
         a.perform(10, word, &s);
         let mut near = f32::MAX;
         for n in 10..90 {

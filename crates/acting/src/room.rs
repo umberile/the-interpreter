@@ -8,8 +8,10 @@ use interp_sim::Who;
 /// Between your eyes, and your mouth: you sit behind the camera.
 pub const YOU: Vec3 = vec3(0.0, 42.0, 168.0);
 pub const YOUR_MOUTH: Vec3 = vec3(0.0, 35.0, 166.0);
-/// High on the wall to the left of your chair. Nobody sees it, but they look at it.
-pub const WINDOW: Vec3 = vec3(-150.0, 62.0, 60.0);
+/// The window. He would have to turn his back to you to see it: he looks out to the same side, past you.
+pub fn window(who: Who) -> Vec3 {
+    if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 60.0) }
+}
 /// The rim of the hanging lamp, and the middle of its shade.
 pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
 pub const LAMP_RADIUS: f32 = 9.3;
@@ -54,23 +56,14 @@ pub fn tape_light() -> Vec3 {
 pub fn tape_knob() -> Vec3 {
     recorder().transform_point3(vec3(-6.6, 3.6, 9.0))
 }
-/// The sheet she writes on. Its own x runs down the page (towards her), its z from the end of a line to the
-/// beginning, y out of the paper.
-pub fn pad() -> Mat4 {
-    let f = Mat4::from_translation(vec3(24.0, 0.0, 10.0)) * Mat4::from_rotation_y(0.30);
-    let open = f * Mat4::from_translation(vec3(-10.5, 0.9, 0.0)) * Mat4::from_rotation_z(0.05);
-    open * Mat4::from_translation(vec3(11.4, 0.2, -0.9)) * Mat4::from_rotation_y(-0.10)
-}
+/// The sheet she writes on, the folder under it, and the kettle, as the stage has them.
+pub use interp_stage::room::{KETTLE, folder, pad};
 pub const PAD_LINES: usize = 8;
 const LINE: f32 = 1.5;
 /// Where the pencil is after `lines` lines, on a sheet that takes `PAD_LINES` of them.
 pub fn pad_at(lines: f32) -> Vec3 {
     let l = lines.rem_euclid(PAD_LINES as f32);
     pad().transform_point3(vec3(-6.2 + LINE * l.floor(), 0.05, 4.6 - 9.0 * l.fract()))
-}
-/// The folder under the sheet, closed. Its own x is the long side; it opens along the edge far from you.
-pub fn folder() -> Mat4 {
-    Mat4::from_translation(vec3(24.0, 0.3, 10.0)) * Mat4::from_rotation_y(0.30)
 }
 pub const FOLDER_HALF: Vec3 = vec3(10.5, 0.4, 7.4);
 
@@ -82,9 +75,6 @@ pub fn cup(who: Who) -> Vec3 {
 pub fn cup_size(who: Who) -> (f32, f32) {
     if who == Who::Inspector { (3.4, 7.0) } else { (2.6, 8.8) }
 }
-pub const PLATE: Vec3 = vec3(-3.0, 0.0, 6.0);
-/// The kettle on the stove against the wall behind her, by the middle of its handle.
-pub const KETTLE: Vec3 = vec3(72.0, 36.0, -44.0);
 /// The end of its spout, from there, when it stands: the spout points along its own +x.
 pub const SPOUT: Vec3 = vec3(11.8, -5.9, 0.0);
 /// How far it is tipped to pour, in radians: until the spout runs down.
@@ -116,12 +106,6 @@ pub fn floor(p: Vec3) -> f32 {
     let q = folder().inverse().transform_point3(p);
     if q.x.abs() < FOLDER_HALF.x && q.z.abs() < FOLDER_HALF.z { 0.85 + (q.x + FOLDER_HALF.x) * 0.05 } else { 0.0 }
 }
-/// Papers and pictures put on the table, in the order they come: the first ones go where all can see them.
-pub fn paper(n: usize) -> Mat4 {
-    let (x, z, a) = [(1.0, 9.0, -0.22), (-6.0, 1.0, 0.18), (5.0, 17.0, 0.10), (-4.0, 22.0, -0.12)][n % 4];
-    Mat4::from_translation(vec3(x, 0.15 + 0.06 * n as f32, z)) * Mat4::from_rotation_y(a)
-}
-
 /// The same place for the person on the left, and back.
 pub fn turned(p: Vec3) -> Vec3 {
     vec3(-p.x, p.y, p.z)
