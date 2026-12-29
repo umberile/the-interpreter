@@ -716,7 +716,8 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             .eyes_free(2.05)
             .body(2.0, 0.55, Z),
         "look_window" => Score::new(3.0)
-            .eyes(0.0, At::Window, 0.9)
+            // His head stops short of it and the eyes go on, or there is no face left to see.
+            .eyes(0.0, At::Window, s.pick(0.6, 0.9))
             .body(
                 0.1,
                 0.6,

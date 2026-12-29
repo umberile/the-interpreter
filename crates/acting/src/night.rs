@@ -101,7 +101,7 @@ struct Part {
 impl Part {
     /// The first print at which something new may begin.
     fn ready(&self, print: i64) -> i64 {
-        let after = self.doubt.map(|d| d.0.min(print) + BEAT).unwrap_or(i64::MIN);
+        let after = self.doubt.map(|d| d.0.min(print + AFTER) + BEAT).unwrap_or(i64::MIN);
         print.max(self.free).max(after)
     }
 }
@@ -116,6 +116,8 @@ struct Sliding {
 }
 /// How long somebody who doubts you does nothing else, in prints: long enough for a head to come round and be seen.
 const BEAT: i64 = 14;
+/// Two people who doubt you do not do it like one: the one you did not speak to is that many prints behind.
+const AFTER: i64 = 5;
 /// How long it is on its way, in prints, once it can be seen.
 const SLIDE: f32 = 13.0;
 /// A line being written.
@@ -388,6 +390,7 @@ impl Acting {
         self.waiting = i >= night.moments.len();
         let mut parts = self.parts.take().unwrap();
         // The words before are over, whether or not they were finished.
+        let first = parts.iter().filter_map(|p| p.doubt).map(|d| d.0).min();
         for p in &mut parts {
             if p.line.take().is_some() {
                 p.actor.stop(print, Rank::Talk);
@@ -397,7 +400,8 @@ impl Acting {
                 d.0 = d.0.min(print + 1);
             }
             if let Some(d) = &mut p.doubt {
-                d.0 = d.0.min(print);
+                let behind = first.filter(|f| *f < d.0).map_or(0, |_| AFTER);
+                d.0 = d.0.min(print + behind);
             }
         }
         self.seconds = 0.0;
@@ -665,6 +669,10 @@ impl Acting {
             } else if j == k && !past && p.dice.chance(0.45) {
                 p.due.push((at, Score::new(0.8).body(0.0, 0.2, l_nod(4.0)).body(0.25, 0.35, Z)));
             }
+        }
+        // First the one it was said to. What the other one makes of it is a second thing to see.
+        if parts.iter().all(|p| p.doubt.is_some()) {
+            parts[1 - k].doubt.as_mut().unwrap().0 += AFTER;
         }
     }
 
@@ -1042,13 +1050,15 @@ fn puzzled() -> Score {
 pub fn suspicion(who: Who, k: f32) -> Score {
     let d = mood(who, Mood::Doubt).less(&mood(who, Mood::Patience));
     // The side towards the lamp is the one that is seen: there the brow goes up, and the eye under it is open.
+    // His brows are heavier: as high as hers there would be more brow than eye.
+    let (inner, outer, lid) = if who == Who::Prisoner { (0.05, 1.0, 0.3) } else { (0.4, 1.7, 0.35) };
     let d = Look {
         press: d.press.max(0.3),
         jaw: 0.0,
-        brow_in: [0.4, -1.1],
+        brow_in: [inner, -1.1],
         frown: 0.1,
-        brow_out: [1.9, -0.8],
-        lid: [0.35, -0.35],
+        brow_out: [outer, -0.8],
+        lid: [lid, -0.35],
         lower: [0.0, -0.3],
         corner: [-0.9, 0.3],
         ..d

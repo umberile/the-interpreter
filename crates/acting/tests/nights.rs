@@ -435,7 +435,9 @@ fn doubt_is_seen_before_anything_else() {
             }
             last = f.print;
             let turned = [-f.pose[0].yaw > 14.0, f.pose[1].yaw > 14.0];
-            for (k, on) in r.acting.doubting().into_iter().enumerate() {
+            let on = r.acting.doubting();
+            assert!(!(on == [true; 2] && now == [None; 2]), "night {seed}, print {last}: both at once, like twins");
+            for (k, on) in on.into_iter().enumerate() {
                 let a = r.acting.actors().unwrap()[k];
                 match (&mut now[k], on) {
                     (Some((_, n)), true) => *n += turned[k] as u32,

@@ -10,7 +10,7 @@ pub const YOU: Vec3 = vec3(0.0, 42.0, 168.0);
 pub const YOUR_MOUTH: Vec3 = vec3(0.0, 35.0, 166.0);
 /// The window. He would have to turn his back to you to see it: he looks out to the same side, past you.
 pub fn window(who: Who) -> Vec3 {
-    if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 60.0) }
+    if who == Who::Inspector { interp_stage::room::WINDOW } else { vec3(-150.0, 62.0, 108.0) }
 }
 /// The rim of the hanging lamp, and the middle of its shade.
 pub const LAMP: Vec3 = vec3(1.5, 46.5, 6.0);
