@@ -222,9 +222,13 @@ pub struct Helper {
 fn attempt(make: &mut Make, fresh: &dyn Fn() -> Make, view: Box<View>, old: Made) -> Answer {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(view, old))).map_err(|e| {
         *make = fresh();
-        let text = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string()));
-        text.unwrap_or("for an unknown reason".into())
+        reason(&*e)
     })
+}
+/// What a thread said when it stopped.
+pub(crate) fn reason(e: &(dyn std::any::Any + Send)) -> String {
+    let text = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string()));
+    text.unwrap_or("for an unknown reason".into())
 }
 impl Helper {
     pub fn new(m: Arc<Model>) -> Helper {
@@ -337,7 +341,7 @@ impl Model {
 /// The people being sculpted on threads of their own. `Stage::start` does this and the rest of the setting up.
 pub struct Sculpting {
     meter: Arc<Meter>,
-    job: std::thread::JoinHandle<Model>,
+    job: Result<std::thread::JoinHandle<Model>, Arc<Model>>,
 }
 impl Sculpting {
     pub fn start() -> Sculpting {
@@ -347,7 +351,13 @@ impl Sculpting {
             .name("sculptor".into())
             .spawn(move || Model::sculpt(&m))
             .expect("could not start a thread");
-        Sculpting { meter, job }
+        Sculpting { meter, job: Ok(job) }
+    }
+    /// They are there already.
+    pub fn done(people: Arc<Model>) -> Sculpting {
+        let meter = Meter::default();
+        meter.add(Meter::ALL);
+        Sculpting { meter: Arc::new(meter), job: Err(people) }
     }
     pub(crate) fn meter(&self) -> Arc<Meter> {
         self.meter.clone()
@@ -357,11 +367,17 @@ impl Sculpting {
         if self.ready() { 1.0 } else { self.meter.get().min(0.99) }
     }
     pub fn ready(&self) -> bool {
-        self.job.is_finished()
+        self.job.as_ref().map_or(true, |j| j.is_finished())
     }
     /// The finished people; waits if they are not finished.
     pub fn finish(self) -> Arc<Model> {
-        Arc::new(self.job.join().expect("the sculptor stopped"))
+        match self.job {
+            Err(people) => people,
+            Ok(job) => match job.join() {
+                Ok(m) => Arc::new(m),
+                Err(e) => panic!("the sculptor stopped: {}", reason(&*e)),
+            },
+        }
     }
 }
 

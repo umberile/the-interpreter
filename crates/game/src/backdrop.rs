@@ -6,15 +6,13 @@
 //! up for the next one.
 
 use crate::room::Scene;
+use crate::system::note;
 use interp_acting::{Acting, Now, Speech};
 use interp_gfx::wgpu::{TextureFormat, TextureView};
 use interp_gfx::*;
-use interp_stage::{Detail, LOWER, Loading, Stage};
-use std::sync::atomic::{AtomicBool, Ordering};
+use interp_stage::{Detail, LOWER, Loading, Model, Sculpting, Stage};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-/// The room is being set up. If that fails, the night goes on in words, and nobody has to be told in a box.
-pub static SETTING_UP: AtomicBool = AtomicBool::new(false);
 
 /// Prints in a second.
 const PRINTS: f32 = 12.0;
@@ -36,10 +34,22 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    pub fn new(gpu: &Gpu, format: TextureFormat, size: (u32, u32), detail: Detail) -> Backdrop {
-        SETTING_UP.store(true, Ordering::Relaxed);
-        let press = Press::Loading(Stage::start(gpu, &[format], size, LOWER, detail));
+    /// `cast` is the two of them, if they have been sculpted before.
+    pub fn new(
+        gpu: &Gpu,
+        format: TextureFormat,
+        size: (u32, u32),
+        detail: Detail,
+        cast: Option<Arc<Model>>,
+    ) -> Backdrop {
+        let sculpting = cast.map_or_else(Sculpting::start, Sculpting::done);
+        let press = Press::Loading(Stage::start_with(gpu, &[format], size, LOWER, detail, sculpting));
         Backdrop { press, acting: None, format, due: None }
+    }
+
+    /// All that can be used again when everything on the graphics card is lost.
+    pub fn cast(self) -> Option<Arc<Model>> {
+        if let Press::Ready(s) = self.press { Some(s.model().clone()) } else { None }
     }
 
     /// How far it is with getting ready, 0 to 1. Nothing if there will never be a picture.
@@ -49,11 +59,10 @@ impl Backdrop {
                 return Some(l.progress());
             }
             let Press::Loading(l) = std::mem::replace(&mut self.press, Press::Broken) else { unreachable!() };
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| l.finish())) {
+            match l.result() {
                 Ok(s) => self.press = Press::Ready(Box::new(s)),
-                Err(_) => eprintln!("the room could not be set up"),
+                Err(why) => note(&format!("the room could not be set up: {why}")),
             }
-            SETTING_UP.store(false, Ordering::Relaxed);
         }
         matches!(self.press, Press::Ready(_)).then_some(1.0)
     }
@@ -86,7 +95,7 @@ impl Backdrop {
             stage.work(gpu);
         }
         if let Some(t) = stage.trouble.take() {
-            eprintln!("the press: {t}");
+            note(&format!("the press: {t}"));
         }
         let g = scene.glance;
         stage.show(gpu, to, self.format, [g.0, g.1], scene.veil);

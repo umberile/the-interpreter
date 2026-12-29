@@ -395,7 +395,6 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
 }
 
 /// The player leaves the table: whoever talks stops, the recorder too, and nobody lets the water run.
-#[allow(dead_code, reason = "the page is changed after this")]
 pub fn leave(cues: &mut Vec<Cue>) {
     cues.push(Cue::Hush);
     cues.push(Cue::Tape(false));

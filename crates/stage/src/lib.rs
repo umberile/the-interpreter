@@ -125,7 +125,11 @@ impl Loading {
     }
     /// The finished stage; waits if it is not finished.
     pub fn finish(self) -> Stage {
-        self.job.join().expect("the stage could not be set up")
+        self.result().unwrap_or_else(|e| panic!("the stage could not be set up: {e}"))
+    }
+    /// The same, or why there is none.
+    pub fn result(self) -> Result<Stage, String> {
+        self.job.join().map_err(|e| work::reason(&*e))
     }
 }
 
@@ -169,6 +173,17 @@ impl Stage {
     /// Do everything slow on another thread: sculpt the people, compile the press for windows of these formats, get
     /// plates for this size and quality, and find out how fast this machine prints.
     pub fn start(gpu: &Gpu, formats: &[wgpu::TextureFormat], size: (u32, u32), lower: f32, detail: Detail) -> Loading {
+        Stage::start_with(gpu, formats, size, lower, detail, Sculpting::start())
+    }
+    /// The same with people who are being sculpted, or who are there already: `Sculpting::done`.
+    pub fn start_with(
+        gpu: &Gpu,
+        formats: &[wgpu::TextureFormat],
+        size: (u32, u32),
+        lower: f32,
+        detail: Detail,
+        sculpting: Sculpting,
+    ) -> Loading {
         // these are handles: both threads use the same graphics card
         let gpu = Gpu {
             instance: gpu.instance.clone(),
@@ -176,7 +191,7 @@ impl Stage {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
         };
-        let (formats, sculpting) = (formats.to_vec(), Sculpting::start());
+        let formats = formats.to_vec();
         let meter = sculpting.meter();
         let job = std::thread::Builder::new()
             .name("stage".into())

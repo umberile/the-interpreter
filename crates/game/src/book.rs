@@ -190,14 +190,8 @@ fn leaf(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize, out: bool, last: 
     done
 }
 
-/// Turning pages. Returns true when the last one has been read and turned.
-pub fn turn(ui: &mut Ui, at: Rect, page: &mut usize, pages: usize) -> bool {
-    leaf(ui, at, page, pages, false, "Sit down") == Turned::On
-}
-
 /// The introduction. `waiting` is the time on the clock of a night that was left and not finished: whoever
 /// begins another loses it, and has to know that before.
-#[allow(dead_code, reason = "the window is changed after this")]
 pub fn introduction(ui: &mut Ui, title: &str, paras: &[&str], page: &mut usize, waiting: Option<i32>) -> Turned {
     let note = waiting.map(|t| {
         let t = format!("You left a night at {}. It is gone as soon as you say something in this one.", clock_text(t));
@@ -242,7 +236,6 @@ pub struct Turning {
 
 impl Account {
     /// It plays the night to its end some sixty times: a twentieth of a second. Once is enough.
-    #[allow(dead_code, reason = "the window is changed after this")]
     pub fn of(night: &Night) -> Account {
         let mut out = Account { same: 0, changed: 0, left_out: 0, added: 0, whispers: 0, turned: None };
         let script = night.script();
@@ -357,7 +350,6 @@ pub enum After {
 
 /// How a night ends, and on the last page what you had to do with it and what can be done now. There nothing
 /// is chosen until somebody chooses: the hand that hurried them along may still be on the key.
-#[allow(dead_code, reason = "the window is changed after this")]
 pub fn ending(ui: &mut Ui, night: &Night, account: &Account, page: &mut usize, cursor: &mut Cursor) -> After {
     let title = night.ending.and_then(|e| night.script().endings.get(e)).map_or("", |e| e.title.as_str());
     let pages = Pages::set(ui, title, &night.ending_text());
@@ -478,7 +470,6 @@ fn reckoning(ui: &mut Ui, account: &Account, page: &mut usize, cursor: &mut Curs
 }
 
 /// On the title page: in how many ways a night has ended so far, of how many. Nothing before the first.
-#[allow(dead_code, reason = "the window is changed after this")]
 pub fn ways(ui: &mut Ui, seen: usize, all: usize, y: f32) {
     if seen == 0 || all == 0 {
         return;
@@ -568,7 +559,6 @@ fn lamp(ui: &mut Ui, x: f32, y: f32, f: f32) {
 }
 
 /// Below the settings, when they are not going to be there the next time. `why` is what the system said.
-#[allow(dead_code, reason = "the window is changed after this")]
 pub fn settings_not_kept(ui: &mut Ui, why: &str) {
     let size = ui.u;
     ui.u = ui.small();
