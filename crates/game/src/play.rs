@@ -6,7 +6,7 @@ use crate::ui::*;
 use crate::voices::{self, Cue, Saying};
 use interp_gfx::*;
 use interp_sim::*;
-use interp_sound::{MOUTHS, Noises, RATE, Track};
+use interp_sound::{MOUTHS, Noises};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -77,8 +77,9 @@ pub struct Play {
     pub(crate) notes: Option<([u32; 6], Rc<Vec<crate::sheets::Entry>>)>,
     /// Where the choices stood last, one after another.
     pub(crate) places: Vec<(f32, f32)>,
-    /// How long it takes to say something, by who says it and what. Found once, because it has to be said for that.
-    takes: RefCell<HashMap<(Who, Who, String), f32>>,
+    /// How long it takes to say a line, by which one it is and your picks. Found once, because it has to be said
+    /// for that.
+    takes: RefCell<HashMap<(u32, Option<Vec<Pick>>), f32>>,
     /// Where the buttons that are always there were: a click on them does not hurry anybody.
     pub(crate) links: Rect,
     /// Where the clock and the word beside the light end.
@@ -108,8 +109,6 @@ pub const MEANT: f32 = 1.2;
 const NOTICED: f32 = 0.7;
 /// Seconds that they do it before the page says so: first the eyes, then the words.
 const NOTE: f32 = 0.35;
-/// Seconds until her hand is at the key of the recorder.
-const KEY: f32 = 0.67;
 /// Seconds of your own voice before it goes under: for what is passed on word for word, at the beginning and
 /// after words of your own, and for those.
 const HUM: (f32, f32) = (1.1, 0.5);
@@ -400,37 +399,33 @@ impl Play {
         if self.look == Look::Room { t } else { t * 0.5 }
     }
 
-    /// How long it takes somebody to say this, as it is heard. Your own words are for the one who did not say
-    /// what they are made of.
-    pub(crate) fn takes(&self, by: Who, words: &Live) -> f32 {
-        let by_beats = words.beats as f32 * BEAT;
+    /// How long it takes to say a line, as it is heard: theirs, or with your picks what you make of it.
+    fn takes(&self, cur: &Current, yours: Option<&[Pick]>) -> f32 {
+        let pieces: Vec<Live> = match yours {
+            Some(_) => self.told(cur).into_iter().cloned().collect(),
+            None => cur.pieces.iter().filter_map(|p| p.text.clone()).collect(),
+        };
+        let by_beats = pieces.iter().map(|p| p.beats).sum::<u32>() as f32 * BEAT;
         if !self.aloud {
             return by_beats;
         }
-        let Some(cur) = &self.night.current else { return by_beats };
-        let key = (by, cur.by, words.words.clone());
+        let key = (cur.moment, yours.map(|p| p.to_vec()));
         if let Some(t) = self.takes.borrow().get(&key) {
             return *t;
         }
-        let t = match by {
-            Who::Interpreter => self.alone(cur.by.other(), words),
-            _ => self.said_by(Event::Said { by, to: by.other(), line: cur.line, pieces: vec![words.clone()] }),
+        // Somebody has to say it to know. Nobody hears it.
+        let t = match yours {
+            Some(picks) => {
+                let what = Event::Told { of: 0, to: cur.by.other(), picks: picks.to_vec(), pieces, quiet: None };
+                let mut n = self.night.clone();
+                n.moments.push(Moment { clock: n.clock, taped: false, cause: None, what });
+                voices::begin(&n, n.moments.len() - 1, &mut vec![])
+            }
+            None => voices::begin(&self.night, cur.moment as usize, &mut vec![]),
         };
-        let t = if t > 0.0 { t } else { by_beats };
+        let t = t.map_or(by_beats, |s| s.seconds);
         self.takes.borrow_mut().insert(key, t);
         t
-    }
-
-    /// How long it takes you to say this to one of them.
-    fn alone(&self, to: Who, words: &Live) -> f32 {
-        let pieces = vec![words.clone()];
-        self.said_by(Event::Told { of: 0, to, picks: vec![Pick::AsIs], pieces, quiet: None })
-    }
-    /// Somebody has to say it to know. It happens in a night of its own, where nobody hears it.
-    fn said_by(&self, what: Event) -> f32 {
-        let mut n = self.night.clone();
-        n.moments.push(Moment { clock: n.clock, taped: false, cause: None, what });
-        voices::begin(&n, n.moments.len() - 1, &mut vec![]).map_or(0.0, |s| s.seconds)
     }
 
     /// When each word of a moment comes, counted from its beginning. The words of `pieces` only.
@@ -579,21 +574,17 @@ impl Play {
     /// rest goes under while everybody looks at everybody. What is your own is heard whole.
     fn pass_over(&mut self) {
         let said;
-        let mut to = Who::Prisoner;
-        let (whose, pieces, quiet): (Vec<Whose>, _, _) = match &self.night.moments[self.seen].what {
-            Event::Told { to: who, picks, pieces, quiet, .. } => {
-                to = *who;
+        let (whose, pieces): (Vec<Whose>, _) = match &self.night.moments[self.seen].what {
+            Event::Told { picks, pieces, .. } => {
                 let whose = |p: &Pick| if *p == Pick::AsIs { Whose::Theirs } else { Whose::Yours };
-                (picks.iter().filter(|p| **p != Pick::Omit).map(whose).collect(), pieces, quiet)
+                (picks.iter().filter(|p| **p != Pick::Omit).map(whose).collect(), pieces)
             }
             Event::Voice { words, .. } => {
                 said = vec![words.clone()];
-                (vec![Whose::Yours], &said, &None)
+                (vec![Whose::Yours], &said)
             }
             _ => return,
         };
-        // A whisper comes after the rest. How long it takes says where it begins.
-        let breath = quiet.as_ref().map(|q| self.alone(to.other(), q));
         let (Some(s), Some(Cue::Speak { samples, .. })) = (&mut self.saying, self.cues.last_mut()) else { return };
         if whose.len() != pieces.len() {
             return;
@@ -609,9 +600,8 @@ impl Play {
             }
             n += words;
         }
-        if let Some(b) = breath {
-            parts.push((s.seconds - b, 0.0, Whose::Breath));
-        }
+        // A whisper comes after the rest.
+        parts.extend(s.breath.map(|b| (b, 0.0, Whose::Breath)));
         for i in 0..parts.len() {
             parts[i].1 = parts.get(i + 1).map_or(s.seconds, |p| p.0);
         }
@@ -619,12 +609,9 @@ impl Play {
         if kept.iter().map(|k| k.1 - k.0).sum::<f32>() > s.seconds - 0.8 {
             return;
         }
-        let whole: Vec<f32> = samples.iter().collect();
-        let mut cut = Track::from(cut_out(&whole, &kept));
-        cut.needle = samples.needle.clone();
-        s.seconds = cut.seconds();
+        *samples = samples.excerpt(&kept);
+        s.seconds = samples.seconds();
         s.mouth.resize((s.seconds * MOUTHS as f32) as usize, Default::default());
-        *samples = cut;
     }
 
     // ---- what you are about to say --------------------------------------------
@@ -830,10 +817,17 @@ impl Play {
         let from = self.night.moments[..said].iter().rposition(quiet).map_or(0, |i| i + 1);
         &self.night.moments[from..said]
     }
+    /// How long after the moment in which the recorder is switched begins its key goes down. If she has just been
+    /// seen to do it, it is down.
+    fn key_down(&self, i: usize) -> f32 {
+        let beats = &self.night.script().beats;
+        let does_it = |m: &Moment| matches!(&m.what, Event::Did { beat, .. } if beats[*beat].does == "tape");
+        if self.night.moments[i.saturating_sub(2)..i].iter().any(does_it) { 0.0 } else { voices::KEY }
+    }
     /// Whether the recorder is running, as far as the page has come.
     pub fn taping(&self) -> bool {
         // While her hand is still on its way, it is as it was.
-        let early = |i: usize| i == self.seen && self.into < KEY;
+        let early = |i: usize| i == self.seen && self.into < self.key_down(i);
         let last = self.so_far().iter().enumerate().rev().find_map(|(i, m)| match m.what {
             Event::Tape(on) => Some(on != early(i)),
             _ => None,
@@ -845,7 +839,8 @@ impl Play {
         if i < self.seen {
             return 1.0;
         }
-        let after = if matches!(self.night.moments[i].what, Event::Tape(_)) { KEY } else { NOTE };
+        let after =
+            if matches!(self.night.moments[i].what, Event::Tape(_)) { self.key_down(i).max(NOTE) } else { NOTE };
         ((self.into - after) * 7.0).clamp(0.0, 1.0)
     }
     pub(crate) fn clock(&self) -> i32 {
@@ -940,8 +935,7 @@ impl Play {
     /// How long they talked and how long you will: everyone at the table can tell. Returns its width.
     pub(crate) fn lengths(&self, ui: &mut Ui, cur: &Current, x: f32, middle: f32) -> f32 {
         let u = ui.u;
-        let was: f32 = cur.pieces.iter().filter_map(|p| p.text.as_ref()).map(|t| self.takes(cur.by, t)).sum();
-        let is: f32 = self.told(cur).iter().map(|t| self.takes(Who::Interpreter, t)).sum();
+        let (was, is) = (self.takes(cur, None), self.takes(cur, Some(&self.picks)));
         let odd = self.odd(cur).is_some();
         let most = was.max(is).max(4.0);
         for (k, (who, n, c)) in
@@ -994,23 +988,6 @@ fn kept(parts: &[(f32, f32, Whose)], words: &[f32]) -> Vec<(f32, f32, f32)> {
         let word = words.iter().copied().find(|t| *t > from + hum).unwrap_or(end).min(from + hum + 0.7);
         out.push(if word + 0.6 >= end { (from, end, 0.0) } else { (from, word, 0.45) });
         i = to + 1;
-    }
-    out
-}
-
-/// The parts of a sound one after another, without a click between them.
-fn cut_out(x: &[f32], kept: &[(f32, f32, f32)]) -> Vec<f32> {
-    let at = |t: f32| ((t.max(0.0) * RATE as f32) as usize).min(x.len());
-    let soft = 0.012 * RATE as f32;
-    let mut out = vec![];
-    for (from, to, under) in kept {
-        let (a, b) = (at(*from), at(*to));
-        let fade = (under * RATE as f32).max(soft);
-        let n = (b - a) as f32;
-        out.extend(x[a..b].iter().enumerate().map(|(i, v)| {
-            let k = (i as f32 / soft).min((n - i as f32) / fade).clamp(0.0, 1.0);
-            v * k * k * (3.0 - 2.0 * k)
-        }));
     }
     out
 }
@@ -1339,5 +1316,57 @@ mod tests {
         }
         assert_eq!(in_words("There is not enough space on the disk. (os error 112)"), "The disk is full.");
         assert_eq!(in_words("Something else. (os error 7)"), "Something else.");
+    }
+
+    /// What stands beside the button is what will be heard, and a page that is opened stops the voice.
+    #[test]
+    fn the_seconds_are_those_that_are_heard() {
+        let mut t = Table::new(turn_with(|c| c.pieces.len() > 2 && c.replies.is_empty()), Look::Room, SIZE);
+        t.play.aloud = true;
+        t.wait(1.0);
+        let cur = t.play.night.current.clone().unwrap();
+        for pick in [Pick::AsIs, Pick::Soft, Pick::Sharp, Pick::Omit] {
+            let mut picks = vec![Pick::AsIs; cur.pieces.len()];
+            if cur.pieces[1].get(pick).is_none() && pick != Pick::Omit {
+                continue;
+            }
+            picks[1] = pick;
+            t.play.picks = picks.clone();
+            let mut n = t.play.night.clone();
+            n.choose(&Choice::Render { picks: picks.clone(), quiet: None }).unwrap();
+            let told =
+                (cur.moment as usize..n.moments.len()).find(|i| matches!(n.moments[*i].what, Event::Told { .. }));
+            let heard = voices::begin(&n, told.unwrap(), &mut vec![]).unwrap().seconds;
+            assert!((t.play.takes(&cur, Some(&picks)) - heard).abs() < 0.01, "{pick:?}");
+        }
+        t.play.picks = vec![Pick::AsIs; cur.pieces.len()];
+        t.play.cues.clear();
+        t.key(Key::Down);
+        t.key(Key::Enter);
+        t.wait(0.2);
+        let voice = |c: &Cue| if let Cue::Speak { samples, .. } = c { Some(samples.needle.clone()) } else { None };
+        let needle = t.play.cues.iter().find_map(voice).expect("nobody speaks");
+        assert!(!needle.held());
+        t.key(Key::Char('n'));
+        t.wait(0.1);
+        assert!(needle.held(), "the voice goes on behind the notebook");
+        let at = t.play.into;
+        t.wait(3.0);
+        assert_eq!(t.play.into, at);
+        t.key(Key::Char('n'));
+        t.wait(0.1);
+        assert!(!needle.held());
+    }
+
+    #[test]
+    fn your_own_words_are_heard_and_theirs_only_begin() {
+        let words: Vec<f32> = (0..20).map(|i| i as f32 * 0.4).collect();
+        let long = |parts: &[(f32, f32, Whose)]| kept(parts, &words).iter().map(|k| k.1 - k.0).sum::<f32>();
+        assert!(long(&[(0.0, 8.0, Whose::Theirs)]) < 1.9);
+        assert!(long(&[(0.0, 2.0, Whose::Yours)]) > 1.99);
+        assert!(long(&[(0.0, 4.0, Whose::Theirs), (4.0, 6.0, Whose::Yours)]) > 3.0);
+        assert!(long(&[(0.0, 4.0, Whose::Theirs), (4.0, 8.0, Whose::Breath)]) > 5.0);
+        // Two pieces that are passed on as they are go under once and not twice.
+        assert_eq!(kept(&[(0.0, 4.0, Whose::Theirs), (4.0, 8.0, Whose::Theirs)], &words).len(), 1);
     }
 }
