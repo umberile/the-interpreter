@@ -2,12 +2,14 @@
 //!
 //! `view gestures OUT.png him|her WORD...`  eight keys of each gesture in a row, or `KEYS`; `TABLE=bread,letter` lays
 //!   something on the table first
-//! `view page OUT.png him|her FROM TO`  every sentence of the content files at the moment it is on the page
+//! `view page OUT.png him|her FROM TO`  every sentence of the content files at the moment it is on the page (`WHEN=0.5,1.5`), or
+//!   `ONLY=a few words|a few words of another`
 //! `view late - NIGHTS`  how long after a sentence what it says is begun
 //! `view spoken - NIGHTS`  whether it can be seen who speaks, second by second
 //! `view prints OUT.png him|her WORD FROM TO`  every print between two moments of a gesture
 //! `view night OUT.png FROM TO`  every `STEP`-th print of a night by itself (`SEED`, `HURRY`, `VOICE`, `CONTENT`)
-//!   with `AT=word|item|text|doubt` FROM and TO are counted from there
+//!   with `AT=word|item|text|doubt` FROM and TO are counted from there, and with `OPEN=1` the next turn of the player
+//!   is opened from a file: after 0, 0.1, 0.5, 1, 2, 4, 8, 12, 30, 60, 61 and 600 seconds
 //! `view moods OUT.png`  the six states
 //! `view sits OUT.png him|her`  the seven ways to sit
 //! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
@@ -431,6 +433,18 @@ fn main() {
                 break;
             }
             last = f.print;
+            if std::env::var("OPEN").is_ok() {
+                // The first turn of the player from here on, as somebody sees it who opens a saved night there.
+                if r.moment < r.night.moments.len() {
+                    continue;
+                }
+                let mut late = Acting::new(seed);
+                for since in [0.0, 0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 30.0, 60.0, 61.0, 600.0] {
+                    late.view(&Now { night: &r.night, moment: r.moment, since, speech: None });
+                    cells.push(v.draw(&view::view(late.last().unwrap()), c));
+                }
+                break;
+            }
             let seen = view::view(f);
             cells.push(v.draw(&seen, c));
             if std::env::var("SAY").is_ok() {
@@ -815,6 +829,10 @@ fn page(out: &str, who: Who, from: usize, to: usize) {
     let s = script(0);
     let texts: Vec<_> = s.beats.iter().filter(|b| b.who == who && !b.does.is_empty()).collect();
     let texts: Vec<_> = texts.iter().flat_map(|b| b.texts.iter().map(|t| (b.does.clone(), t.clone()))).collect();
+    // Only these, by a few of their words.
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let texts: Vec<_> =
+        texts.into_iter().filter(|t| only.is_empty() || only.split('|').any(|o| t.1.contains(o))).collect();
     let wanted = &texts[from.min(texts.len())..to.min(texts.len())];
     let mut found: Vec<Option<(Arc<Night>, usize)>> = vec![None; wanted.len()];
     let env = |v: &str, d: &str| std::env::var(v).unwrap_or(d.into());

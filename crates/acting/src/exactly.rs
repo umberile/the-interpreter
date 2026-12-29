@@ -1011,24 +1011,35 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             then(lips(sees(9.0, &[(0.0, At::Nowhere, 0.6)], l), 0.35, 3, l), 1.45, plain("shrug", s)).eyes_free(2.6)
         }
         // ------------------------------------------------------------------ hands
-        "five_up" | "own_five" => {
-            // From your chair the back of it, a little open to the side: every finger for itself.
-            let hers = word == "own_five";
+        "five_up" => {
+            // The hand between him and her, in the light and clear of his head: beside the ear it would mean that he
+            // cannot hear. From your chair one sees the back of it, every finger for itself.
             let at = |y: f32| {
-                room_hold(
-                    By::Wrist,
-                    s.pick([-37.0, 21.0 + y, 21.0], [-38.0, 15.0 + y, 24.0]),
-                    [0.12, 0.98, -0.08],
-                    if hers { [-0.15, 0.1, 0.98] } else { [-0.50, 0.1, 0.86] },
-                    count(5),
-                )
+                room_hold(By::Wrist, [-13.5, 14.0 + y, 11.0], [0.06, 0.99, 0.05], [-0.35, 0.05, 0.93], count(5))
             };
-            let c = Score::new(3.3)
-                .eyes(0.0, if hers { At::Hands } else { At::Other }, 0.9)
-                .hand(NEAR, 0.0, 0.42, at(0.0).with(if hers { FIST } else { count(5) }))
-                .body(0.0, 0.4, Look { neck: [-2.0, 0.0], shoulder: [0.0, 3.0], brow_in: [0.4; 2], ..bright });
-            let c = if hers { c.hand(NEAR, 0.5, 0.25, at(0.6)) } else { c.hand(NEAR, 1.0, 0.2, at(1.2)) };
-            c.hand(NEAR, 1.35, 0.3, at(0.0)).home(NEAR, 2.6, 0.5).eyes_free(2.5).body(2.6, 0.6, Z)
+            Score::new(3.3)
+                .eyes(0.0, At::Other, 0.9)
+                .hand(FAR, 0.0, 0.42, at(0.0))
+                .body(0.0, 0.4, Look { neck: [-2.0, 0.0], shoulder: [3.0, 0.0], brow_in: [0.4; 2], ..bright })
+                .hand(FAR, 1.0, 0.2, at(1.4))
+                .hand(FAR, 1.35, 0.3, at(0.0))
+                .home(FAR, 2.6, 0.5)
+                .eyes_free(2.5)
+                .body(2.6, 0.6, Z)
+        }
+        "own_five" => {
+            let at = |y: f32| {
+                room_hold(By::Wrist, [-38.0, 15.0 + y, 24.0], [0.12, 0.98, -0.08], [-0.15, 0.1, 0.98], count(5))
+            };
+            Score::new(3.3)
+                .eyes(0.0, At::Hands, 0.9)
+                .hand(NEAR, 0.0, 0.42, at(0.0).with(FIST))
+                .body(0.0, 0.4, Look { neck: [-2.0, 0.0], shoulder: [0.0, 3.0], brow_in: [0.4; 2], ..bright })
+                .hand(NEAR, 0.5, 0.25, at(0.6))
+                .hand(NEAR, 1.35, 0.3, at(0.0))
+                .home(NEAR, 2.6, 0.5)
+                .eyes_free(2.5)
+                .body(2.6, 0.6, Z)
         }
         "ten_two" => {
             // Both hands, and then one with two. The second time he is slower and nobody has looked the first time.
@@ -1098,12 +1109,13 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 .body(3.4, 0.7, Z)
         }
         "to_you" => {
-            let out = room_hold(By::Wrist, [-31.0, 16.0, 26.0], [0.84, 0.24, 0.46], [0.18, -0.88, -0.38], OFFER);
+            // The hand on the wall's side: the lamp is on that one.
+            let out = room_hold(By::Wrist, [-17.0, 12.0, 17.0], [0.70, 0.12, 0.70], [0.10, -0.90, -0.42], OFFER);
             let crumb =
-                |y: f32| room_hold(By::Pinch, [-19.0, y, 21.0], [0.88, -0.38, 0.10], [-0.25, 0.92, 0.22], PINCH);
+                |y: f32| room_hold(By::Pinch, [-15.0, y, 18.0], [0.84, -0.38, 0.38], [-0.25, 0.92, 0.10], PINCH);
             Score::new(3.9)
                 .eyes(0.0, At::You, 0.95)
-                .hand(NEAR, 0.0, 0.45, out)
+                .hand(FAR, 0.0, 0.45, out)
                 .body(0.0, 0.4, Look { twist: -8.0, lean: [2.0, -4.0], ..bright })
                 // Then he remembers where he is.
                 .eyes(1.0, At::Other, 0.6)
@@ -1113,12 +1125,12 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                     Look { lean: [-2.0, 0.0], shoulder: [2.0; 2], lid: [0.3; 2], press: 0.5, ..Z },
                     Pace::Quick,
                 )
-                .hand(NEAR, 1.35, 0.4, crumb(1.2))
+                .hand(FAR, 1.35, 0.4, crumb(1.2))
                 .eyes(1.4, At::Hands, 0.7)
-                .hand_by(NEAR, 1.8, 0.12, crumb(0.3), Pace::Fall)
-                .hand(NEAR, 2.1, 0.35, crumb(6.0))
+                .hand_by(FAR, 1.8, 0.12, crumb(0.3), Pace::Fall)
+                .hand(FAR, 2.1, 0.35, crumb(6.0))
                 .body(1.4, 0.4, Look { pitch: 6.0, press: 0.4, ..Z })
-                .home(NEAR, 2.9, 0.5)
+                .home(FAR, 2.9, 0.5)
                 .eyes_free(3.0)
                 .body(3.0, 0.6, Z)
         }
@@ -1528,17 +1540,22 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             )
         }
         "lamp" => {
-            let rim = left(s.who, room::LAMP) + vec3(-room::LAMP_RADIUS - 0.8, -3.2, 2.5);
-            let at = |z: f32| {
-                on(On::Room, By::Tips, rim + vec3(0.0, 0.0, z), [0.72, 0.68, -0.08], [-0.55, 0.52, 0.65], FLAT)
-            };
+            // With the hand on the wall's side, pencil and all: the other one would cross her own face, and then she
+            // shields her eyes and moves nothing. She sits back for it, out of the way of her own arm.
+            let rim = left(s.who, room::LAMP) + vec3(-room::LAMP_RADIUS + 0.4, -3.4, -3.5);
+            let at =
+                |z: f32| on(On::Room, By::Tips, rim + vec3(0.0, 0.0, z), [0.72, 0.68, 0.12], [-0.55, 0.52, 0.65], FLAT);
             Score::new(2.9)
                 .eyes(0.0, At::Spot(rim), 0.6)
-                .hand(NEAR, 0.0, 0.55, at(0.0))
-                .body(0.0, 0.5, Look { lean: [6.0, 0.0], shoulder: [0.0, 4.0], pitch: -4.0, ..bright })
-                .hand(NEAR, 0.65, 0.35, at(3.0))
+                .hand(FAR, 0.0, 0.55, at(0.0))
+                .body(
+                    0.0,
+                    0.5,
+                    Look { lean: [-5.0, 4.0], neck: [-4.0, 5.0], shoulder: [5.0, 0.0], pitch: -5.0, ..bright },
+                )
+                .hand(FAR, 0.65, 0.35, at(3.0))
                 .eyes(1.1, At::You, 0.8)
-                .home(NEAR, 1.6, 0.6)
+                .home(FAR, 1.6, 0.6)
                 .eyes_free(2.0)
                 .body(1.8, 0.7, Z)
         }
