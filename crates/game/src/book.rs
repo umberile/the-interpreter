@@ -1,7 +1,7 @@
 //! The pages around a night: the title, the introduction, the settings and the endings. All of them are
 //! pages of the same printed book.
 
-use crate::play::{capital, joined, on_paper, pronoun};
+use crate::play::{capital, in_words, joined, on_paper, pronoun};
 use crate::save::{Look, Settings};
 use crate::ui::*;
 use interp_gfx::*;
@@ -242,6 +242,7 @@ pub struct Turning {
 
 impl Account {
     /// It plays the night to its end some sixty times: a twentieth of a second. Once is enough.
+    #[allow(dead_code, reason = "the window is changed after this")]
     pub fn of(night: &Night) -> Account {
         let mut out = Account { same: 0, changed: 0, left_out: 0, added: 0, whispers: 0, turned: None };
         let script = night.script();
@@ -566,6 +567,17 @@ fn lamp(ui: &mut Ui, x: f32, y: f32, f: f32) {
     }
 }
 
+/// Below the settings, when they are not going to be there the next time. `why` is what the system said.
+#[allow(dead_code, reason = "the window is changed after this")]
+pub fn settings_not_kept(ui: &mut Ui, why: &str) {
+    let size = ui.u;
+    ui.u = ui.small();
+    let s = ui.style(ITALIC, 16.0, ink::RED);
+    let t = format!("The settings could not be saved. {} They hold until you leave.", in_words(why));
+    ui.text_center(&t, s, 0.0, ui.c.h - 38.0 * ui.u, ui.c.w);
+    ui.u = size;
+}
+
 /// The settings: one row each. Up and down go from row to row, left and right change what is there, and
 /// with the mouse everything can be clicked. Returns true when it is done.
 pub fn settings(ui: &mut Ui, set: &mut Settings, cursor: &mut Cursor, aloud: bool, room: bool) -> bool {
@@ -703,6 +715,19 @@ mod tests {
     fn whole(c: &Canvas, what: &str, size: (f32, f32, i32)) {
         let faults = crate::trial::faults(c);
         assert!(faults.is_empty(), "{what}, {size:?}: {faults:#?}");
+    }
+
+    #[test]
+    fn settings_that_are_lost_say_so() {
+        for size in SIZES {
+            let mut set = Settings { text: size.2, ..Default::default() };
+            let (_, c) = page(size, 0.0, &[], |ui| {
+                settings(ui, &mut set, &mut Cursor::default(), true, true);
+                settings_not_kept(ui, "Permission denied (os error 13)");
+            });
+            whole(&c, "the settings", size);
+            assert!(c.written.iter().any(|t| t.words.contains("could not be saved")));
+        }
     }
 
     #[test]

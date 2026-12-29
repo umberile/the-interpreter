@@ -1193,4 +1193,151 @@ mod tests {
         assert!(yours < 0.6 * whole, "your own voice says everything again");
         assert!(looks > 15.0, "there is no time to look at them");
     }
+
+    /// The nights of this file are looked at one frame at a time.
+    struct Table {
+        play: Play,
+        fonts: Vec<Font>,
+        warm: HashMap<u64, f32>,
+        size: (f32, f32, i32),
+        spots: Vec<(u64, Rect)>,
+        canvas: Option<Canvas>,
+    }
+    impl Table {
+        fn new(night: Night, look: Look, size: (f32, f32, i32)) -> Table {
+            let mut play = Play::new(night);
+            play.look = look;
+            play.settle();
+            Table { play, fonts: fonts(), warm: HashMap::new(), size, spots: vec![], canvas: None }
+        }
+        fn frame(&mut self, dt: f32, input: Input) -> Leave {
+            let (w, h, text) = self.size;
+            let mut ui = Ui::new(w, h, &self.fonts, input, text, dt, &mut self.warm);
+            let leave = self.play.frame(&mut ui);
+            self.spots = std::mem::take(&mut ui.spots);
+            self.canvas = Some(ui.c);
+            leave
+        }
+        fn key(&mut self, k: Key) -> Leave {
+            self.frame(0.02, Input { mouse: (-9.0, -9.0), keys: vec![k], ..Default::default() })
+        }
+        fn click(&mut self, n: u64) -> Leave {
+            let (_, r) = *self.spots.iter().find(|s| s.0 == id(&[n])).expect("no such button");
+            let mouse = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+            self.frame(0.02, Input { mouse, clicked: true, ..Default::default() })
+        }
+        fn wait(&mut self, seconds: f32) {
+            for _ in 0..(seconds / 0.02).round() as usize {
+                self.frame(0.02, Input { mouse: (-9.0, -9.0), ..Default::default() });
+            }
+        }
+    }
+
+    /// The first turn of some night that has what you ask for.
+    fn turn_with(f: impl Fn(&Current) -> bool) -> Night {
+        let script = crate::trial::writing();
+        for seed in 0..60 {
+            let mut d = Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while let Some(c) = &n.current {
+                if f(c) {
+                    return n;
+                }
+                let c = players::choose(Player::Random, &n, &mut d);
+                n.choose(&c).unwrap();
+            }
+        }
+        panic!("no such turn in sixty nights");
+    }
+    const SIZE: (f32, f32, i32) = (1600.0, 900.0, 100);
+
+    #[test]
+    fn the_second_half_of_a_double_click_does_nothing() {
+        for look in [Look::Room, Look::Text] {
+            let mut t = Table::new(turn_with(|c| c.replies.is_empty()), look, SIZE);
+            for (button, sheet, close) in [(3, Sheet::Notebook, 63), (2, Sheet::Menu, 60)] {
+                t.wait(1.0);
+                t.click(button);
+                assert_eq!(t.play.sheet, sheet);
+                t.frame(0.02, Input::default());
+                t.click(close);
+                assert_eq!(t.play.sheet, sheet, "closed by the same double click");
+                t.wait(1.0);
+                t.click(close);
+                assert_eq!(t.play.sheet, Sheet::None);
+                t.frame(0.02, Input::default());
+                t.click(2);
+                assert_eq!(t.play.sheet, Sheet::None, "the menu opened by the same double click");
+            }
+        }
+    }
+
+    #[test]
+    fn answers_beside_each_other_are_reached_with_left_and_right() {
+        let mut t = Table::new(turn_with(|c| c.replies.len() > 3), Look::Room, SIZE);
+        t.key(Key::Down);
+        let places = t.play.places.clone();
+        assert_eq!(t.play.reply, Some(0));
+        t.key(Key::Right);
+        let now = t.play.reply.unwrap() as usize;
+        assert!(places[now].0 > places[0].0 && places[now].1 == places[0].1, "{places:?}: {now}");
+        t.key(Key::Left);
+        assert_eq!(t.play.reply, Some(0));
+        t.key(Key::Left);
+        assert_eq!(t.play.reply, Some(0), "there is nothing further to the left");
+    }
+
+    #[test]
+    fn a_whisper_has_a_key_of_its_own() {
+        for look in [Look::Room, Look::Text] {
+            let night = turn_with(|c| c.replies.is_empty() && !c.quiet.is_empty());
+            let mut t = Table::new(night, look, SIZE);
+            t.key(Key::Char(WHISPER));
+            t.key(Key::Down);
+            assert_eq!(t.play.quiet, Some(0));
+        }
+    }
+
+    /// Every piece can be taken up in what you are going to say as well, and all of the row of a choice is it.
+    #[test]
+    fn whole_rows_and_the_sentence_below_can_be_clicked() {
+        let mut t = Table::new(turn_with(|c| c.pieces.len() > 2 && c.replies.is_empty()), Look::Room, SIZE);
+        t.wait(0.1);
+        let moment = t.play.night.current.as_ref().unwrap().moment as u64;
+        let corner = |t: &Table, n: &[u64]| {
+            let r = t.spots.iter().find(|s| s.0 == id(n)).expect("nothing to click").1;
+            Input { mouse: (r.right() - 2.0, r.bottom() - 2.0), clicked: true, ..Default::default() }
+        };
+        let input = corner(&t, &[24, moment, 2]);
+        t.frame(0.02, input);
+        assert_eq!(t.play.focus, 2);
+        let leave_out = t.play.options(t.play.night.current.as_ref().unwrap(), 2);
+        let n = leave_out.iter().position(|o| o.does == Does::Pick(Pick::Omit)).unwrap();
+        t.wait(0.1);
+        let input = corner(&t, &[20, moment, 2, n as u64]);
+        t.frame(0.02, input);
+        assert_eq!(t.play.picks()[2], Pick::Omit);
+    }
+
+    #[test]
+    fn a_night_that_cannot_be_kept_says_so_on_the_page() {
+        for size in [(960.0, 600.0, 170), (960.0, 600.0, 100), (1920.0, 1080.0, 70), (1366.0, 768.0, 130), SIZE] {
+            for look in [Look::Room, Look::Text] {
+                let night = turn_with(|c| c.pieces.len() > 2 && c.replies.is_empty());
+                let mut t = Table::new(night, look, size);
+                t.play.trouble = Some("No space left on device (os error 28)".into());
+                for sheet in [Sheet::None, Sheet::Menu] {
+                    t.play.sheet = sheet;
+                    t.wait(0.5);
+                    let c = t.canvas.as_ref().unwrap();
+                    let faults = crate::trial::faults(c);
+                    assert!(faults.is_empty(), "{size:?}, {look:?}, {sheet:?}: {faults:#?}");
+                    let words = if sheet == Sheet::Menu { "disk is full" } else { "Not saved" };
+                    assert!(c.written.iter().any(|t| t.words.contains(words)), "{size:?}, {look:?}, {sheet:?}");
+                }
+            }
+        }
+        assert_eq!(in_words("There is not enough space on the disk. (os error 112)"), "The disk is full.");
+        assert_eq!(in_words("Something else. (os error 7)"), "Something else.");
+    }
 }

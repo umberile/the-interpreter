@@ -289,8 +289,9 @@ impl Play {
         if !cur.quiet.is_empty() {
             let stop = cur.pieces.len();
             let s = ui.style(ITALIC, 16.0, if self.focus == stop { language(cur.by) } else { ink::PLAIN });
-            let intro = format!("Under your breath, to {}:", pronoun(cur.by));
-            let l = ui.lay(&[Span::new(&intro, s)], wide, 1.36);
+            let intro = format!("Under your breath, to {}", pronoun(cur.by));
+            let small = ui.style(SERIF, 14.0, ink::QUIET);
+            let l = ui.lay(&[Span::new(&intro, s), Span::new("  W", small)], wide, 1.36);
             if draw {
                 ui.c.text(&l, left, y + 5.0 * u);
             }
@@ -318,6 +319,13 @@ impl Play {
                 y += r.h - 32.0 * u;
             }
             y += 44.0 * u;
+            if self.quiet.is_none() && self.first_whisper(cur) {
+                let l = ui.lay(&[Span::new(&crate::room::who_hears(cur.by), s.color(ink::PLAIN))], wide, 1.36);
+                if draw {
+                    ui.c.text(&l, left, y - 6.0 * u);
+                }
+                y += l.h;
+            }
         }
 
         // What will come out of your mouth.

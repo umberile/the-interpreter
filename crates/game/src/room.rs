@@ -900,15 +900,14 @@ impl Play {
         if let Some(q) = q {
             spans.extend(with_names(&self.night, &q.words, ui.style(FELL_ITALIC, large * 0.84, language(cur.by))));
         } else if self.first_whisper(cur) {
-            let (they, sees) = (subject(cur.by), subject(cur.by.other()).to_lowercase());
-            told = format!("{they} alone understands it. But {sees} sees that you whisper.");
+            told = who_hears(cur.by);
             spans.push(Span::new(&told, ui.style(ITALIC, large * 0.6, ink::PLAIN)));
         }
         ui.lay(&spans, w, LEADING)
     }
 
     /// Whether nothing could be said under the breath before this line.
-    fn first_whisper(&self, cur: &Current) -> bool {
+    pub(crate) fn first_whisper(&self, cur: &Current) -> bool {
         let lines = &self.night.script().lines;
         let could = |m: &Moment| matches!(m.what, Event::Said { line, .. } if !lines[line].quiet.is_empty());
         !self.night.moments[..cur.moment as usize].iter().any(could)
@@ -956,7 +955,8 @@ impl Play {
             // All of its row belongs to it, not only the words.
             let r = Rect::new(x0 + at.0, y + at.1, *w, *h);
             let hot = ui.over(r) && !opt.chosen;
-            let k = ui.warmth(id(&[20, cur.moment as u64, self.focus as u64, i as u64]), hot);
+            let name = id(&[20, cur.moment as u64, self.focus as u64, i as u64]);
+            let k = ui.warmth(name, hot);
             let (tx, ty) = (r.x + LEAD * u, r.y + ROW * 0.5 * u);
             if opt.chosen {
                 let c = words.glyphs.first().map_or(ink::PLAIN, |g| g.color);
@@ -968,7 +968,7 @@ impl Play {
             }
             ui.c.text_as(words, tx, ty, |g| g.color.mix(ink::BRIGHT, k));
             // Not while it is still below the window, coming up.
-            if r.bottom() <= ui.c.h && ui.clicked(r) {
+            if r.bottom() <= ui.c.h && ui.clicked_as(name, r) {
                 hit = Some(opt.does);
             }
         }
@@ -1126,7 +1126,8 @@ impl Play {
         for stop in 0..cur.pieces.len() {
             let lines = Self::strokes(&said.words, stop, x, y);
             let hot = lines.iter().any(|(r, _)| ui.over(r.grow(2.0 * u)));
-            let k = ui.warmth(id(&[24, cur.moment as u64, stop as u64]), hot && stop != self.focus);
+            let name = id(&[24, cur.moment as u64, stop as u64]);
+            let k = ui.warmth(name, hot && stop != self.focus);
             Self::lighten(ui, &said.words, stop, x, y, k);
             for (i, (r, base)) in lines.iter().enumerate() {
                 if stop == self.focus && many {
@@ -1134,7 +1135,7 @@ impl Play {
                     let c = language(cur.by.other());
                     ui.rule(r.x - 4.0 * u, r.right() + 5.0 * u, under, 3.0 * u, c, (stop * 7 + i) as u32 + 400);
                 }
-                if r.bottom() + 2.0 * u <= ui.c.h && ui.clicked(r.grow(2.0 * u)) {
+                if r.bottom() + 2.0 * u <= ui.c.h && ui.clicked_as(name, r.grow(2.0 * u)) {
                     self.go_to(stop);
                 }
             }
@@ -1191,6 +1192,11 @@ impl Play {
         self.steady = 0.0;
         false
     }
+}
+
+/// What a whisper in the language of one of them means.
+pub fn who_hears(who: Who) -> String {
+    format!("{} alone understands it. But {} sees that you whisper.", subject(who), subject(who.other()).to_lowercase())
 }
 
 /// Fill columns one after another so that the tallest is as short as it can be. Gives the column and
