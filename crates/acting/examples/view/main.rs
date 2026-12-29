@@ -503,6 +503,7 @@ fn main() {
                     beats: 66,
                     honest: true,
                     flags: vec![],
+                    settles: vec![],
                 };
                 let w = Wish { gaze: Gaze { at: At::Past, turn: 0.3 }, ..wish(who) };
                 let mut a = Actor::new(who, 7, sit, &w);
