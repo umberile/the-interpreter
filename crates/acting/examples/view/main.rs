@@ -8,9 +8,12 @@
 //! `view sits OUT.png him|her`  the seven ways to sit
 //! `view tones OUT.png him|her [TONE...]`  somebody speaking, a row for each tone
 //! `view table OUT.png [Name,x,z,turn,height...]`  what lies on the table
+//! `view blind DIR SEED`  moments of nights in a shuffled order, for somebody who has not seen them: write down what
+//!   you see on the sheets and open `key_moments.txt` after that
 //! `view numbers - him|her`, `view nights - COUNT`  what is wrong with them, in centimetres
 //! Set `CELL` for the width of a cell and `CUT=l,r,b,t` for another piece of the picture.
 
+mod blind;
 mod draw;
 
 use draw::*;
@@ -317,6 +320,9 @@ fn main() {
     let k = (who == Who::Inspector) as usize;
     let cell: u32 = std::env::var("CELL").ok().and_then(|c| c.parse().ok()).unwrap_or(236);
     let sit: usize = std::env::var("SIT").ok().and_then(|c| c.parse().ok()).unwrap_or(0);
+    if arg[0] == "blind" {
+        return blind::moments(&arg[1], arg[2].parse().unwrap());
+    }
     if arg[0] == "cost" {
         return cost();
     }
