@@ -384,8 +384,8 @@ fn lay(
                 Sort::Vowel => {
                     let weak = !b.strong;
                     ms *= match (tongue, weak) {
-                        (Tongue::Haskan, false) => 1.05,
-                        (Tongue::Haskan, true) => 0.84,
+                        (Tongue::Haskan, false) => 1.14,
+                        (Tongue::Haskan, true) => 0.92,
                         (Tongue::Veluan, false) => 1.22 + if b.long { 0.2 } else { 0.0 },
                         (Tongue::Veluan, true) => 0.92,
                     };
@@ -453,6 +453,9 @@ fn lay(
             // The breath runs out.
             loud -= 3.2 * i as f32 / n.max(2) as f32 + if left == 0 { 1.5 } else { 0.0 };
             loud += 0.9 * dice.soft();
+            if tongue == Tongue::Haskan && p.sort != Sort::Vowel {
+                ms *= 0.93;
+            }
             ms *= (1.0 + 0.11 * dice.soft() + *drift) / (v.pace * way.pace);
             if p.sort == Sort::Vowel {
                 ms = ms.max(48.0);

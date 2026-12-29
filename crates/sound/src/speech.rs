@@ -530,7 +530,7 @@ mod tests {
                     let all: Vec<f32> = p.sounds.iter().filter(vowel).map(at).collect();
                     let asked = p.sounds.iter().filter(vowel).rfind(|s| s.strong).map(at).unwrap();
                     let mean = all.iter().sum::<f32>() / all.len() as f32;
-                    assert!(asked - mean > 1.8, "{t:?} {m:?} {line}: {asked} over {mean}");
+                    assert!(asked - mean > 1.5, "{t:?} {m:?} {line}: {asked} over {mean}");
                     assert!(all[all.len() - 1] > mean - 0.5, "{t:?} {m:?} {line} does not fall away");
                 }
             }

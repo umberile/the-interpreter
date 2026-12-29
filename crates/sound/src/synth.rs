@@ -3,7 +3,7 @@
 
 pub const RATE: usize = 48_000;
 /// How loud hiss is against the voice.
-const HISS: f32 = 1.25;
+const HISS: f32 = 1.1;
 /// The shape of the mouth is worked out this often, in samples.
 const STEP: usize = 96;
 
@@ -18,6 +18,8 @@ pub struct Voice {
     pub size: f32,
     /// Air that comes along with the buzz.
     pub breath: f32,
+    /// How much of that goes over the lips without the throat round it: what makes a voice sound near.
+    pub near: f32,
     /// How uneven the buzz is.
     pub rough: f32,
     /// How soft the edge of the buzz is. More is duller.
@@ -35,23 +37,25 @@ pub struct Voice {
 impl Voice {
     /// A woman in her late fifties, tired. Low for a woman, dry, sparing with her voice, some air.
     pub const INSPECTOR: Voice = Voice {
-        pitch: 178.0,
+        pitch: 165.0,
         range: 0.85,
-        size: 1.13,
-        breath: 0.07,
-        rough: 0.021,
-        dull: 0.22,
+        size: 1.10,
+        breath: 0.09,
+        near: 0.04,
+        rough: 0.018,
+        dull: 0.35,
         pace: 0.96,
-        press: 0.05,
+        press: -0.1,
         creak: 0.5,
         gain: 0.385,
     };
     /// A man in his forties who has smoked and shouted over an engine.
     pub const PRISONER: Voice = Voice {
         pitch: 112.0,
-        range: 1.2,
+        range: 1.4,
         size: 0.98,
         breath: 0.09,
+        near: 0.013,
         rough: 0.026,
         dull: 0.35,
         pace: 1.0,
@@ -61,10 +65,11 @@ impl Voice {
     };
     /// You. Close, quiet, neither high nor low.
     pub const INTERPRETER: Voice = Voice {
-        pitch: 143.0,
+        pitch: 134.0,
         range: 0.75,
         size: 1.05,
         breath: 0.12,
+        near: 0.014,
         rough: 0.018,
         dull: 0.4,
         pace: 1.05,
@@ -293,7 +298,7 @@ impl Throat {
                 let late = if self.odd { p.creak } else { 0.0 };
                 let mut dice = |x: f32| (self.noise.next() + self.noise.next()) * 0.7 * x;
                 self.jitter = (1.0 + dice(rough)) * (1.0 - 0.3 * late);
-                self.shimmer = (1.0 + dice((rough * 5.0).min(0.5))) * (1.0 - 0.45 * late);
+                self.shimmer = (1.0 + dice((rough * 4.0).min(0.5))) * (1.0 - 0.45 * late);
             }
             let x = self.phase / open;
             let buzz = if x < 1.0 { (2.0 * x - 3.0 * x * x) * 1.6 } else { 0.0 };
@@ -324,7 +329,7 @@ impl Throat {
             // Hiss is chopped a little by the voice underneath it.
             let chop = if voice > 0.05 { 0.6 + 0.4 * (self.phase * TAU).sin() } else { 1.0 };
             // Some of the air goes straight over the lips, brighter than anything the throat lets through.
-            let y = y * 0.5 + s * hiss * chop * HISS + n * voice * puff * (0.004 + 0.06 * v.breath);
+            let y = y * 0.5 + s * hiss * chop * HISS + n * voice * puff * v.near;
             // Take away the rumble.
             self.hum += (y - self.hum) * 0.004;
             out.push(y - self.hum);
