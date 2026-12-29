@@ -8,7 +8,7 @@ use crate::gestures::{Scene, gesture, known};
 use crate::hold::*;
 use crate::laid::Push;
 use crate::limb::{Limb, Order, step};
-use crate::look::Look;
+use crate::look::{Look, Mood, mood};
 use crate::room;
 use crate::score::*;
 use crate::sit::{Sit, sits};
@@ -713,6 +713,13 @@ impl Actor {
         want.breath += air * (0.75 + 0.35 * deep) - 0.3;
         for s in 0..2 {
             want.shoulder[s] += air * (0.5 + 0.9 * deep);
+        }
+        // While somebody speaks their face belongs to what they say. What is left of the night in it is in the way they
+        // sit, or a kind word would come out of an angry face.
+        let voice = self.plays.iter().filter(|p| p.rank == Rank::Talk);
+        let voice = voice.map(|p| p.face(print) * (p.t(print) / 0.4).clamp(0.0, 1.0)).fold(0.0, f32::max);
+        if voice > 0.0 {
+            want = want.spoken(&mood(who, Mood::Patience), voice * 0.7);
         }
         for p in &self.plays {
             want = want.plus(&p.score.body_at(p.t(print)), p.face(print));

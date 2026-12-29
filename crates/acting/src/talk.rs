@@ -153,6 +153,7 @@ pub fn mouth(s: Option<&Speech>, p: &Plan, t: f32, dt: f32, was: f32) -> Option<
 pub fn manner(who: Who, tone: Tone) -> Look {
     // Who speaks comes forward a little, out of the way they sit.
     let out = Look { lean: [2.5, 0.0], neck: [2.0, 0.0], pitch: -4.0, ..Z };
+    let his = who == Who::Prisoner;
     let l = match tone {
         Tone::Plain => Look { brow_out: [0.08; 2], ..Z },
         // Low and near, the head to one side, as one talks to somebody in a bed.
@@ -174,13 +175,13 @@ pub fn manner(who: Who, tone: Tone) -> Look {
         Tone::Cold => Look {
             lean: [-7.0, 0.0],
             neck: [-7.0, 0.0],
-            pitch: -5.0,
+            pitch: -8.0,
             roll: -2.0,
             twist: -5.0,
-            lid: [-0.34; 2],
+            lid: [-0.48; 2],
             press: 0.8,
-            brow_in: [-0.45; 2],
-            brow_out: [0.15; 2],
+            brow_in: [-0.55; 2],
+            brow_out: [-0.15; 2],
             corner: [-0.12; 2],
             shoulder: [-1.0; 2],
             ..Z
@@ -225,7 +226,7 @@ pub fn manner(who: Who, tone: Tone) -> Look {
             roll: -8.0,
             pitch: 4.0,
             neck: [2.0, 0.0],
-            corner: [0.45, -0.85],
+            corner: if his { [0.15, -1.0] } else { [0.45, -0.85] },
             lid: [-0.28; 2],
             upper_lip: 0.45,
             frown: 0.25,
@@ -273,25 +274,27 @@ pub fn manner(who: Who, tone: Tone) -> Look {
             roll: 12.0,
             pitch: -6.0,
             yaw: -5.0,
-            // The whole brow goes up. Only its end, and it is anger.
-            corner: [1.15, 0.55],
-            cheek: 0.5,
-            brow_out: [0.1, 1.2],
-            brow_in: [0.0, 1.0],
-            lid: [-0.30, -0.08],
+            corner: if his { [1.15, 0.0] } else { [0.05, 1.3] },
+            cheek: 0.35,
+            brow_out: if his { [-0.2, 1.3] } else { [0.9, -0.2] },
+            // Under her glasses a brow that goes up at its end is anger. Hers goes up in the middle: poor you.
+            brow_in: if his { [-0.5, 0.4] } else { [1.4, 0.1] },
+            lid: if his { [-0.34, -0.12] } else { [-0.35, -0.45] },
+            frown: if his { 0.0 } else { -0.4 },
             shoulder: [-1.0, 1.5],
             ..Z
         },
-        // Straight up, the head level, the shoulders square. It is not they who say it.
+        // Straight up, the head level, the shoulders square, and the eyes open and on nobody. It is not they who say it.
         Tone::Formal => Look {
-            lean: [-5.0, 0.0],
+            lean: [-6.5, 0.0],
             neck: [-10.0, 0.0],
-            pitch: 2.0,
-            shoulder: [3.0; 2],
-            press: 0.5,
-            brow_out: [0.7; 2],
-            brow_in: [0.0; 2],
-            lid: [-0.28; 2],
+            pitch: 3.0,
+            shoulder: [4.0; 2],
+            press: 0.4,
+            brow_out: [0.9; 2],
+            brow_in: [if his { 0.2 } else { 0.4 }; 2],
+            frown: -0.3,
+            lid: [0.2; 2],
             corner: [-0.18; 2],
             ..Z
         },
@@ -557,7 +560,8 @@ pub fn talk(who: Who, pieces: &[&Live], p: &Plan, sit: &Sit, close: f32, d: &mut
         c = c.body(a.max(0.12), 0.3, hold_it);
         let hits: Vec<Stress> = p.stress.iter().filter(|s| s.piece == k).copied().collect();
         // --- the head
-        let open = !matches!(live.tone, Tone::Hard | Tone::Cold | Tone::Bitter | Tone::Mocking)
+        let open = !matches!(live.tone, Tone::Hard | Tone::Cold | Tone::Bitter)
+            && (!his || live.tone != Tone::Mocking)
             && !live.shows.contains(&Show::Anger);
         for (i, s) in hits.iter().enumerate() {
             let w = (s.weight + 0.25) * if his { 1.1 } else { 0.95 } * drive(live.tone);

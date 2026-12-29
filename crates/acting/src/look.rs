@@ -40,6 +40,24 @@ impl Look {
     pub fn less(&self, o: &Look) -> Look {
         self.zip(o, |a, b| a - b)
     }
+    /// The same body with that much of another face.
+    pub fn spoken(&self, face: &Look, t: f32) -> Look {
+        let m = self.mix(face, t);
+        Look {
+            roll: self.roll + (face.roll - self.roll) * t * 0.6,
+            brow_in: m.brow_in,
+            brow_out: m.brow_out,
+            frown: m.frown,
+            lid: m.lid,
+            lower: m.lower,
+            corner: m.corner,
+            pout: m.pout,
+            press: m.press,
+            upper_lip: m.upper_lip,
+            wide: m.wide,
+            ..*self
+        }
+    }
     /// Turned round for the person on the right, and back: `neck[1]` and `lean[1]` are sideways angles.
     pub fn turned(&self) -> Look {
         let s = |p: [f32; 2]| [p[1], p[0]];
