@@ -100,6 +100,7 @@ pub struct Live {
     pub beats: u32,
     pub honest: bool,
     pub flags: Vec<String>,
+    pub settles: Vec<Slot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,7 +335,24 @@ impl Mind {
         })
     }
 
+    /// Of everything they have heard about this, from the other person or from the
+    /// interpreter, does the last fit? What follows from the words alone counts as said.
+    pub fn latest(&self, w: &World, pat: &Pattern) -> bool {
+        let mut heard: Vec<&Statement> = self.told.iter().chain(&self.voice).collect();
+        heard.sort_by_key(|s| s.cite);
+        let last = heard
+            .iter()
+            .rev()
+            .find_map(|s| w.follows(&s.claim).into_iter().find(|c| w.match_slot(pat, &c.slot, &mut [None; VARS])));
+        last.is_some_and(|c| w.match_claim(pat, &c, &mut [None; VARS]))
+    }
+
     pub fn find_clash(&self, w: &World, f: &ClashFilter, unraised: bool) -> Option<usize> {
+        let is_on = |p: &Pattern, c: &Clash| {
+            c.slot.as_ref().is_some_and(|s| w.match_slot(p, s, &mut [None; VARS]))
+                && (p.value == Term::Any
+                    || [&c.a, &c.b].into_iter().flatten().any(|x| w.match_claim(p, x, &mut [None; VARS])))
+        };
         self.clashes
             .iter()
             .enumerate()
@@ -346,11 +364,8 @@ impl Mind {
                     && f.about.is_none_or(|who| c.blame_on(who) > 0)
                     && f.paper.is_none_or(|p| c.paper() == p)
                     && (!f.fresh || c.found == self.now)
-                    && match (&f.slot, &c.slot) {
-                        (None, _) => true,
-                        (Some(p), Some(s)) => w.match_slot(p, s, &mut [None; VARS]),
-                        (Some(_), None) => false,
-                    }
+                    && (f.slots.is_empty() || f.slots.iter().any(|p| is_on(p, c)))
+                    && !f.except.iter().any(|p| is_on(p, c))
             })
             .max_by_key(|(i, c)| (c.blame.iter().map(|b| b.1).sum::<i32>(), *i))
             .map(|(i, _)| i)
@@ -642,6 +657,9 @@ impl Mind {
             }
         }
         self.take(w, t, cite, false);
+        for slot in &t.settles {
+            self.settle(w, slot, moment);
+        }
         let excuse = t.means.iter().find_map(|m| match m {
             LiveMeaning::Excuse(k) => Some(k.clone()),
             _ => None,
@@ -677,6 +695,23 @@ impl Mind {
                     }
                 }
             }
+        }
+    }
+
+    /// The interpreter has just cleared this up. Whatever did not fit about it is dealt with,
+    /// and what was believed against this last word on it is dropped, so that nobody is
+    /// accused later of something they have already taken back.
+    fn settle(&mut self, w: &World, slot: &Slot, moment: u32) {
+        let now: Vec<Claim> = self
+            .voice
+            .iter()
+            .filter(|s| s.cite.moment == moment && s.claim.slot == *slot)
+            .map(|s| s.claim.clone())
+            .collect();
+        let taken_back = |c: &Claim| w.follows(c).iter().any(|x| now.iter().any(|n| w.clash(n, x)));
+        self.beliefs.retain(|b| !taken_back(&b.claim));
+        for c in self.clashes.iter_mut().filter(|c| c.kind == ClashKind::Facts) {
+            c.settled |= c.slot.as_ref() == Some(slot) || [&c.a, &c.b].into_iter().flatten().any(taken_back);
         }
     }
 

@@ -166,6 +166,7 @@ noticed. Without replies, a line `to interpreter` is translated like any other
 | `show X` | weeping laughing nodding headshake trembling anger pointing. Seen by everyone. |
 | `feel F N` | What it does to whoever hears it: trust fear anger hope grief respect tired |
 | `remember FLAG` | The listener remembers that this was said. |
+| `settles SLOT` | Only for replies: your answer to this clears it up. What does not fit about it is dealt with, and whatever they believed against what you say here is dropped. |
 | `lie` / `mistaken` | Untrue and the speaker knows it. / Untrue and they do not. |
 
 Look clashes with tone: weeping against mocking, cold, hard or formal; laughing
@@ -178,7 +179,7 @@ gentle, warm, pleading or thanks; nodding against `no`; headshake against `yes`.
 |---|---|
 | `when COND` | All must hold. |
 | `answers SLOT` / `answers anything` | A reply to that question, or to one nobody planned for. |
-| `on clash KINDS ...` | About one thing that does not fit and has not been raised. |
+| `on clash KINDS ...` | About one thing that does not fit and has not been raised. Narrowed down as under Conditions. |
 | `on unanswered [SLOT]` | About a question that got no answer. |
 | `serves WANT` | Only while the want is open. Several may be listed. |
 | `urgent` | Before anything else. |
@@ -209,10 +210,13 @@ They look only into the speaker's own head, never the player's.
 ```
 knows P            believes P [sure 60]
 told P             they have heard it said           said P   they have said it themselves
-clash KINDS [on SLOT] [of NAME] [about WHO] [fresh] [paper|spoken]
+latest P           of all they have heard about this, from either mouth, the last was P
+clash KINDS [on SLOT] [except SLOT] [of NAME] [about WHO] [fresh] [paper|spoken]
 asked SLOT >= 2    unanswered [SLOT]
 heard NAME         after LINE         seen ITEM      remembers FLAG
 feels fear >= 3    suspects interpreter >= 4         accused >= 1
+mute >= 3          lines in a row of which you passed on nothing at all
+passed < 1         lines so far of which you passed on anything
 turn >= 10         clock >= 23:00     tape on        wanting WANT
 just claim P       just act X         just name [N]  just asked [SLOT]   just voice
 not COND           COND or COND
@@ -220,7 +224,17 @@ not COND           COND or COND
 
 `P` is a claim that may have gaps: `where(tam, _)`, `where(tam, monday) = _`.
 `just ...` is about the last thing they heard, and makes the line a reaction.
+So does `mute`: everybody at the table can hear when you say nothing.
 In endings only, `inspector: COND` and `prisoner: COND` look into either head.
+
+For something that is told both ways in one night (he is dead, he is alive; this is
+his name, no, that is), use `latest` everywhere and never a flag or `told`, or they
+will go back to what they have already dropped. `latest` counts what follows from
+the words by a rule with a single `if`, so "three days ago" can mean "alive".
+
+`on` and `except` may be repeated: about any of these, and about none of those.
+With a value, as in `on where(clerk, now) = nowhere`, one of the two sides has to
+say so.
 
 ### What happens as a line is said
 
@@ -235,6 +249,7 @@ interpreter spoke, `{paper}` the side that was written, `{title}` its paper,
 `{asked}` the question that got no answer, `{own}` what the speaker last said
 about this, `{told}` what the listener was last told about it, `{slot}` what it is
 about, in words ("where Tam was on Monday night").
+Where several things together led to one side, `{a}` and `{b}` give the last of them.
 
 In meanings: `$a $b $heard $paper $voice $own $told $asked`, as in `said $heard`.
 

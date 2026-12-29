@@ -4,7 +4,7 @@
 night "The first night"
   clock 20:05
   intro The old customs house, five past eight in the evening.
-  intro You grew up in Marrel, which has had a line through the middle of it since the war. You have both its languages, so they pay you to sit between two people who have one each. Everything goes through you except names. Those they hear for themselves.
+  intro You grew up in Marrel, which has had a line through the middle of it since the war. They went by the names on the doors, and the ones that end in a vowel are on the other side. You have both its languages, so they pay you to sit between two people who have one each. Everything goes through you except names. Those they hear for themselves.
   intro Tonight it is Inspector Kastep, and a man who weighed out flour at the granary, Daulo Oraume. She thinks some of it went to families that never existed.
   intro Your brother Ebbin was the clerk there. Left-handed, ink on everything. Fifteen months ago his letters stopped, and the forty crowns that came with them. You want to know what became of him.
   intro The pass on your coat says PENNASH. Across the line they spell the same name PENNAO. It is Ebbin's too, and nobody here has asked.
@@ -286,6 +286,7 @@ line i.bread.fourteen
   when told herd(uncle) = 14
   when not told who_is(runoa) = aunt
   when not after p.ebbin
+  when not after p.ebbin.mute
   tape on
   - Fourteen.
     feel fear 1
@@ -312,6 +313,7 @@ line i.bread.aunt
   rank 5
   when told who_is(runoa) = aunt
   when not after p.ebbin
+  when not after p.ebbin.mute
   - An aunt who kicks. I should like to have met her.
     remember heard_aunt
     soft: That's a lively family.
@@ -329,6 +331,7 @@ line i.bread.clerk
   rank 3
   when just claim worked_with(daulo) = clerk
   when not after p.ebbin
+  when not after p.ebbin.mute
   - I asked about a farm and I've been given a clerk. I'll take the clerk.
     feel fear 1
     soft: A clerk. We'll come back to him.
@@ -347,6 +350,7 @@ line i.bread.runoa
   on clash name of runoa
   rank 7
   when not after p.ebbin
+  when not after p.ebbin.mute
   - Runoa?
     feel fear 1
     soft: You said a name.
@@ -363,6 +367,7 @@ line i.bread.plain
   serves settle_him
   rank 1
   when not after p.ebbin
+  when not after p.ebbin.mute
   - We only ever had goats. One of them ate a tax demand.
     soft: We only ever had goats.
     alt: I don't need the farm. I need the flour.

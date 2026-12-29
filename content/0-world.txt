@@ -445,12 +445,12 @@ want inspector the_number 12
   until told false_cards(later_weeks) = 0..5 or told false_cards(later_weeks) = 6..99
 # A name was said that begins with the letter on her receipt.
 want inspector the_name 11
-  until believes family(clerk) = _
+  until believes family(clerk) = _ or latest family(clerk) = pennash
 want inspector settle_him 10
 want inspector the_ninth 9
   until told carried(book) = _
 want inspector the_clerk 8
-  until believes alive(clerk) = no
+  until latest alive(clerk) = no
 # Her own rule: he hears the price before he signs, and the shoes are somebody's.
 want inspector be_fair 6
 want inspector test_you 5

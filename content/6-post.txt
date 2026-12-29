@@ -8,8 +8,7 @@ line i.where
   when turn <= 24
   when not after i.where.known
   when after i.receipt or after i.alone or after i.receipt.yours
-  when not remembers said_dead or remembers not_dead
-  when not told alive(clerk) = no
+  when not latest alive(clerk) = no
   when not believes last_word(clerk) = last_week
   - I'd like to hear this from whoever put E.P. Where would a letter find him?
     ask where(clerk, now)
@@ -33,8 +32,7 @@ line i.where.known
   when turn <= 24
   when after i.receipt or after i.alone or after i.receipt.yours
   when told initialled(receipt) = clerk or believes initialled(receipt) = clerk
-  when not remembers said_dead or remembers not_dead
-  when not told alive(clerk) = no
+  when not latest alive(clerk) = no
   when not believes last_word(clerk) = last_week
   when not after i.where
   - I'd like to hear this from the clerk himself. Where would a letter find him?
@@ -154,6 +152,7 @@ line i.where.yours
   rank 4
   when believes last_word(clerk) = last_week
   when after i.receipt.yours
+  when not latest alive(clerk) = no
   - You heard from him last week.
   - Where from?
   reply: Across the line. There was no street on it.
@@ -174,9 +173,8 @@ line p.alive.told
   - Three days ago, I told you. He hasn't had time to die.
     claim alive(clerk) = yes
     claim last_seen(clerk) = three_days
-    soft: As far as I know.
-      means instead
-      claim alive(clerk) = yes
+    soft: I've told you that already.
+      means nothing
     alt: The letters are his. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -191,9 +189,10 @@ line p.alive
   # Your question. He gives a stranger's answer.
   by prisoner
   answers alive(clerk)
-  - He was when I last saw him.
+  - He's alive, as far as I know.
     claim alive(clerk) = yes
-    soft: As far as I know.
+    soft: He was alive when I last saw him.
+      means nothing
     alt: The letters are his. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -237,9 +236,7 @@ line i.died
   by inspector
   serves be_fair
   rank 7
-  when remembers said_dead
-  when not remembers not_dead
-  when not told alive(clerk) = yes
+  when latest alive(clerk) = no
   when after i.receipt or after i.alone or after i.receipt.yours or after p.where
   when not asked died_of(clerk)
   when not told died_of(clerk) = _

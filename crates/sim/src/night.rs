@@ -252,6 +252,22 @@ impl Night {
         self.said[line]
     }
 
+    /// For every line there was to pass on, last one first: did anything come out?
+    fn passed_on(&self) -> impl Iterator<Item = bool> + '_ {
+        self.moments.iter().rev().filter_map(|m| match &m.what {
+            Event::Told { pieces, quiet, .. } => Some(!pieces.is_empty() || quiet.is_some()),
+            _ => None,
+        })
+    }
+    /// How many lines in a row, up to now, have been met with silence.
+    pub fn mute(&self) -> i32 {
+        self.passed_on().take_while(|out| !out).count() as i32
+    }
+    /// How many lines so far have been passed on, whole or in part.
+    pub fn passed(&self) -> i32 {
+        self.passed_on().filter(|out| *out).count() as i32
+    }
+
     fn push(&mut self, what: Event, cause: Option<(Who, usize)>) -> u32 {
         self.moments.push(Moment { clock: self.clock, taped: self.tape, cause, what });
         self.moments.len() as u32 - 1
@@ -513,6 +529,7 @@ impl Night {
             Cond::Believes(p, sure) => m.believes(w, p, *sure),
             Cond::Told(p) => m.told.iter().any(|s| w.match_claim(p, &s.claim, &mut [None; VARS])),
             Cond::Said(p) => m.own.iter().any(|s| w.match_claim(p, &s.claim, &mut [None; VARS])),
+            Cond::Latest(p) => m.latest(w, p),
             Cond::Clash(f) => m.find_clash(w, f, false).is_some(),
             Cond::Asked(p, cmp, n) => {
                 let times: i32 =
@@ -544,6 +561,8 @@ impl Night {
             },
             Cond::JustVoice => m.just.voice,
             Cond::Accused(cmp, n) => cmp.holds(m.accused, *n),
+            Cond::Mute(cmp, n) => cmp.holds(self.mute(), *n),
+            Cond::Passed(cmp, n) => cmp.holds(self.passed(), *n),
             Cond::WantOpen(_, i) => *i < self.script.wants.len() && self.want_strength(*i) > 0,
         }
     }
@@ -765,8 +784,14 @@ impl Night {
             };
             let find =
                 |mut v: Box<dyn Iterator<Item = &Side> + '_>| v.find_map(|s| self.side_words(s).map(|t| (t, claim(s))));
-            q.a = find(Box::new(c.left.iter()));
-            q.b = find(Box::new(c.right.iter()));
+            // Where several things led to one conclusion, the last of them brought it about.
+            // The ones before may fit perfectly well with the other side.
+            let last = |v: &[Side]| {
+                let said = v.iter().filter(|s| self.side_words(s).is_some());
+                find(Box::new(said.max_by_key(|s| s.moment()).into_iter()))
+            };
+            q.a = last(&c.left);
+            q.b = last(&c.right);
             let both = || c.left.iter().chain(&c.right);
             q.heard = find(Box::new(both().filter(|s| matches!(s, Side::Heard(_)))));
             q.voice = find(Box::new(both().filter(|s| matches!(s, Side::Voice(_)))));
@@ -864,6 +889,7 @@ impl Night {
             yes: t.yes,
             honest: t.honest,
             flags: t.flags.clone(),
+            settles: t.settles.clone(),
         })
     }
 
@@ -898,6 +924,8 @@ impl Night {
 fn reacts(c: &Cond) -> bool {
     match c {
         Cond::JustClaim(_) | Cond::JustAct(_) | Cond::JustName(_) | Cond::JustAsked(_) | Cond::JustVoice => true,
+        // So is noticing that nothing came out again.
+        Cond::Mute(..) => true,
         Cond::Any(cs) => cs.iter().any(reacts),
         Cond::Clash(f) => f.fresh,
         _ => false,

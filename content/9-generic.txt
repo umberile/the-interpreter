@@ -141,10 +141,10 @@ line p.never.alive
       means nothing
     alt: Yes. I was on my own.
       yes
-  - He was alive when I last saw him.
+  - He's alive, as far as I know.
     claim alive(clerk) = yes
-    soft: He's alive, as far as I know.
-      claim alive(clerk) = yes
+    soft: He was alive when I last saw him.
+      means nothing
     alt: The letters are the clerk's. He signs like a man falling downstairs.
       claim initialled(receipt) = clerk
       claim carried(book) = clerk
@@ -447,7 +447,7 @@ line i.name
   # A name went past and you did not give it to her.
   by inspector to interpreter
   on clash name
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when not clash added of porrek
   when not after i.swapped
   again
@@ -464,7 +464,10 @@ line i.added
   # A name came from you and not from him.
   by inspector to interpreter
   on clash added
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
+  when not clash added of porrek or not after i.no_porrek
+  when not clash added of porrek or not after i.no_porrek.his
+  when not clash added of porrek or not remembers no_porrek
   again
   urgent
   - You said {name}. I didn't hear it from him.
@@ -489,6 +492,8 @@ line i.swapped
     excuse names_change
   reply: His. I was keeping a family out of it.
     claim family(clerk) = pennash
+    settles family(clerk)
+    remember no_porrek
     remember came_clean
     honest
   reply: Mine. He's pointing at the wrong coat.
@@ -498,7 +503,7 @@ line i.my_name
   # One of her own names went missing on the way, or a new one turned up. The words have to be true of both.
   by inspector to interpreter
   on clash mine_name fresh
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when turn <= 24
   when not clash mine_name of kastep
   - {name}. My names and yours didn't match just now.
@@ -515,7 +520,7 @@ line i.short
   # You left most of it out.
   by inspector to interpreter
   on clash short fresh
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when turn <= 24
   - There was a good deal of him just now, and very little of you.
   - Was he repeating himself, or are you being kind to me?
@@ -549,7 +554,7 @@ line i.look
   # What she saw and what she heard were not the same thing.
   by inspector to interpreter
   on clash look fresh
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   - I was watching his face, and it didn't go with that.
   - What did I miss?
   reply: Something ruder.
@@ -564,7 +569,7 @@ line i.sidetalk
   # You said something under your breath.
   by inspector to interpreter
   on clash sidetalk
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   urgent
   rank 8
   - You said something to him just now, and it wasn't mine.
@@ -753,19 +758,120 @@ line i.easy
   reply: It's one word with us, warm and well.
     excuse one_word
 
+line i.accuse.alive
+  # The clerk is dead, and the clerk is alive, and you are in one of them yourself. Whatever you answer, she holds to it.
+  by inspector to interpreter
+  on clash facts on alive(clerk) on where(clerk, now) = nowhere about interpreter
+  when not just voice
+  when not remembers page_read
+  when not after i.accuse.alive.both
+  accuses
+  rank 6
+  tape on
+  - This one I had from you. {voice}
+  - I can bury him or I can write to him. Which is it?
+  reply: He's alive. I made him dead so that you'd stop looking.
+    claim alive(clerk) = yes
+    settles alive(clerk)
+    remember came_clean
+    remember not_dead
+    honest
+  reply: He's dead. I'd sooner have had it the other way.
+    claim alive(clerk) = no
+    settles alive(clerk)
+    excuse wishful
+    remember said_dead
+    remember watch_him
+  reply: I don't know. Nobody tells me either.
+    maybe alive(clerk) = yes
+    settles alive(clerk)
+    excuse nobody_tells
+
+line i.accuse.alive.both
+  # The same, and both of them came through you from him.
+  by inspector to interpreter
+  on clash facts on alive(clerk) on where(clerk, now) = nowhere spoken about interpreter
+  when after i.flour or after i.flour.wanted or after i.flour.done
+  when suspects interpreter >= 5
+  when not clash denial
+  when not just voice
+  when not remembers page_read
+  when not after i.accuse.alive
+  accuses
+  rank 5
+  tape on
+  - You gave me this. "{a}"
+  - You gave me this as well. "{b}"
+  - I can bury him or I can write to him. Which is it?
+  reply: He's alive. I made him dead so that you'd stop looking.
+    claim alive(clerk) = yes
+    settles alive(clerk)
+    remember came_clean
+    remember not_dead
+    honest
+  reply: He's dead. I'd sooner have had it the other way.
+    claim alive(clerk) = no
+    settles alive(clerk)
+    excuse wishful
+    remember said_dead
+    remember watch_him
+  reply: I don't know. Nobody tells me either.
+    maybe alive(clerk) = yes
+    settles alive(clerk)
+    excuse nobody_tells
+
+line i.nod.none
+  # The easy one, and it stopped at your chair. She has her answer, and it is about you.
+  by inspector to interpreter
+  on unanswered understood(daulo)
+  when after i.watch_him
+  when mute >= 1
+  when not after p.understood
+  when not after p.warm
+  when not after i.nod.none
+  urgent
+  rank 13
+  - He's looking at you to find out what I said. So he follows you, and not me.
+  - What did you do with the easy one?
+  reply: I kept it. I thought it was a trick.
+    remember came_clean
+    honest
+  reply: They don't nod, over there. It's thought forward.
+    excuse no_nod
+  reply: He was chewing.
+    excuse chewing
+
+line i.nod.kept
+  # He nodded, and he talked as well, and she has only had the nod.
+  by inspector to interpreter
+  on unanswered understood(daulo)
+  when after p.understood
+  when mute >= 1
+  when not after i.nod.kept
+  urgent
+  rank 13
+  - He nodded, and then he talked, and I've had nothing from you.
+  - What did he say?
+  reply: That he follows me. You he's only seen moving your mouth.
+    claim understood(daulo) = yes
+    honest
+  reply: Yes. He said yes.
+    claim understood(daulo) = yes
+  reply: He thanked you for the bread.
+    excuse thanked
+
 line i.accuse.both
   # Two things that cannot both be so, and one mouth that brought them.
   by inspector to interpreter
-  on clash facts spoken about interpreter
+  on clash facts spoken about interpreter except alive(clerk) except where(clerk, now) = nowhere except last_word(clerk)
   when after i.flour
   when turn >= 12
   when suspects interpreter >= 5
   when not clash denial
   when not just voice
   when not remembers no_cow or not clash facts on who_is(ebbin)
-  when not after i.e_cow.named or not clash facts on who_is(ebbin)
-  when not remembers not_dead or not clash facts on alive(clerk)
-  when not clash facts on last_word(clerk)
+  when not remembers named_after or not clash facts on who_is(ebbin)
+  when not remembers no_porrek or not clash facts on family(clerk)
   when not after i.dawn or not clash facts on at_granary(clerk)
   when not after i.accuse.denial or not clash facts on in_on_it(clerk)
   when not after i.accuse.denial or not clash facts on shoes_for(shoes)
@@ -791,15 +897,14 @@ line i.accuse.both
 line i.accuse.both.two
   # The second pair. She has stopped being surprised.
   by inspector to interpreter
-  on clash facts spoken about interpreter
+  on clash facts spoken about interpreter except alive(clerk) except where(clerk, now) = nowhere except last_word(clerk)
   when after i.accuse.both
   when suspects interpreter >= 6
   when not clash denial
   when not just voice
   when not remembers no_cow or not clash facts on who_is(ebbin)
-  when not after i.e_cow.named or not clash facts on who_is(ebbin)
-  when not remembers not_dead or not clash facts on alive(clerk)
-  when not clash facts on last_word(clerk)
+  when not remembers named_after or not clash facts on who_is(ebbin)
+  when not remembers no_porrek or not clash facts on family(clerk)
   when not after i.dawn or not clash facts on at_granary(clerk)
   when not after i.accuse.denial or not clash facts on in_on_it(clerk)
   when not after i.accuse.denial or not clash facts on shoes_for(shoes)
@@ -822,7 +927,7 @@ line i.accuse.both.two
 line i.accuse.voice
   # Two things you said yourself, or one and what he said.
   by inspector to interpreter
-  on clash facts
+  on clash facts except alive(clerk) except where(clerk, now) = nowhere
   when not just voice
   when not remembers came_clean
   when not clash facts on who_is(ebbin)
@@ -922,6 +1027,20 @@ line i.tin.note.rubbed
 
 # ------------------------------------------------ what the room does
 # The first that fits is the one that is seen, so the particular ones come first.
+
+beat p.hand.asked
+  # "Hold up your hand if it's easier," you said.
+  by prisoner
+  when remembers hand_asked
+  does open_hands
+  text He holds up one hand to her with all the fingers spread, and keeps it up until she has looked.
+
+beat p.pencil
+  # Whatever you make of his answer, she can see what the hand is doing.
+  by prisoner
+  when after p.sign or after p.sign.need_not or after p.sign.betrayed
+  does open_hands
+  text He has his hand out for the pencil.
 
 beat p.chair
   by prisoner
@@ -1152,11 +1271,74 @@ beat i.road
   does note
   text She starts to answer you, and fills in a box on the form instead.
 
+beat i.his_name
+  # "Which do I write down?" she asked, and you told her.
+  by inspector
+  when after i.swapped
+  when remembers no_porrek
+  when just voice
+  when just claim family(clerk) = pennash
+  does note
+  text She writes it down. Then she looks at your coat to see how it's spelt.
+
 beat i.clean
+  # Not where she has just asked what to write, or where the ending shows it written.
   by inspector
   when remembers came_clean
+  when not after i.swapped
+  when not remembers said_hand
+  when not remembers told_first
   does nod
   text She waits a moment longer than she needs to, and nods. She doesn't write that down.
+
+beat i.voice
+  by inspector
+  when remembers lost_voice
+  does slide
+  text She pushes her own cup across to you. "That was quite clear," she says.
+
+beat i.begin
+  by inspector
+  when remembers will_begin
+  does lean_back
+  text She sits back and gives you the room.
+
+beat i.purpose
+  by inspector
+  when remembers on_purpose
+  does note
+  text She writes that down, and the time next to it.
+
+beat i.ill
+  by inspector
+  when remembers is_ill
+  does slide
+  text She moves the bread away from you, and the water nearer.
+
+beat i.next_one
+  by inspector
+  when remembers next_one
+  does tap
+  text She turns to a clean page for it.
+
+beat i.arrested
+  by inspector
+  when remembers said_arrested
+  does glance
+  text She gives it some thought. "Not yet," she says.
+
+beat p.job
+  # You told him what you are for.
+  by prisoner
+  when remembers said_job
+  does open_hands
+  text He opens both hands on the table, like a man waiting for his change.
+
+beat p.bowl.look
+  by prisoner
+  when remembers told_bowl
+  does look_down
+  text He looks into the bowl as if somebody had written in it.
 
 beat p.five
   by prisoner
@@ -1233,7 +1415,7 @@ beat i.hand
   when just claim false_cards(later_weeks) = 0..4
   when after p.flour or after p.flour.plain or after p.flour.stolen or after p.flour.less
   does count
-  text She holds up a hand of her own, spreads the fingers and looks at it.
+  text She holds up one hand, spreads the fingers and looks at it.
 
 beat i.denied
   by inspector
@@ -1242,6 +1424,20 @@ beat i.denied
   does pencil_down
   text She puts the pencil down and looks at you, and not at him.
   text She crosses something out, slowly enough for you to watch.
+
+beat i.silent
+  # You passed on nothing. Nothing here may say that you were talking.
+  by inspector
+  on clash fresh
+  when mute >= 1
+  when not just voice
+  every 2
+  does glance
+  text She waits for you to begin.
+  text She looks at you, then at the clock, and then at you again.
+  text She holds her pencil a little above the page. It stays there.
+  text She looks at him, and he looks at her. Neither of them has had anything to go on.
+  text She writes down the time.
 
 beat i.facts
   by inspector
@@ -1278,6 +1474,7 @@ beat i.own_name
 beat i.counts
   by inspector
   on clash short,long,mine_length fresh
+  when mute < 1
   every 4
   does tap
   text She holds her pencil still until she is sure you have finished.
@@ -1296,7 +1493,7 @@ beat i.note
   does note
   text She writes something down. It takes longer than the answer did.
   text She turns back a page, reads it, and turns forward again.
-  text She looks at him while you are talking.
+  text She looks at him for a while and keeps the pencil still.
   text She writes one word and turns the page so that you can't read it.
   text The point of her pencil breaks. She looks at it as if it had said something.
   text She reads her last line again with a finger under it.
@@ -1324,9 +1521,22 @@ beat p.wrong
   text He puts his bread down.
   text He looks at her pencil as if it owed him money.
 
+beat p.silent
+  by prisoner
+  on clash fresh
+  when mute >= 1
+  when not just voice
+  every 3
+  does watch_mouth
+  text He waits. He makes a small winding movement with one finger.
+  text He looks from her to you, like a man at a tram stop.
+  text He cups a hand behind his ear and leaves it there.
+  text He knocks on the table in front of you, twice, quite politely.
+
 beat p.mouth
   by prisoner
   on clash name,added,short,long,mine_length,mine_name fresh
+  when mute < 1
   every 4
   does watch_mouth
   text He watches your mouth.

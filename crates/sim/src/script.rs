@@ -201,6 +201,8 @@ pub struct Text {
     pub honest: bool,
     /// Remembered by the listener as something that happened.
     pub flags: Vec<String>,
+    /// For the interpreter's own answers: questions this clears up for good.
+    pub settles: Vec<Slot>,
     pub at: usize,
 }
 
@@ -284,7 +286,10 @@ impl Cmp {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct ClashFilter {
     pub kinds: Vec<ClashKind>,
-    pub slot: Option<Pattern>,
+    /// About one of these. A pattern with a value wants one of the two sides to say so.
+    pub slots: Vec<Pattern>,
+    /// And about none of these, whatever else there is.
+    pub except: Vec<Pattern>,
     pub name: Option<Atom>,
     /// Only clashes that make them doubt this person.
     pub about: Option<Who>,
@@ -306,6 +311,8 @@ pub enum Cond {
     Told(Pattern),
     /// This person has said this themselves, in their own words.
     Said(Pattern),
+    /// The last thing they heard about this, from either mouth, was this.
+    Latest(Pattern),
     Clash(ClashFilter),
     Asked(Pattern, Cmp, i32),
     Unanswered(Option<Pattern>),
@@ -325,6 +332,10 @@ pub enum Cond {
     /// The last thing heard was the interpreter's own voice.
     JustVoice,
     Accused(Cmp, i32),
+    /// Lines in a row, up to now, of which the interpreter passed on nothing at all.
+    Mute(Cmp, i32),
+    /// Lines so far of which the interpreter passed on anything at all.
+    Passed(Cmp, i32),
     WantOpen(String, usize),
 }
 
@@ -486,6 +497,7 @@ impl Text {
             mistaken: false,
             honest: false,
             flags: Vec::new(),
+            settles: Vec::new(),
             at,
         }
     }

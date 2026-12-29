@@ -8,6 +8,7 @@ line p.ebbin
   rank 10
   when after p.herd or after p.herd.more or after p.with or after i.bread.plain or turn >= 7
   when not after p.ebbin
+  when not after p.ebbin.mute
   - You're from the pump end of town, neighbour. You swallow your endings.
     soft: We're from the same town.
     alt: This is how bread ought to be.
@@ -26,6 +27,111 @@ line p.ebbin
   - What do they pay for sitting in the middle?
     soft: I hope they pay you for it.
     alt: Does she always sit that far back?
+
+line p.ebbin.mute
+  # The same, to somebody who has not passed on a word yet.
+  by prisoner to interpreter
+  serves sound_you_out
+  urgent
+  rank 10
+  when after p.herd or after p.herd.more or after p.with or after i.bread.plain or turn >= 7
+  when not after p.ebbin
+  when not after p.ebbin.mute
+  when passed < 1
+  - You're from the pump end, by the coat. They swallow their endings there. You swallow the lot.
+    soft: We're from the same town.
+    alt: This is how bread ought to be.
+    alt: Thank you for the bread. The soup had me worried.
+      act thanks
+  - Ebbin always said the one with the languages would end up between two chairs.
+    claim who_is(ebbin) = somebody
+    remember always_said
+    soft: Somebody told me the one with the languages would end up between two chairs.
+      means nothing
+    alt: Ebbin always said the one with the scales would end up between two chairs.
+      claim who_is(ebbin) = somebody
+      remember always_said
+    alt: Ebbin was a cow. She used to sit down in the middle of the road.
+      claim who_is(ebbin) = cow
+  - What do they pay for sitting in the middle?
+    soft: I hope they pay you for it.
+    alt: Does she always sit that far back?
+
+line p.mute
+  # She talks and nobody tells him what she said. He draws his own conclusion about the third chair.
+  by prisoner to interpreter
+  when mute >= 5
+  when not just voice
+  when not after p.mute
+  urgent
+  rank 3
+  - She talks, and then nobody does.
+  - Have they arrested you as well?
+  reply: No. I'm the one who's supposed to tell you what she says.
+    remember said_job
+    honest
+  reply: It's better if she thinks you don't follow. Look at the bowl.
+    act coach
+    feel trust 1
+    remember careful
+    remember told_bowl
+  reply: I'm only here about Ebbin. How do you know him?
+    remember asked_how
+
+line i.mute
+  # Three lines in a row, and nothing at all came out. Leaving out a line or two never gets this far.
+  by inspector to interpreter
+  when mute >= 3
+  when not after i.mute
+  urgent
+  rank 12
+  - That was your turn. One of us talks, and then you do.
+  - Is something wrong?
+  reply: No. I was listening. I'll begin now.
+    remember will_begin
+    honest
+  reply: He follows you perfectly well. He's shy.
+    excuse shy
+    remember watch_him
+  reply: I've lost my voice.
+    excuse voice
+    remember lost_voice
+
+line i.mute.heard
+  # You had a voice for him. It has to fit "I've lost my voice" and everything else you may have said to her.
+  by inspector to interpreter
+  when after p.mute
+  when not after p.knew
+  when not after i.mute.heard
+  urgent
+  - You've a voice for him, then. I heard it.
+  - What did he want?
+  reply: To know if I'd been arrested as well.
+    remember said_arrested
+    honest
+  reply: More bread.
+    excuse more_bread
+  reply: He says he can't hear you from over there.
+    excuse cant_hear
+
+line i.mute.two
+  # Six in a row. She has stopped thinking that it's an accident.
+  by inspector to interpreter
+  when mute >= 6
+  when after i.mute
+  when not after i.mute.two
+  urgent
+  rank 12
+  - I've been talking to a wall, and so has he. It's the same wall.
+  - Are you ill, or is this on purpose?
+  reply: On purpose. Whatever I say in here, somebody pays for it.
+    remember on_purpose
+    honest
+  reply: Ill. It's only my throat.
+    excuse ill
+    remember is_ill
+  reply: I'll do the next one.
+    remember next_one
 
 line i.who
   # T7. The best moment of the night. She heard the name.
@@ -137,13 +243,12 @@ line i.brother
     act refuse
 
 line i.brother.dead
-  # She has buried the clerk already, and now you tell her whose he was.
+  # She has buried the clerk already, and now you tell her whose he was. Once the receipt is on the
+  # table there is only one Ebbin.
   by inspector to interpreter
   when just claim kin(ebbin, interpreter) = brother
-  when remembers said_dead or told alive(clerk) = no
-  when not remembers not_dead
-  when not told alive(clerk) = yes
-  when remembers knows_clerk or remembers named_after or told who_is(ebbin) = clerk
+  when latest alive(clerk) = no
+  when remembers knows_clerk or remembers named_after or told who_is(ebbin) = clerk or after i.mother_wrote or after i.receipt or after i.alone
   urgent
   rank 8
   marks is_brother
@@ -152,6 +257,7 @@ line i.brother.dead
   - Is he?
   reply: No. I said it so that you'd leave him alone.
     claim alive(clerk) = yes
+    settles alive(clerk)
     remember came_clean
     remember not_dead
     honest
@@ -160,6 +266,8 @@ line i.brother.dead
     remember said_dead
   reply: I don't know. There's been nothing since Tenth.
     claim last_word(clerk) = last_letter_day
+    maybe alive(clerk) = yes
+    settles alive(clerk)
 
 line i.clerk
   # T8. The clerk, and nothing about you.
@@ -379,6 +487,7 @@ line p.like.told
 line i.hoof
   # The first squeeze by your own hand: a cow with beautiful handwriting.
   by inspector to interpreter
+  on clash facts on who_is(ebbin)
   when just claim like(ebbin) = neat_hand
   when not after i.receipt
   when remembers cow_stands
@@ -424,6 +533,11 @@ line i.dead
   when just claim alive(clerk) = no
   when just voice
   when not after i.dead
+  when not after i.dead.his
+  when not after i.who_died
+  when not after i.died
+  when not after i.accuse.alive
+  when not after i.accuse.alive.both
   urgent
   rank 6
   - I'm told Ebbin is dead. I'm sorry.
@@ -465,30 +579,52 @@ line i.didnt_know
   by inspector to interpreter
   when after p.dead or after p.died
   when not remembers said_how
+  when not told died_of(clerk) = _
   when not after i.didnt_know
   urgent
   - He didn't know.
   - How did you come to?
   reply: My mother wrote.
     excuse mother_wrote
+    remember mother_wrote
   reply: It's what people say in the town.
     excuse people_say
   reply: He isn't dead. I said it so that you'd stop asking.
     claim alive(clerk) = yes
+    settles alive(clerk)
     remember came_clean
     remember not_dead
     honest
 
-line i.why_dead
-  # You took it back. She had meant what she said about it.
+line i.mother_wrote
+  # The one answer with your own family in it. She lets it lie for as long as it takes to put a pencil down.
   by inspector to interpreter
-  when after i.didnt_know
+  when remembers mother_wrote
+  when just voice
+  when not remembers is_brother
+  when not after i.mother_wrote
+  urgent
+  - Your mother wrote to you about a clerk.
+  - How well did she know him?
+  reply: She ought to know him. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: She writes about everybody. I skip most of it.
+    excuse gossip
+  reply: He used to carry her coal up. She took it hard.
+    excuse coal
+
+line i.why_dead
+  # You took it back. She may have said she was sorry, or only thought it.
+  by inspector to interpreter
+  when after i.didnt_know or after i.accuse.alive or after i.accuse.alive.both
   when remembers not_dead
+  when just claim alive(clerk) = yes
   when just voice
   when not remembers is_brother
   when not after i.why_dead.yours
   urgent
-  - I was sorry about him, and I meant it.
+  - I was sorry about him.
   - Who is he, that he had to be dead?
   reply: My brother.
     claim kin(ebbin, interpreter) = brother
@@ -502,13 +638,14 @@ line i.why_dead
 line i.why_dead.yours
   # The same, when she already knows whose brother he is.
   by inspector to interpreter
-  when after i.didnt_know
+  when after i.didnt_know or after i.accuse.alive or after i.accuse.alive.both
   when remembers not_dead
+  when just claim alive(clerk) = yes
   when just voice
   when remembers is_brother
   when not after i.why_dead
   urgent
-  - I was sorry for you, and I meant it.
+  - I was sorry for you.
   - Why did you want me to think he was dead?
   reply: So that you'd leave him where he is.
     honest
@@ -546,7 +683,7 @@ line p.who
       no
   - One desk, one scale. He had the desk.
     claim who_is(ebbin) = clerk
-    soft: We worked together.
+    soft: He was the clerk. We worked together.
     alt: One cow in fourteen, and I can't forget her.
       claim who_is(ebbin) = cow
       remember cow_stands
