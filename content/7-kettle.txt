@@ -19,7 +19,7 @@ line i.shoes
       ask shoes_for(shoes)
       act warn
       feel trust 1
-    alt: This is from me. You're at number five. Who's at number three?
+    alt: This is from me. I grew up on Pump Row. Who's at number three now?
       ask next_door(daulo)
 
 line p.shoes

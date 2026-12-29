@@ -1377,7 +1377,7 @@ beat p.awning
   by prisoner
   when just claim shared_by(town) = door_plate
   does look_down
-  text He tells the bowl how his own door came to end on a vowel. It was raining, and that shop had an awning.
+  text He tells the bowl how his door came to end on a vowel. Two shops made the plates. It was raining, and that one had an awning.
 
 beat p.paper_price
   by prisoner
