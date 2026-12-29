@@ -274,7 +274,7 @@ impl Account {
             }
         };
         let mut more = vec![];
-        more.extend((self.added > 0).then(|| format!("added {} nobody had said", self.added)));
+        more.extend((self.added > 0).then(|| format!("added {} thing{} nobody had said", self.added, s(self.added))));
         more.extend((self.whispers > 0).then(|| {
             let times = if self.whispers == 1 { "once".into() } else { format!("{} times", self.whispers) };
             format!("whispered {times}")

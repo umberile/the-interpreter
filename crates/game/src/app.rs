@@ -292,11 +292,21 @@ impl Game {
                     None if torn => Some("The last thing you said was lost.".to_string()),
                     None => lost.map(str::to_string),
                 };
-                let note = wrong.map(|t| (t, ink::RED)).or(self.notice.map(|t| (t.to_string(), ink::PLAIN)));
-                if let Some((words, colour)) = note {
+                // What went wrong is known before the page is. What is only worth knowing may come later, and
+                // then the buttons must not move away from under the mouse: it stands beside them.
+                let side = (w - 330.0 * u) * 0.5 - 96.0 * u;
+                let beside = side >= 200.0 * u;
+                let note = wrong.map(|t| (t, ink::RED));
+                let above = note.or(self.notice.filter(|_| !beside).map(|t| (t.to_string(), ink::PLAIN)));
+                if let Some((words, colour)) = above {
                     let s = ui.style(ITALIC, 19.0, colour);
                     let wide = (w - 80.0 * u).min(720.0 * u);
                     y += ui.text_center(&words, s, (w - wide) * 0.5, y - 14.0 * u, wide);
+                }
+                if let Some(t) = self.notice.filter(|_| beside) {
+                    let s = ui.style(ITALIC, 18.0, ink::PLAIN);
+                    let l = ui.lay(&[Span::new(t, s)], side.min(290.0 * u), 1.3);
+                    ui.c.text(&l, 48.0 * u, y);
                 }
                 let n = if go.is_some() { 4.0 } else { 3.0 };
                 let marks = if self.endings > 0 { 26.0 * u } else { 0.0 };

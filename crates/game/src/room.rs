@@ -8,6 +8,9 @@ use crate::ui::*;
 use interp_gfx::*;
 use interp_sim::*;
 
+/// Stands after the pieces of a line where something of your own can go.
+const OF_YOUR_OWN: &str = "add something";
+
 /// Where the print of the room goes, and what in it must stay in sight. All of it follows from the size
 /// of the window and of the text, so nothing in the picture moves while a night is played.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -244,8 +247,11 @@ impl Play {
             let mut v = match p {
                 Some(p) => with_names(&self.night, &p.words, s),
                 None => {
+                    // Nobody has said it. It is easily missed, so it says what it is for.
                     let added = tagged && self.picks().get(i).is_some_and(|k| *k != Pick::Omit);
-                    vec![Span::new("+", s.color(if added { language(by.other()) } else { ink::PLAIN }))]
+                    let c = if added { language(by.other()) } else { ink::PLAIN };
+                    let small = ui.style(FELL_ITALIC, size * 0.8, c);
+                    vec![Span::new("+", s.color(c)), Span::new(" ", small), Span::new(OF_YOUR_OWN, small)]
                 }
             };
             for s in &mut v {
@@ -1114,8 +1120,9 @@ impl Play {
         }
         let boxes: Vec<Mark> = l.boxes(stop as u32 + 1).copied().collect();
         let on = |g: &&Placed| boxes.iter().any(|m| m.base == g.y && g.x >= m.x - 0.5 && g.x < m.x + m.w);
-        let color = ink::BRIGHT.alpha(k);
-        let glyphs = l.glyphs.iter().filter(on).map(|g| Placed { color, ..*g }).collect();
+        // In the same language still: amber does not turn white.
+        let lit = |c: Color| if c.0[..3] == ink::VELUAN.0[..3] { ink::BRIGHT_AMBER } else { ink::BRIGHT };
+        let glyphs = l.glyphs.iter().filter(on).map(|g| Placed { color: lit(g.color).alpha(k), ..*g }).collect();
         ui.c.text(&Layout { glyphs, ..Default::default() }, x, y);
     }
 

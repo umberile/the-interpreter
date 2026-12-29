@@ -43,6 +43,8 @@ pub mod ink {
     pub const PLAIN: Color = Color::hex(0xb0a28b);
     /// The same under the mouse.
     pub const BRIGHT: Color = Color::hex(0xf7eedb);
+    /// The same for what is in his language.
+    pub const BRIGHT_AMBER: Color = Color::hex(0xffc266);
     /// The rest of the interface.
     pub const QUIET: Color = Color::hex(0x8c806c);
     /// Lines that only divide.
