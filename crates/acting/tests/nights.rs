@@ -292,22 +292,25 @@ fn a_saved_night_opens_where_it_was() {
 #[test]
 fn a_picture_of_two_people_waiting_is_mostly_still() {
     let night = Night::new(script(PRACTICE));
-    let mut a = Acting::new(9);
-    let (mut still, mut run, mut pauses) = (0, 0, 0);
-    let mut was = None;
     let all = 12 * 120;
-    for n in 0..all {
-        let t = n as f64 / 12.0 + 0.01;
-        let f = a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t);
-        // The steam goes its own way.
-        let same = was.as_ref().is_some_and(|w| *w == (f.pose, f.things.clone()));
-        was = Some((f.pose, f.things.clone()));
-        run = if same { run + 1 } else { 0 };
-        still += (run > 0) as i32;
-        pauses += (run == 9) as i32;
+    for seed in 0..6 {
+        let mut a = Acting::new(seed);
+        let (mut still, mut run, mut rests) = (0, 0, 0);
+        let mut was = None;
+        for n in 0..all {
+            let t = n as f64 / 12.0 + 0.01;
+            let f = a.at(&Now { night: &night, moment: night.moments.len(), since: t as f32, speech: None }, t);
+            // The steam goes its own way.
+            let same = was.as_ref().is_some_and(|w| *w == (f.pose, f.things.clone()));
+            was = Some((f.pose, f.things.clone()));
+            run = if same { run + 1 } else { 0 };
+            still += (run > 0) as i32;
+            rests += (run == 11) as i32;
+        }
+        println!("seed {seed}: {still} of {all} prints are the one before, {rests} rests of a second");
+        assert!(still * 100 >= all * 50 && still * 100 < all * 80, "seed {seed}: {still} of {all}");
+        assert!(rests >= 9, "seed {seed}: a whole second of rest only {rests} times in two minutes");
     }
-    assert!(still * 100 > all * 45 && still * 100 < all * 80, "{still} of {all}");
-    assert!(pauses >= 8, "nothing moves for a while only {pauses} times in two minutes");
 }
 
 /// Everything of one moment, print by print.

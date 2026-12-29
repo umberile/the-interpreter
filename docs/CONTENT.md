@@ -306,6 +306,21 @@ text may say more than the figure can show):
 | table | `drink`, `eat`, `kettle` turns to the stove, `pour`, `tape` reaches for the recorder |
 | feeling | `smile`, `laugh`, `weep`, `anger`, `sigh` |
 
+What the figure needs to know beyond the word it takes from the text:
+
+- `count` shows the number the text names ("two", or "all the fingers").
+- `slide` moves the first thing the text names that is on the table (tin, cup, bread,
+  shoes, receipt, slip), or else the last one that was put there. "to you" and "away from
+  you" are understood. A cup comes back by itself, everything else stays where it was pushed.
+- An `item` becomes a thing on the table by a word in its title: note, page, statement,
+  letter, receipt, bill, slip, form, card, unsigned, typed, report, order, certificate, tin,
+  lid, shoes, soup, bowl, bread, loaf. Anything else is a sheet of paper. Bread also comes
+  with the words "There's bread" or "some bread".
+
+He has no pencil, no papers and no spectacles. By him `glasses` rubs his eyes, `reread` looks
+at the paper, `kettle` looks across, `note` follows something on the wood with a finger,
+`pencil_down` lays his hands flat, and `folder` reaches for it and thinks better of it.
+
 ## Endings
 
 ```

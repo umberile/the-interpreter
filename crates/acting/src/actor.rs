@@ -150,7 +150,7 @@ pub const STEP: Look = Look {
     cheek: 0.7,
     flare: 0.8,
     twist: 7.0,
-    breath: 0.9,
+    breath: 1.3,
     neck: [7.0, 5.0],
     brow_in: [1.0; 2],
     brow_out: [1.0; 2],
@@ -553,10 +553,17 @@ impl Actor {
             want.lean[0] = want.lean[0].min(10.0);
         }
         // The body gets there first, then the head finds its way from it.
-        let mut look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
+        let look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
         let d = look.less(&self.look);
-        look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
-        self.look = look;
+        // What is slow is drawn every other print, both people in the same ones: a drawing that differs by a hair cuts
+        // every line anew and shows nothing.
+        let mut most = 0.0f32;
+        d.zip(&STEP, |d, s| (d / s).abs()).each(|_, x| most = most.max(x));
+        let idle = self.plays.iter().all(|p| p.rank == Rank::Idle);
+        if most >= 0.3 || print % 2 == 0 || w.mouth.is_some() || !idle {
+            self.look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
+        }
+        let look = self.look;
         // Only the eyes: the head stays with what it was looking at, and comes a little of the way.
         let mut goal = self.aim(&gaze, w, &look);
         if gaze.turn == 0.0 {
@@ -675,6 +682,17 @@ impl Actor {
             let was = self.pose.arm[own(who, s)].pole;
             if (arm.pole - was).length() < 0.3 {
                 arm.pole = was;
+            }
+            // The last hair of a hand's way waits for the next print but one.
+            let was = &self.pose.arm[own(who, s)];
+            let near = |a: Vec3, b: Vec3, d: f32| (a - b).length() < d;
+            if print % 2 != 0
+                && near(arm.wrist, was.wrist, 0.12)
+                && near(arm.fingers, was.fingers, 0.03)
+                && near(arm.back, was.back, 0.03)
+                && near(arm.pole, was.pole, 0.6)
+            {
+                arm = *was;
             }
             pose.arm[own(who, s)] = arm;
         }
