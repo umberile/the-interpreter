@@ -35,7 +35,7 @@ line p.ebbin.mute
   when not after p.ebbin
   when not after p.ebbin.mute
   when passed < 1
-  - You're from the pump end, by the coat. They swallow their endings there. You swallow the lot.
+  - You're from the pump end, neighbour, by the coat. They swallow their endings there. You swallow the lot.
     tone warm
     alt: Does she always sit that far back?
       remember sits_back

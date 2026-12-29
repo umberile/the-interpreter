@@ -630,6 +630,7 @@ line i.night.hand
   by inspector to interpreter
   when remembers sleeps_on_it
   when not told signs(daulo) = yes
+  when not after p.sign.low or after i.fix
   rank 8
   - You said he'd sleep on it. He had his hand out for the pencil.
   - Which of you do I write down?
@@ -642,6 +643,30 @@ line i.night.hand
     excuse his_pencil
     remember two_pencils
   reply: Both. He signs better in the mornings.
+    excuse mornings
+    remember mornings
+  marks last_word
+  ends
+
+line i.night.finger
+  # He refused, and said why, with a finger on the place. You had him sleeping on it.
+  by inspector to interpreter
+  when remembers sleeps_on_it
+  when not told signs(daulo) = yes
+  when after p.sign.low
+  when not after i.fix
+  rank 8
+  - You said he'd sleep on it. He has had his finger on that figure since you said it.
+    tone cold
+  - What was wrong with it?
+  reply: The figure. He wants five.
+    remember came_clean
+    remember said_wants_five
+    honest
+  reply: The pencil. He says it wants a knife.
+    excuse his_pencil
+    remember wants_knife
+  reply: Nothing. He signs better in the mornings.
     excuse mornings
     remember mornings
   marks last_word
@@ -837,7 +862,7 @@ line i.night.cow
   when remembers page_read
   rank 7
   - I've left Ebbin off the page. There's no column for livestock.
-  - Our weighmaster has a word for you. He's used it since the bread. What is it?
+  - Our weighmaster has a word for you. It came with the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
     remember said_neighbour
@@ -870,7 +895,7 @@ line i.night.cow.clerk
   when remembers page_read
   rank 7
   - The clerk goes on the page, and the cow goes in the margin.
-  - Our weighmaster has a word for you. He's used it since the bread. What is it?
+  - Our weighmaster has a word for you. It came with the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
     remember said_neighbour
@@ -899,7 +924,7 @@ line i.night.cow.unsigned
   when remembers page_read
   rank 6
   - So I've a page with no name under it, and a cow with no page to go on.
-  - Our weighmaster has a word for you. He's used it since the bread. What is it?
+  - Our weighmaster has a word for you. It came with the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
     remember said_neighbour
@@ -942,7 +967,7 @@ line i.night.half
   rank 2
   - The clerk's on the page as Ebbin P. He looks like a man with his coat shut in a door.
     tone mocking
-  - Our weighmaster has a word for you. He's used it since the bread. What is it?
+  - Our weighmaster has a word for you. It came with the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
     remember said_neighbour
@@ -987,7 +1012,7 @@ line i.night
   rank 1
   - The clerk's on the page as two letters. He looks like a laundry mark.
     tone mocking
-  - Our weighmaster has a word for you. He's used it since the bread. What is it?
+  - Our weighmaster has a word for you. It came with the bread. What is it?
   reply: Neighbour.
     claim calls_you(daulo) = w_neighbour
     remember said_neighbour
