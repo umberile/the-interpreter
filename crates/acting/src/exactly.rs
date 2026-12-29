@@ -27,6 +27,8 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (SHE, "glance", "looks at the clock, then at you", "clock_you_clock"),
     (SHE, "glance", "then at the clock, and then at you", "you_clock_you"),
     (SHE, "glance", "looks at the clock", "clock"),
+    (SHE, "glance", "at your cuffs", "your_cuffs"),
+    (SHE, "glance", "winds her watch", "winds_watch"),
     (SHE, "glance", "looks at the chair he is in", "chair_you"),
     (SHE, "glance", "looks at the chair and not at you", "chair"),
     (SHE, "glance", "the pass on your coat", "pass_page"),
@@ -40,19 +42,25 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (HE, "glance", "looks from her to you", "her_you"),
     (HE, "look_across", "round the room", "room_round"),
     (HE, "look_across", "at the door", "door"),
+    (HE, "look_across", "looks to you", "her_you"),
     (HE, "look_across", "the chair by the wall", "bed"),
     (HE, "look_across", "opens his mouth", "mouth_shut"),
     (SHE, "look_across", "looks him over", "looks_over"),
     (SHE, "look_across", "his cuffs", "cuffs"),
     (SHE, "look_across", "his collar", "collar"),
     (SHE, "look_across", "waits politely", "waits"),
+    (SHE, "look_across", "over her cup", "over_cup"),
     (SHE, "look_across", "over the top of the page", "over_glasses"),
     (SHE, "look_across", "looks up", "looks_up"),
     (SHE, "look_across", "keeps the pencil still", "hovers_him"),
     (SHE, "look_down", "at her hands", "hands"),
     (SHE, "look_down", "under the table", "under_table"),
+    (SHE, "look_down", "draws a small box", "box"),
+    (SHE, "look_down", "reads it through", "finger_line"),
+    (SHE, "look_down", "turns her pencil round", "regards"),
     (SHE, "look_down", "blows the crumbs", "blows"),
     (HE, "look_down", "tells the bowl", "tells_bowl"),
+    (HE, "look_down", "to the door", "bowl_door"),
     (HE, "look_down", "into the bowl", "bowl"),
     (HE, "look_down", "into the empty bowl", "bowl"),
     (HE, "look_down", "second bowl is empty", "bowl"),
@@ -60,6 +68,9 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (HE, "look_down", "at the shoes", "look_paper"),
     (HE, "look_down", "with a thumb", "grain"),
     (HE, "look_down", "turns his spoon", "spoon_over"),
+    (SHE, "look_paper", "at the slip, and then at him", "paper_other"),
+    (HE, "look_paper", "at the letter, and then at you", "paper_you"),
+    (HE, "look_window", "in the lamp", "at_lamp"),
     (SHE, "look_paper", "squares the receipt", "squares"),
     (SHE, "look_paper", "turns the letter over", "peeks"),
     (SHE, "look_paper", "two sheets side by side", "two_sheets"),
@@ -87,13 +98,17 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (HE, "shift", "moves back in his chair", "backs"),
     (HE, "nod", "nods once", "nods_once"),
     (HE, "nod", "nods, once", "nods_once"),
+    (HE, "nod", "at a counter", "nods_once"),
+    (SHE, "nod", "twice, and looks at you", "nods_both"),
     (SHE, "nod", "waits a moment", "waits_nods"),
     (SHE, "smile", "coughs", "coughs"),
     (HE, "eat", "keeps his eyes on you", "eats_at_you"),
     (HE, "eat", "chews very quietly", "chews"),
+    (HE, "eat", "finds a crumb", "one_crumb"),
     (HE, "whisper", "", "mutters"),
     (SHE, "whisper", "", "mutters"),
     (HE, "shrug", "to himself", "mutters_shrugs"),
+    (HE, "shrug", "under the table", "under_table"),
     (HE, "push_away", "Somebody brings", "bowl_you"),
     // ---- hands
     (HE, "open_hands", "all the fingers spread", "five_up"),
@@ -102,6 +117,8 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (HE, "open_hands", "in his empty hand", "weighs"),
     (SHE, "count", "spreads the fingers", "own_five"),
     (SHE, "count", "on the edge of the page", "sums"),
+    (SHE, "count", "draws a line", "sums"),
+    (HE, "count", "holds up ten fingers", "ten_two"),
     (HE, "count", "rubs his thumb", "inky"),
     (HE, "count", "under the edge of the table", "three_below"),
     (HE, "count", "walk along the edge", "walks"),
@@ -114,6 +131,8 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (HE, "slide", "turns the bowl", "turns_bowl"),
     (HE, "slide", "lays his spoon", "spoon"),
     (HE, "slide", "two crumbs", "crumbs"),
+    (HE, "slide", "a crust in front of you", "crust"),
+    (SHE, "slide", "turns the plate", "plate"),
     (SHE, "slide", "moves the lamp", "lamp"),
     (SHE, "slide", "turns the page sideways", "squares_page"),
     (SHE, "slide", "writes one word", "hides_word"),
@@ -123,10 +142,13 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (SHE, "freeze", "holds up the pencil", "regards"),
     (SHE, "freeze", "the point of her pencil breaks", "breaks"),
     (SHE, "freeze", "whether there's any more", "waits"),
+    (SHE, "freeze", "listens to the stove", "listens"),
+    (SHE, "freeze", "waits for it", "waits"),
     (SHE, "freeze", "her pencil", "hovers"),
     (SHE, "tap", "to her pencil", "regards"),
     (SHE, "tap", "has been tapping", "taps_stops"),
     (SHE, "tap", "to a clean page", "clean_page"),
+    (SHE, "tap", "turns her cup", "turns_cup"),
     (SHE, "tap", "taps the page", "taps_page"),
     (SHE, "tape", "studies the wall", "tape_wall"),
     (SHE, "nod", "strikes out", "crosses"),
@@ -137,6 +159,9 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
     (SHE, "note", "one line for him and one for you", "two_lines"),
     (SHE, "note", "question mark", "marks"),
     (SHE, "note", "capitals", "prints"),
+    (SHE, "note", "writes it at the top", "prints"),
+    (SHE, "note", "in brackets", "marks"),
+    (SHE, "note", "and the time", "notes_time"),
     (SHE, "note", "prints a short name", "prints"),
     (SHE, "note", "numbers it", "numbers"),
     (SHE, "note", "makes it a", "mends"),
@@ -161,6 +186,7 @@ pub const LIST: &[(Who, &str, &str, &str)] = &[
 ];
 /// What the same sentence says about the other one: after how many seconds, and what.
 const ALSO: &[(Who, &str, f32, &str)] = &[
+    (HE, "She is writing, and misses it", 0.0, "jots"),
     (HE, "She writes down that he nodded", 1.1, "jots"),
     (HE, "she turns round to see", 1.3, "turns_round"),
     (SHE, "and he looks at her", 0.3, "look_across"),
@@ -478,6 +504,46 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             &[(0.0, At::Paper, 0.35), (0.42, At::Nowhere, 0.5)],
             Look { lid: [0.3; 2], brow_in: [0.4; 2], press: 0.5, ..Z },
         ),
+        "your_cuffs" => sees(
+            2.4,
+            &[(0.0, At::Spot(left(s.who, vec3(8.0, 2.0, 140.0))), 0.9), (1.3, At::You, 0.9)],
+            Look { neck: [4.0, 0.0], pitch: 5.0, brow_out: [0.2, 0.7], press: 0.5, ..Z },
+        )
+        .body(1.3, 0.35, Look { press: 0.5, lid: [-0.1; 2], ..Z }),
+        // Nothing to see where the stove is. The ear goes there and the eyes stay behind.
+        "listens" => sees(
+            3.6,
+            &[(0.0, At::Nowhere, 0.55)],
+            Look { roll: -13.0, twist: -14.0, neck: [-4.0, 3.0], lid: [-0.35; 2], brow_out: [0.6; 2], press: 0.4, ..Z },
+        )
+        .still(0.6, 3.0),
+        "paper_other" => sees(
+            3.0,
+            &[(0.0, At::Paper, 0.75), (1.3, At::Other, 0.95)],
+            Look { neck: [6.0, 0.0], lean: [5.0, 1.0], pitch: 5.0, lid: [-0.1; 2], frown: 0.35, ..Z },
+        )
+        .body(1.3, 0.35, Look { neck: [2.0, 0.0], brow_out: [0.2, 0.9], press: 0.6, twist: 8.0, ..Z }),
+        "paper_you" => sees(
+            3.0,
+            &[(0.0, At::Paper, 0.75), (1.3, At::You, 0.95)],
+            Look { neck: [7.0, 0.0], lean: [7.0, 1.0], pitch: 6.0, lid: [-0.1; 2], frown: 0.35, ..Z },
+        )
+        .body(1.3, 0.35, Look { neck: [1.0, 0.0], brow_out: [0.8; 2], brow_in: [0.5; 2], lid: [0.15; 2], ..Z }),
+        "bowl_door" => sees(
+            3.6,
+            &[(0.0, At::Spot(bowl(s)), 0.9), (1.3, At::Spot(vec3(-130.0, 14.0, 34.0)), 1.0)],
+            Look { pitch: 7.0, neck: [10.0, 0.0], lean: [8.0, 1.0], brow_out: [0.4; 2], ..Z },
+        )
+        .body(
+            1.25,
+            0.5,
+            Look { twist: -30.0, neck: [-2.0, -4.0], lean: [-3.0, -3.0], frown: 0.3, press: 0.4, ..Z },
+        ),
+        "at_lamp" => sees(
+            3.2,
+            &[(0.0, At::Spot(left(s.who, room::LAMP)), 0.9)],
+            Look { pitch: -9.0, neck: [-3.0, 0.0], twist: 6.0, brow_out: [0.7; 2], lid: [-0.05; 2], pout: 0.35, ..Z },
+        ),
         "her_you" => sees(
             2.6,
             &[(0.0, At::Other, 0.95), (0.85, At::You, 0.95)],
@@ -757,6 +823,22 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             .body(0.75, 0.35, Look { pitch: 1.0, press: 0.4, ..Z })
             .eyes_free(1.1)
             .body(1.4, 0.4, Z),
+        // Down to him, up to you, and the same again: it is you it is for.
+        "nods_both" => {
+            let dip = Look { pitch: 15.0, neck: [6.0, 0.0], lid: [-0.35; 2], press: 0.4, ..Z };
+            let up = Look { pitch: -2.0, brow_out: [0.3, 0.7], press: 0.4, ..Z };
+            Score::new(3.0)
+                .eyes(0.0, At::Other, 0.9)
+                .body(0.1, 0.2, dip)
+                .body(0.45, 0.25, up)
+                .eyes(0.6, At::You, 0.8)
+                .eyes(1.15, At::Other, 0.9)
+                .body(1.3, 0.2, dip)
+                .body(1.65, 0.25, up)
+                .eyes(1.8, At::You, 0.8)
+                .eyes_free(2.6)
+                .body(2.5, 0.45, Z)
+        }
         "waits_nods" => {
             let l = Look { press: 0.4, lid: [-0.1; 2], ..Z };
             then(sees(9.0, &[(0.0, At::You, 0.9)], l), 1.2, plain("nod", s)).eyes_free(2.6)
@@ -819,6 +901,66 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
             }
             c.eyes_free(3.6).body(3.7, 0.45, Z)
         }
+        "one_crumb" => {
+            let table = |x: f32, y: f32| {
+                room_hold(By::Pinch, [x, 0.7 + y, 21.0], [0.86, -0.42, 0.10], [-0.25, 0.90, 0.30], PINCH)
+            };
+            let bite = |d: f32| {
+                on(
+                    On::Head,
+                    By::Pinch,
+                    f.mouth + vec3(-d, -0.6 - d * 1.6, 2.4 + d * 3.0),
+                    [0.42, 0.82, -0.32],
+                    [-0.72, 0.22, 0.62],
+                    PINCH,
+                )
+            };
+            let l = |jaw: f32, wide: f32| Look { jaw, wide, press: 0.6, cheek: 0.2, ..Z };
+            let mut c = Score::new(5.4)
+                .veiled()
+                .eyes(0.0, At::Hands, 0.8)
+                .body(0.0, 0.45, Look { pitch: 10.0, neck: [8.0, 0.0], lean: [6.0, 0.0], frown: 0.3, ..Z })
+                .hand(NEAR, 0.0, 0.42, table(-25.0, 2.0))
+                .hand_by(NEAR, 0.6, 0.2, table(-24.0, 0.0), Pace::Fall)
+                .hand(NEAR, 1.2, 0.5, bite(1.4))
+                .body(1.2, 0.45, Look { pitch: 2.0, neck: [4.0, 0.0], lean: [2.0, 0.0], jaw: 0.35, ..Z })
+                .hand(NEAR, 1.8, 0.2, bite(0.0))
+                .eyes(1.9, At::Nowhere, 0.6)
+                .home(NEAR, 2.3, 0.55);
+            for k in 0..5 {
+                let t = 2.2 + 0.5 * k as f32;
+                c = c.body(t, 0.2, l(0.10, -0.25)).body(t + 0.24, 0.2, l(0.0, 0.2));
+            }
+            c.eyes_free(4.7).body(4.8, 0.45, Z)
+        }
+        "crust" => {
+            // Held out to you on his hand, until he has seen what you do about it.
+            let side = NEAR;
+            let below = below(s, side).with(GRIP);
+            let at = |x: f32, y: f32, z: f32| {
+                room_hold(By::Pinch, [x, 13.0 + y, z], [0.84, 0.24, 0.46], [0.18, -0.88, -0.38], OFFER)
+            };
+            Score::new(6.0)
+                .away(3.4)
+                .eyes(0.0, At::Hands, 0.5)
+                .hand(side, 0.0, 0.33, edge(s, side))
+                .hand(side, 0.34, 0.2, below)
+                .thing(0.55, Bring(Kind::Bread, [0.0, -30.0, 0.0]))
+                .thing(0.56, Take(Kind::Bread, side))
+                .hand(side, 0.6, 0.2, edge(s, side).with(GRIP))
+                .hand(side, 0.82, 0.35, at(-26.0, 6.0, 20.0))
+                .hand(side, 1.2, 0.35, at(-17.0, 1.0, 24.0))
+                .body(0.8, 0.5, Look { lean: [7.0, 3.0], neck: [3.0, 1.0], shoulder: [0.0, 3.0], ..bright })
+                .eyes(1.4, At::You, 0.95)
+                .eyes_free(3.2)
+                .holds(3.3)
+                .hand(side, 3.4, 0.45, edge(s, side).with(GRIP))
+                .hand(side, 3.87, 0.2, below)
+                .thing(4.1, Gone(Kind::Bread))
+                .hand(side, 4.15, 0.2, edge(s, side))
+                .home(side, 4.37, 0.5)
+                .body(3.5, 0.7, Z)
+        }
         "eats_at_you" => {
             let mut c = plain("eat", s);
             c.eyes = vec![(0.0, Some(crate::score::Gaze { at: At::You, turn: 0.85 })), (5.2, None)];
@@ -852,6 +994,56 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 .body(0.0, 0.4, Look { neck: [-2.0, 0.0], shoulder: [0.0, 3.0], brow_in: [0.4; 2], ..bright });
             let c = if hers { c.hand(NEAR, 0.5, 0.25, at(0.6)) } else { c.hand(NEAR, 1.0, 0.2, at(1.2)) };
             c.hand(NEAR, 1.35, 0.3, at(0.0)).home(NEAR, 2.6, 0.5).eyes_free(2.5).body(2.6, 0.6, Z)
+        }
+        "ten_two" => {
+            // Both hands, and then one with two. The second time he is slower and nobody has looked the first time.
+            let near =
+                |n: usize| room_hold(By::Wrist, [-37.0, 21.0, 21.0], [0.12, 0.98, -0.08], [-0.50, 0.1, 0.86], count(n));
+            let far = room_hold(By::Wrist, [-20.0, 18.0, 11.0], [0.10, 0.98, 0.05], [-0.35, 0.05, 0.93], count(5));
+            Score::new(3.8)
+                .eyes(0.0, At::Other, 0.95)
+                .hand(NEAR, 0.0, 0.42, near(5))
+                .hand(FAR, 0.08, 0.45, far)
+                .body(0.0, 0.4, Look { neck: [-2.0, 0.0], shoulder: [3.0, 3.0], brow_in: [0.4; 2], ..bright })
+                .home(FAR, 1.35, 0.5)
+                .hand(NEAR, 1.4, 0.2, near(2).moved([0.0, -2.5, 0.0]))
+                .hand(NEAR, 1.65, 0.2, near(2))
+                .home(NEAR, 2.9, 0.5)
+                .body(2.6, 0.4, Look { shoulder: [-2.0; 2], press: 0.6, ..Z })
+                .eyes_free(3.0)
+                .body(3.2, 0.5, Z)
+        }
+        "winds_watch" => {
+            let p = vec3(-24.0, 15.0, 9.0);
+            let pose = if s.pencil { PENCIL } else { RELAX };
+            let far = room_hold(By::Wrist, p.to_array(), [0.72, 0.10, 0.69], [-0.10, 0.99, -0.04], pose);
+            let near = |roll: f32| {
+                on(On::Room, By::Pinch, p + vec3(-1.5, 2.6, 2.4), [0.72, 0.12, -0.68], [-0.25, 0.95, -0.10], PINCH)
+                    .tipped(0.0, 0.0, roll)
+            };
+            let mut c = Score::new(4.6)
+                .eyes(0.0, At::Spot(p), 0.8)
+                .body(
+                    0.0,
+                    0.45,
+                    Look { pitch: 12.0, neck: [6.0, 0.0], lean: [2.0, 0.0], lid: [-0.12; 2], press: 0.4, ..Z },
+                )
+                .hand(FAR, 0.0, 0.45, far)
+                .hand(NEAR, 0.1, 0.5, near(-12.0));
+            for k in 0..4 {
+                c = c.hand(NEAR, 0.7 + 0.4 * k as f32, 0.16, near(14.0)).hand(
+                    NEAR,
+                    0.9 + 0.4 * k as f32,
+                    0.16,
+                    near(-12.0),
+                );
+            }
+            // Was that all?
+            c.eyes(2.3, At::Nowhere, 0.6)
+                .body(2.3, 0.35, Look { roll: 11.0, neck: [2.0, 0.0], brow_out: [0.8; 2], press: 0.4, ..Z })
+                .both_home(3.3, 0.5)
+                .eyes_free(3.6)
+                .body(3.7, 0.6, Z)
         }
         "reaches" => {
             let at =
@@ -1167,6 +1359,81 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
                 c = c.hand(NEAR, t, 0.27, at(if k % 2 == 0 { 2.2 } else { -1.6 }));
             }
             c.home(NEAR, 2.3, 0.5).body(2.4, 0.6, Z)
+        }
+        "turns_cup" => {
+            let (r, h) = room::cup_size(s.who);
+            let c = left(s.who, room::cup(s.who)) + vec3(0.0, h * 0.6, 0.0);
+            let at = |a: f32| {
+                on(On::Room, By::Round(r), c, [0.88 - 0.10 * a, -0.05, 0.10 + 0.22 * a], [0.08 * a, 0.15, -0.95], CUP)
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(3.4)
+                    .eyes(0.0, At::Spot(c), 0.7)
+                    .body(0.0, 0.45, Look { lean: [5.0, 0.0], pitch: 6.0, neck: [4.0, 0.0], press: 0.4, ..Z })
+                    .hand(FAR, 0.0, 0.45, at(0.0))
+                    .hand(FAR, 0.55, 0.3, at(0.5))
+                    .hand(FAR, 0.95, 0.25, at(-0.4))
+                    .hand(FAR, 1.25, 0.35, at(0.6))
+                    .eyes(1.6, At::You, 0.8)
+                    .home(FAR, 2.3, 0.5)
+                    .eyes_free(2.6)
+                    .body(2.5, 0.6, Z),
+            )
+        }
+        "over_cup" => {
+            // It gets as far as her chin and stays there.
+            let (r, _) = room::cup_size(s.who);
+            let cup = left(s.who, room::cup(s.who)) + vec3(0.0, 3.6, 0.0);
+            let grip = on(On::Room, By::Round(r), cup, [0.85, -0.05, -0.05], [-0.10, 0.15, -0.95], CUP);
+            let chin = |d: f32| {
+                on(
+                    On::Head,
+                    By::Round(r),
+                    f.mouth + vec3(0.0, -4.4 + d * -3.0, 6.0 + d * 4.0),
+                    [-0.80, 0.12, -0.45],
+                    [0.55, 0.12, 0.8],
+                    CUP,
+                )
+            };
+            free_hand(
+                s,
+                FAR,
+                Score::new(5.4)
+                    .away(3.4)
+                    .eyes(0.0, At::Other, 0.95)
+                    .hand(FAR, 0.0, 0.42, grip)
+                    .thing(0.5, Take(Kind::CupHers, FAR))
+                    .hand(FAR, 0.55, 0.45, chin(1.0))
+                    .hand(FAR, 1.0, 0.3, chin(0.0))
+                    .body(0.6, 0.5, Look { neck: [3.0, 0.0], pitch: 6.0, lid: [0.1; 2], brow_out: [0.7, 0.4], ..Z })
+                    .still(1.4, 2.9)
+                    .hand(FAR, 3.0, 0.3, chin(1.2))
+                    .hand(FAR, 3.4, 0.5, grip.moved([0.0, 0.4, 0.0]))
+                    .hand_by(FAR, 3.92, 0.1, grip, Pace::Fall)
+                    .thing(4.05, Leave(Kind::CupHers))
+                    .eyes_free(3.6)
+                    .body(3.4, 0.6, Z)
+                    .home(FAR, 4.2, 0.5),
+            )
+        }
+        "plate" => {
+            // Half way round and no further: nothing of it leaves its place.
+            let q = left(s.who, laid::place(Thing::Bread).w_axis.truncate()) + vec3(-6.5, 1.6, 2.0);
+            let at =
+                |z: f32| on(On::Room, By::Tips, q + vec3(0.0, 0.0, z), [0.90, -0.40, 0.10], [-0.2, 0.92, 0.25], FLAT);
+            Score::new(3.2)
+                .eyes(0.0, At::Spot(q), 0.7)
+                .body(0.0, 0.5, Look { lean: [10.0, 0.0], twist: 8.0, neck: [4.0, 0.0], pitch: 5.0, ..Z })
+                .hand(NEAR, 0.0, 0.5, at(0.0))
+                .hand(NEAR, 0.55, 0.45, at(6.0))
+                .hand(NEAR, 1.05, 0.25, at(1.0).moved([0.0, 1.5, 0.0]))
+                .hand(NEAR, 1.35, 0.4, at(6.0))
+                .eyes(1.7, At::Other, 0.8)
+                .home(NEAR, 1.95, 0.55)
+                .eyes_free(2.5)
+                .body(2.3, 0.6, Z)
         }
         "holds_cup" => {
             let (r, h) = room::cup_size(s.who);
@@ -1492,6 +1759,10 @@ fn make(word: &str, s: &Scene) -> Option<Score> {
         "margin" => {
             let (c, t) = writes(s, &[Margin], Look { roll: -4.0, ..Z });
             looks_up(s, c, t, Look { press: 0.4, ..Z })
+        }
+        "box" => {
+            let (c, t) = writes(s, &[Margin, Word(7), Word(7)], Look { roll: 6.0, neck: [2.0, 0.0], ..Z });
+            looks_up(s, c, t, Z)
         }
         "two_lines" => {
             let (c, t) = writes(s, &[Rule(0.95), Rule(0.45)], Z);

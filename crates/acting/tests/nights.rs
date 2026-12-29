@@ -928,6 +928,50 @@ fn a_finger_is_on_the_key_when_it_clicks() {
     }
 }
 
+/// A hand that is held out is still out while somebody thinks for half a minute, and is taken back when its owner speaks
+/// or has had enough of it.
+#[test]
+fn a_hand_held_out_stays_out() {
+    for (who, word, side) in [(Who::Prisoner, "reaches", 1), (Who::Prisoner, "ear", 1), (Who::Inspector, "hovers", 0)] {
+        let w = Wish {
+            base: mood(who, Mood::Patience),
+            gaze: Gaze { at: At::You, turn: 0.8 },
+            mouth: None,
+            alarm: 0.1,
+            other: glam::vec3(if who == Who::Prisoner { 20.0 } else { -20.0 }, 28.0, 0.0),
+            paper: glam::Vec3::ZERO,
+        };
+        for speaks in [true, false] {
+            let mut a = Actor::new(who, 2, 0, &w);
+            (0..12).for_each(|n| {
+                a.step(n, &w);
+            });
+            let home = a.hand_mat(side).w_axis;
+            let s = a.scene(2.0);
+            a.perform(12, word, &s);
+            let mut far = |from: i64, to: i64| {
+                (from..to)
+                    .map(|n| {
+                        a.step(n, &w);
+                        a.hand_mat(side).w_axis.distance(home)
+                    })
+                    .fold(f32::MAX, f32::min)
+            };
+            far(12, 48);
+            let out = far(48, 48 + 30 * 12);
+            assert!(out > 3.0, "{word}: {out:.1} from where it lay");
+            if speaks {
+                a.let_go();
+            }
+            let end = 48 + if speaks { 34 * 12 } else { 52 * 12 };
+            (48 + 30 * 12..end).for_each(|n| {
+                a.step(n, &w);
+            });
+            assert!(!a.plays(word), "{word} goes on, speaks {speaks}");
+        }
+    }
+}
+
 /// Fingers get to what they are there for.
 #[test]
 fn hands_reach_what_they_touch() {

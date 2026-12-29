@@ -1157,7 +1157,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-13.5, 7.0, 2.5], [-21.0, 7.0, 4.5]),
+                        s.pick([-13.5, 11.0, 2.5], [-21.0, 11.0, 4.5]),
                         [0.93, 0.12, 0.30],
                         [0.12, -0.90, -0.42],
                         OFFER,
@@ -1166,7 +1166,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     hold(
                         On::Room,
                         By::Wrist,
-                        s.pick([-37.5, 5.6, 18.0], [-42.0, 5.4, 18.0]),
+                        s.pick([-37.5, 9.6, 18.0], [-42.0, 9.4, 18.0]),
                         [0.90, 0.10, 0.36],
                         [0.05, -0.93, -0.30],
                         OFFER,
