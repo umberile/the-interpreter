@@ -89,6 +89,8 @@ struct Part {
     next: Option<(i64, String, Scene)>,
     /// What will show on them soon.
     due: Vec<(i64, Score)>,
+    /// Small signs that somebody is listening, for as long as the line lasts.
+    heed: Vec<(i64, Score)>,
     next_idle: i64,
     last_idle: usize,
     next_sit: i64,
@@ -334,6 +336,7 @@ impl Acting {
                 free: i64::MIN,
                 next: None,
                 due: vec![],
+                heed: vec![],
                 next_idle: print + 20 + dice.below(50) as i64,
                 last_idle: usize::MAX,
                 next_sit: print + 300 + dice.below(400) as i64,
@@ -395,6 +398,7 @@ impl Acting {
             if p.line.take().is_some() {
                 p.actor.stop(print, Rank::Talk);
             }
+            p.heed.clear();
             // What was still to come from the moment before comes now.
             for d in &mut p.due {
                 d.0 = d.0.min(print + 1);
@@ -596,7 +600,19 @@ impl Acting {
         p.line = Some(plan);
         // --- who listens
         let o = &mut parts[1 - k];
-        let mut looks = vec![(0.0, look(At::Other, 0.95))];
+        let watch = look(At::Other, 0.95);
+        let mut looks = vec![(0.0, watch)];
+        // Nobody sits through a long line like a photograph. Something small every few seconds, never the hands.
+        let mut t = o.dice.within(2.6, 4.2);
+        while t < seconds - 1.6 {
+            if o.dice.chance(0.4) {
+                looks.push((t, look(if o.dice.chance(0.6) { At::Hands } else { At::Paper }, 0.45)));
+                looks.push((t + o.dice.within(0.7, 1.2), watch));
+            } else {
+                o.heed.push((print + prints(t), heeding(&mut o.dice)));
+            }
+            t += o.dice.within(2.6, 4.6);
+        }
         looks.push((seconds + 0.12, look(At::You, 0.75)));
         o.looks = looks;
         // They do not know the words, but they know a voice.
@@ -644,6 +660,12 @@ impl Acting {
                     looks.push((t, watch));
                     t += p.dice.within(2.5, 5.0);
                 }
+            }
+            // The one it is meant for hangs on your words.
+            let mut t = p.dice.within(2.6, 4.2);
+            while j == k && !past && t < seconds - 1.6 {
+                p.heed.push((print + prints(t), heeding(&mut p.dice)));
+                t += p.dice.within(2.6, 4.6);
             }
             if j == k && !answer {
                 // To whoever said it, once it is understood.
@@ -764,6 +786,7 @@ impl Acting {
                 p.doubt = None;
                 (p.free, p.held) = (print + BEAT, print + long);
                 p.due.clear();
+                p.heed.clear();
                 p.actor.pause(print);
                 p.actor.play(print, Rank::Answer, suspicion(who, much));
             }
@@ -773,6 +796,12 @@ impl Acting {
             p.due.retain(|d| d.0 > upto);
             if let Some((_, s)) = due.into_iter().last() {
                 p.actor.play(print, Rank::Answer, s);
+            }
+            if let Some(n) = p.heed.iter().position(|d| d.0 <= print) {
+                let (_, s) = p.heed.remove(n);
+                if !p.actor.busy(Rank::Idle) {
+                    p.actor.play(print, Rank::Idle, s);
+                }
             }
             // --- the mouth
             let mouth = p.line.as_ref().and_then(|l| {
@@ -1033,6 +1062,17 @@ fn heavy(k: f32) -> Score {
         ..Z
     };
     Score::new(3.4).eyes(0.3, At::Nowhere, 0.5).eyes_free(2.0).body(0.0, 0.7, l).body(2.4, 0.9, Z)
+}
+/// Listening: the head to one side, a little nearer, or slowly up and down once.
+fn heeding(d: &mut Dice) -> Score {
+    let side = if d.chance(0.5) { 1.0 } else { -1.0 };
+    let long = d.within(1.3, 2.4);
+    let l = match d.below(3) {
+        0 => Look { roll: 6.0 * side, neck: [2.0, side], lid: [-0.12; 2], brow_in: [-0.25; 2], ..Z },
+        1 => Look { lean: [4.0, 0.0], neck: [4.0, 0.0], lid: [0.10; 2], brow_out: [0.25; 2], ..Z },
+        _ => return Score::new(1.3).body(0.0, 0.33, l_nod(6.0)).body(0.4, 0.5, Z),
+    };
+    Score::new(long + 0.7).body(0.0, 0.4, l).body(long, 0.6, Z)
 }
 /// That does not go with what was there before. One brow says it.
 fn puzzled() -> Score {
