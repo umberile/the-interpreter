@@ -92,7 +92,7 @@ by up to a factor of two; the best of each is given.
 
 Tried and left out: not drawing triangles that face away. It saved nothing here and broke the mirrored hand.
 
-On the window's own thread a frame takes 0.2 ms and at worst one to three milliseconds, not counting what the driver
+On the window's own thread a frame takes 0.2 ms, at worst one to three milliseconds and twice 8 ms when others used the machine, not counting what the driver
 does. `Stage::start` is ready in 3 to 5 seconds here.
 
 | Quality | Samples | Shadow maps | Textures | Here |
