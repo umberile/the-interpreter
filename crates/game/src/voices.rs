@@ -1,12 +1,12 @@
 //! What a moment sounds like: who says it, how, and when each word comes.
 
 use interp_sim::*;
-use interp_sound::{MOUTHS, Manner, Mouth, Noises, RATE, Tongue, Voice, say};
+use interp_sound::{MOUTHS, Manner, Mouth, Needle, Noises, RATE, Tongue, Track, Voice, say};
 
 /// Something for the ears, sent out by the screen that is showing.
 pub enum Cue {
     Speak {
-        samples: Vec<f32>,
+        samples: Track,
         pan: f32,
         loud: f32,
     },
@@ -27,6 +27,21 @@ pub struct Saying {
     pub words: Vec<f32>,
     /// The mouth it takes, `MOUTHS` times a second, for the face.
     pub mouth: Vec<Mouth>,
+    #[allow(dead_code, reason = "the page is changed after this")]
+    needle: Needle,
+}
+
+#[allow(dead_code, reason = "the page is changed after this")]
+impl Saying {
+    /// Stop in the middle of a word because a page is open, or go on from there. It may be said on every frame.
+    pub fn hold(&self, on: bool) {
+        self.needle.hold(on);
+    }
+    /// How far the line has really been heard, in seconds: the time that words and mouths should go by.
+    /// Nothing without a loudspeaker and when the last word is over. Then time goes on by itself.
+    pub fn heard(&self) -> Option<f32> {
+        self.needle.at()
+    }
 }
 
 /// Where they sit, from your chair at the end of the table.
@@ -67,8 +82,16 @@ pub fn spoken(words: &str) -> usize {
     words.split_whitespace().filter(|w| w.contains(char::is_alphanumeric)).count()
 }
 
+/// Some words on their way out of somebody's mouth.
+struct Part<'a> {
+    piece: &'a Live,
+    tongue: Tongue,
+    /// Under the breath, for one person only.
+    quiet: bool,
+}
+
 /// Say pieces one after another, each in its own manner.
-fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cues: &mut Vec<Cue>) -> Option<Saying> {
+fn speak(night: &Night, by: Who, parts: &[Part], loud: f32, cues: &mut Vec<Cue>) -> Option<Saying> {
     let world = &night.script().world;
     let voice = match by {
         Who::Prisoner => Voice::PRISONER,
@@ -78,32 +101,37 @@ fn speak(night: &Night, by: Who, tongue: Tongue, pieces: &[&Live], loud: f32, cu
     let mut samples: Vec<f32> = vec![];
     let mut words = vec![];
     let mut mouth = vec![];
-    for p in pieces.iter().filter(|p| spoken(&p.words) > 0) {
+    for Part { piece, tongue, quiet } in parts.iter().filter(|p| spoken(&p.piece.words) > 0) {
         // A name of several words is a name in each of them.
         let names: Vec<&str> = world
-            .names_in(&p.words)
+            .names_in(&piece.words)
             .iter()
             .flat_map(|a| world.info(*a).names.iter())
             .flat_map(|n| n.split_whitespace())
             .filter(|n| n.starts_with(char::is_uppercase))
             .collect();
-        let u = say(&p.words, tongue, &voice, manner(p.tone, &p.shows), |w| {
+        let u = say(&piece.words, *tongue, &voice, manner(piece.tone, &piece.shows), |w| {
             let owner = w.strip_suffix("'s").or_else(|| w.strip_suffix("\u{2019}s"));
             names.contains(&w) || owner.is_some_and(|w| names.contains(&w))
         });
         let at = samples.len() as f32 / RATE as f32;
-        words.extend(u.words.iter().map(|t| t + at));
+        if !quiet {
+            // What is said under the breath is not on the page with the rest.
+            words.extend(u.words.iter().map(|t| t + at));
+        }
         // Every piece begins on time, however the one before was rounded.
         mouth.resize((at * MOUTHS as f32).round() as usize, Mouth::default());
         mouth.extend(u.mouth);
-        samples.extend(u.samples);
+        samples.extend(u.samples.iter().map(|x| x * if *quiet { 0.45 } else { 1.0 }));
     }
     if samples.is_empty() {
         return None;
     }
     let seconds = samples.len() as f32 / RATE as f32;
-    cues.push(Cue::Speak { samples, pan: seat(by), loud });
-    Some(Saying { seconds, words, mouth })
+    let track = Track::from(samples);
+    let needle = track.needle.clone();
+    cues.push(Cue::Speak { samples: track, pan: seat(by), loud });
+    Some(Saying { seconds, words, mouth, needle })
 }
 
 /// What is heard when moment `i` begins.
@@ -112,37 +140,22 @@ pub fn begin(night: &Night, i: usize, cues: &mut Vec<Cue>) -> Option<Saying> {
     let take = i as u32;
     match &night.moments[i].what {
         Event::Said { by, to, pieces, .. } => {
-            let all: Vec<&Live> = pieces.iter().collect();
+            let parts: Vec<Part> = pieces.iter().map(|piece| Part { piece, tongue: own(*by), quiet: false }).collect();
             // Said to you alone, and so more quietly.
             let loud = if *to == Who::Interpreter { 0.72 } else { 1.0 };
-            speak(night, *by, own(*by), &all, loud, cues)
+            speak(night, *by, &parts, loud, cues)
         }
         Event::Told { to, pieces, quiet, .. } => {
-            let all: Vec<&Live> = pieces.iter().collect();
-            let mut said = speak(night, Who::Interpreter, own(*to), &all, 0.62, cues);
-            if let Some(q) = quiet {
-                // Under your breath, after the rest, in the other language.
-                let mut more = vec![];
-                let low = speak(night, Who::Interpreter, own(to.other()), &[q], 1.0, &mut more);
-                if let (Some(low), Some(Cue::Speak { samples, .. })) = (low, more.pop()) {
-                    let whisper = samples.iter().map(|x| x * 0.45);
-                    match (&mut said, cues.last_mut()) {
-                        (Some(s), Some(Cue::Speak { samples, .. })) => {
-                            s.mouth.resize((s.seconds * MOUTHS as f32).round() as usize, Mouth::default());
-                            s.mouth.extend(low.mouth);
-                            s.seconds += low.seconds;
-                            samples.extend(whisper);
-                        }
-                        _ => {
-                            cues.push(Cue::Speak { samples: whisper.collect(), pan: 0.0, loud: 0.62 });
-                            said = Some(Saying { seconds: low.seconds, words: vec![], mouth: low.mouth });
-                        }
-                    }
-                }
-            }
-            said
+            let mut parts: Vec<Part> =
+                pieces.iter().map(|piece| Part { piece, tongue: own(*to), quiet: false }).collect();
+            // Under your breath, after the rest, in the other language.
+            parts.extend(quiet.iter().map(|piece| Part { piece, tongue: own(to.other()), quiet: true }));
+            speak(night, Who::Interpreter, &parts, 0.62, cues)
         }
-        Event::Voice { to, words, .. } => speak(night, Who::Interpreter, own(*to), &[words], 0.62, cues),
+        Event::Voice { to, words, .. } => {
+            let part = Part { piece: words, tongue: own(*to), quiet: false };
+            speak(night, Who::Interpreter, &[part], 0.62, cues)
+        }
         Event::Tape(on) => {
             let which = if *on { Noises::RecorderOn } else { Noises::RecorderOff };
             cues.push(Cue::Noise { which, take, pan: 0.05 });

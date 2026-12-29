@@ -7,12 +7,14 @@ pub mod room;
 pub mod speech;
 pub mod synth;
 pub mod tongue;
+pub mod track;
 
 pub use mix::Mixer;
 pub use room::{Noises, noise};
 pub use speech::*;
 pub use synth::{RATE, Voice};
 pub use tongue::Tongue;
+pub use track::{Needle, Track};
 
 /// A WAV file, 16 bits.
 pub fn wav(x: &[f32], channels: u16) -> Vec<u8> {

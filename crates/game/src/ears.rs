@@ -147,8 +147,12 @@ fn run<T: SizedSample + FromSample<f32>>(
     let mixer = mixer.clone();
     let channels = config.channels as usize;
     let mut steps = Steps { pace: RATE as f32 / config.sample_rate as f32, at: 0.0, a: (0.0, 0.0), b: (0.0, 0.0) };
-    let fill = move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+    let fill = move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
         let mut m = lock(&mixer);
+        // How long it takes from here to the ear. Some drivers have no idea.
+        let t = info.timestamp();
+        let late = t.playback.duration_since(t.callback).as_secs_f32().min(0.5);
+        m.report(late);
         for frame in out.chunks_mut(channels) {
             let (l, r) = steps.next(&mut m);
             for (k, x) in frame.iter_mut().enumerate() {
@@ -182,7 +186,7 @@ mod tests {
         for rate in [44_100, 48_000, 96_000, 22_050] {
             let mut m = Mixer::new(1.0);
             let tone = (0..RATE * 2).map(|i| (i as f32 * std::f32::consts::TAU * 440.0 / RATE as f32).sin() * 0.5);
-            m.play(tone.collect(), -1.0, 1.0);
+            m.play(tone.collect::<Vec<_>>(), -1.0, 1.0);
             let mut s = Steps { pace: RATE as f32 / rate as f32, at: 0.0, a: (0.0, 0.0), b: (0.0, 0.0) };
             let x: Vec<f32> = (0..rate).map(|_| s.next(&mut m).0).collect();
             let up = x[rate / 2..].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
