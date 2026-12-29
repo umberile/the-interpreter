@@ -4,7 +4,7 @@ line i.flour
   # The business of the night. The letter goes on the table.
   by inspector
   serves the_number
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when not after i.flour.wanted
   when not after i.flour.done
   shows p_letter
@@ -32,7 +32,7 @@ line i.flour.wanted
   by inspector
   serves the_number
   rank 1
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when remembers wants_flour
   when not after i.flour
   when not after i.flour.done
@@ -62,7 +62,7 @@ line i.flour.done
   by inspector
   serves the_number
   rank 2
-  when after p.ebbin
+  when after p.ebbin or after p.ebbin.mute
   when just claim like(ebbin) = _
   when remembers what_done
   when not remembers cow_stands or remembers no_cow or remembers named_after
@@ -232,7 +232,7 @@ line p.clerk_in
   # Your question. He covers for your brother before he has thought about it.
   by prisoner
   answers in_on_it(clerk)
-  - He ticked what he was shown. That's what a clerk is for.
+  - The clerk never knew. He ticked what he was shown.
     claim in_on_it(clerk) = no
     lie
     soft: He was new. He was busy.
@@ -307,8 +307,7 @@ line i.clerk_did.dead
   # A dead man is the best man to blame, and she has thought of that as well.
   by inspector
   when just claim in_on_it(clerk) = yes
-  when remembers said_dead
-  when not remembers not_dead
+  when latest alive(clerk) = no
   when not remembers clerk_blamed
   rank 5
   marks clerk_blamed
@@ -340,7 +339,7 @@ line p.not_boy
       yes
       claim in_on_it(clerk) = yes
       tone gentle
-  - I held those cards up. My arm, my cards.
+  - The boy had nothing to do with it. My arm, my cards.
     claim in_on_it(clerk) = no
     lie
     soft: I did the weighing.
@@ -384,6 +383,7 @@ line i.few
     soft: How many is a few?
     alt: Hold up your hand if it's easier.
       ask false_cards(later_weeks)
+      remember hand_asked
 
 line i.five
   # The number she hoped for. She is relieved a moment too soon.
@@ -515,10 +515,10 @@ line p.pad
     alt: That's right. Write it down.
       tone gentle
       yes
-  - I had my whole hand up. She saw my hand.
+  - That's my whole hand I'm holding up. She can count it.
     show pointing
-    soft: She was looking at me.
-    alt: My hand was only stretching.
+    soft: She's looking straight at me.
+    alt: I'm only stretching my hand.
   quiet: Leave her figure. It's cheaper than yours.
     act coach
     remember hushed
@@ -623,7 +623,7 @@ line i.make
   by inspector
   answers use(red_light)
   when not told ink_on(kastep) = chin
-  - No, Mr Tefkot is a colleague. The thing with the light is a recorder.
+  - Mr Tefkot is a colleague. The thing with the light is a recorder.
     claim use(red_light) = recorder
     soft: That's only for the office.
       means nothing
@@ -1022,6 +1022,7 @@ line i.twelve.cards
     soft: Would you say that in cards?
     alt: Hold up your hand if it's easier.
       ask false_cards(later_weeks)
+      remember hand_asked
 
 line i.nineteen
   # "Nowhere near twenty," he was made to say, which isn't a figure.
@@ -1170,6 +1171,8 @@ line i.who_died
   when just claim became(clerk) = perished
   when not just voice
   when not after i.dead
+  when not after i.dead.his
+  when not after i.died
   urgent
   - I asked about sacks, and a man has died.
     soft: I'm sorry to hear that.
@@ -1188,7 +1191,6 @@ line i.knows_now
   when just claim became(clerk) = perished or just claim alive(clerk) = no
   when not just voice
   when not just claim died_of(clerk) = _
-  when not remembers not_dead
   when not after i.knows_now
   urgent
   rank 7
@@ -1196,6 +1198,7 @@ line i.knows_now
   - What happened in between?
   reply: I said that. He didn't. The man isn't dead.
     claim alive(clerk) = yes
+    settles alive(clerk)
     remember came_clean
     remember not_dead
     honest
@@ -1232,7 +1235,7 @@ line i.under
   rank 3
   - Went under.
   - Under what?
-  reply: It's one word for three things. He may have died, or not.
+  reply: It's one word for three things. Dying is one of them.
     excuse three_things
     honest
   reply: The ice.
@@ -1290,19 +1293,19 @@ line i.plate
   when after i.price
   when turn <= 26
   when not after i.ninth
-  - The town was shared out by door plates. A name ending in a vowel went over the line.
+  - When they shared out the town, they went by the names on the doors.
     claim shared_by(town) = door_plate
-    soft: You know how the town was shared out.
+    soft: It's about how the town was shared out.
       means nothing
     alt: It was a foolish way to share out a town.
       feel respect 2
-  - Your bread book was the list. Ninety-odd families want to know if it was true.
+  - Your bread book was their list of doors. Ninety-odd families want to know if it was true.
     claim waiting(pump_ward) = 90..99
-    soft: Your bread book was the list. Some people would like to know if it was true.
+    soft: Your bread book was their list. Some people would like to know if it was true.
       means nothing
-    sharp: Your bread book was the list. Ninety-odd families lost their doors by it.
+    sharp: Your bread book was their list. Ninety-odd families lost their doors by it.
       feel grief 1
-    alt: Your bread book was the list. Nobody minds any more.
+    alt: Your bread book was their list. Nobody minds any more.
   - How does the name on your door end?
     ask plate(daulo)
     soft: I'll need your own door for the page.

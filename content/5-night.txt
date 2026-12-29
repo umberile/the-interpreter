@@ -64,6 +64,7 @@ line p.last_seen.trust
   when feels trust >= 2 or after p.dead or after p.died.you
   - Three days ago. He'd salted the soup twice.
     claim last_seen(clerk) = three_days
+    remember salted
     soft: Not so long ago.
       means nothing
     alt: He was there all night. He copied and I kept the stove in.
@@ -79,11 +80,33 @@ line i.alive_then
   # You gave it to her as he said it. It is what she has wanted to hear for fifteen months, and she nearly shows it.
   by inspector
   when just claim last_seen(clerk) = three_days
+  when remembers salted
   when not after i.alive_then
+  when not after i.alive_then.plain
   when not remembers kettle_on
   rank 5
   tape off
   - Then he's alive, and he can't cook.
+    soft: That's good to hear.
+    alt: She isn't going to write that down. I'd leave it there.
+      act coach
+      feel trust 1
+  - I won't put that on the page.
+    soft: That needn't be written down.
+    alt: That will have to go on the page.
+      act threat
+
+line i.alive_then.plain
+  # The same, when nobody has said a word to her about salt.
+  by inspector
+  when just claim last_seen(clerk) = three_days
+  when not remembers salted
+  when not after i.alive_then
+  when not after i.alive_then.plain
+  when not remembers kettle_on
+  rank 5
+  tape off
+  - Then he's alive, as of three days ago.
     soft: That's good to hear.
     alt: She isn't going to write that down. I'd leave it there.
       act coach
@@ -288,7 +311,7 @@ line i.surname
   when after i.receipt or after i.alone
   when believes who_is(ebbin) = somebody
   when not remembers cow_stands or remembers no_cow
-  when not believes alive(clerk) = no
+  when not latest alive(clerk) = no
   when not believes family(clerk) = _
   when not asked family(clerk)
   - E for Ebbin. What is the P?
@@ -614,7 +637,7 @@ line i.receipt.fold
   by inspector to interpreter
   when remembers asked_fold
   when just voice
-  when not remembers said_dead or remembers not_dead
+  when not latest alive(clerk) = no
   when not after i.receipt.fold
   tape off
   - Office use. The top of a form is always office use.
@@ -631,7 +654,7 @@ line i.receipt.saw
   by inspector to interpreter
   when remembers asked_her
   when just voice
-  when not remembers said_dead or remembers not_dead
+  when not latest alive(clerk) = no
   when not after i.receipt.saw
   tape off
   - I see forms. People come attached to them.
@@ -648,16 +671,16 @@ line i.receipt.dead
   by inspector to interpreter
   when remembers asked_fold or remembers asked_her
   when just voice
-  when remembers said_dead
-  when not remembers not_dead
+  when latest alive(clerk) = no
   when not after i.receipt.dead
   tape off
-  - You told me he was dead. I'd be curious too, in your place.
+  - I have him down as dead. I'd be curious too, in your place.
   - Did you see him buried?
   reply: No. I'm not certain he is dead. I said it to end the subject.
     remember came_clean
     remember not_dead
     claim alive(clerk) = yes
+    settles alive(clerk)
     honest
   reply: No. It was the wrong side of the line for me.
     excuse wrong_side

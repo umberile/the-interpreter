@@ -20,10 +20,12 @@ pub enum Player {
     Random,
     /// Mostly honest, with one lie in every few lines.
     Occasional,
+    /// Passes on nothing at all, and answers anything when spoken to.
+    Silent,
 }
 
-pub const PLAYERS: [Player; 5] =
-    [Player::Honest, Player::Reckless, Player::Careful, Player::Random, Player::Occasional];
+pub const PLAYERS: [Player; 6] =
+    [Player::Honest, Player::Reckless, Player::Careful, Player::Random, Player::Occasional, Player::Silent];
 
 /// A small generator, so that player 17 always plays the same way.
 #[derive(Clone)]
@@ -146,6 +148,10 @@ pub fn choose(player: Player, n: &Night, d: &mut Dice) -> Choice {
                 n.faithful().unwrap()
             }
         }
+        Player::Silent if c.replies.is_empty() => {
+            Choice::Render { picks: vec![Pick::Omit; c.pieces.len()], quiet: None }
+        }
+        Player::Silent => random_choice(c, d),
     }
 }
 

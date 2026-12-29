@@ -288,6 +288,7 @@ line p.bargain
   when suspects interpreter < 6
   when not after p.bargain.free
   when not after p.bargain.drawer
+  when not after p.bargain.cold
   when not remembers betrayed
   - Half now. He's eating, and he still smudges.
   - See that five stays five and that bag really goes, and you'll have the other half.
@@ -316,12 +317,13 @@ line p.bargain.drawer
   when suspects interpreter < 6
   when not after p.bargain
   when not after p.bargain.free
+  when not after p.bargain.cold
   when not remembers betrayed
   - Half now. He's eating, and he still smudges.
-  - Five on that page and the shoes over the line, and you'll have the other half.
+  - Five on that page, and you'll have the other half. The shoes I'll see to myself.
     act offer
   - If she asks, I was telling you about my mother's hip.
-  reply: Five, and the shoes. Agreed.
+  reply: Five. Agreed.
     feel trust 2
     remember deal
   reply: Is he on this side or yours?
@@ -345,12 +347,13 @@ line p.bargain.free
   when suspects interpreter < 6
   when not after p.bargain
   when not after p.bargain.drawer
+  when not after p.bargain.cold
   when not remembers betrayed
   - Three days ago, I said, and I let you have that for nothing. I must be tired.
-  - What he says about you costs a five on that page, and the shoes over the line.
+  - What he says about you costs a five on that page.
     act offer
   - If she asks, I was telling you about my mother's hip.
-  reply: Five, and the shoes. Agreed.
+  reply: Five. Agreed.
     feel trust 2
     remember deal
   reply: Is he on this side or yours?
@@ -462,8 +465,7 @@ line i.priced.dead
   # The same, when you have told her that the man is dead.
   by inspector
   when just claim offered(daulo) = news_for_five
-  when remembers said_dead
-  when not remembers not_dead
+  when latest alive(clerk) = no
   when not remembers priced
   marks priced
   rank 7
