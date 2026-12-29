@@ -1,7 +1,7 @@
 //! Draws the stage into picture files, for looking at and for measuring.
 //!
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
-//! WHAT is one of: room, props, heads-left, heads-right, hands-left, hands-right,
+//! WHAT is one of: room, props, heads-left, heads-right, small-left, small-right, hands-left, hands-right,
 //! holds-left, holds-right, turn, nod, lean, speech, sizes, bench.
 //! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
@@ -138,6 +138,31 @@ fn main() {
             let c = head(&st, side, 190);
             sheet(&mut st, &gpu, &views, 5, c, wu)
         }
+        "small" => {
+            // small changes of a face, at the size they have in the window
+            let f: [fn(&mut Pose); 9] = [
+                |_| {},
+                |p| p.brow_out = p.brow_out.map(|b| b + 0.5),
+                |p| p.brow_in = p.brow_in.map(|b| b + 0.5),
+                |p| p.brow_in = p.brow_in.map(|b| b - 0.6),
+                |p| p.lid = p.lid.map(|l| l - 0.3),
+                |p| p.lid = p.lid.map(|l| l + 0.3),
+                |p| p.corner = p.corner.map(|c| c - 0.6),
+                |p| p.corner = p.corner.map(|c| c + 0.8),
+                |p| p.frown += 0.5,
+            ];
+            let views: Vec<View> = f
+                .iter()
+                .map(|f| {
+                    let mut v = hero.clone();
+                    f(&mut v.people[side]);
+                    v
+                })
+                .collect();
+            let mut c = head(&st, side, 130);
+            c[1] += 50;
+            sheet(&mut st, &gpu, &views, 3, c, wu)
+        }
         "hands" => {
             let views: Vec<View> = (0..6)
                 .map(|k| {
@@ -152,39 +177,27 @@ fn main() {
             sheet(&mut st, &gpu, &views, 3, c, wu)
         }
         "holds" => {
-            // every thing in a hand: on the way to the mouth for the left man, in front of her for the right woman
-            use glam::vec3;
-            let views: Vec<View> = [Hold::Cup, Hold::Bread, Hold::Spoon, Hold::Paper, Hold::Tin, Hold::ChippedCup]
-                .into_iter()
-                .map(|h| {
+            // near hand first, then the same things in the other one
+            let all = [Hold::Cup, Hold::ChippedCup, Hold::Tin, Hold::Bread, Hold::Spoon, Hold::Paper];
+            let mut views = vec![];
+            for far in 0..env("STAGE_HANDS", "1").parse::<usize>().unwrap() {
+                for h in all {
                     let mut v = hero.clone();
                     let m = st.cast[side].spec.root.inverse();
                     let x = if side == 0 { 1.0 } else { -1.0 };
-                    let (at, f, b) = match h {
-                        Hold::Cup | Hold::ChippedCup => {
-                            (vec3(-22., 11., 9.), vec3(0.5, 0.1, 0.8), vec3(-0.8, 0.1, 0.5))
-                        }
-                        Hold::Bread | Hold::Spoon => {
-                            (vec3(-20., 13., 11.), vec3(0.45, 0.35, -0.3), vec3(0.2, 0.8, 0.5))
-                        }
-                        _ => (vec3(-22., 9., 8.), vec3(0.85, 0.25, 0.3), vec3(-0.2, 0.9, 0.3)),
-                    };
-                    let turn = |p: glam::Vec3| vec3(p.x * x, p.y, p.z);
-                    let hand = if side == 0 { 1 } else { 0 };
+                    let hand = (side + 1 + far) % 2;
                     let a = &mut v.people[side].arm[hand];
-                    a.wrist = m.transform_point3(turn(at));
-                    a.fingers = m.transform_vector3(turn(f)).normalize();
-                    a.back = m.transform_vector3(turn(b)).normalize();
-                    a.pose = if matches!(h, Hold::Paper | Hold::Bread) {
-                        interp_stage::hand::GRIP
-                    } else {
-                        interp_stage::hand::RELAX
-                    };
+                    let at = glam::vec3(-24.0 * x, 11.0, 14.0 - 12.0 * far as f32);
+                    a.wrist = m.transform_point3(at);
+                    a.fingers = m.transform_vector3(glam::vec3(0.95 * x, 0.1, 0.1)).normalize();
+                    a.back = m.transform_vector3(glam::vec3(-0.2 * x, 0.9, 0.3)).normalize();
+                    a.pose = interp_stage::hand::GRIP;
                     v.holds[side][hand] = h;
-                    v
-                })
-                .collect();
-            let c = [if side == 0 { 0 } else { wu - 960 }, 60, 960, 840];
+                    v.holds[side][1 - hand] = Hold::Nothing;
+                    views.push(v);
+                }
+            }
+            let c = [if side == 0 { 260 } else { wu - 960 }, 300, 700, 560];
             sheet(&mut st, &gpu, &views, 3, c, wu)
         }
         "turn" | "nod" | "lean" | "speech" => {

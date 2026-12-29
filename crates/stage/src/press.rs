@@ -14,9 +14,12 @@ pub struct CharU {
     pub lids_l: [f32; 4],
     pub lids_r: [f32; 4],
     pub gaze: [f32; 4],
+    /// How far the lines come up that a frown, raised brows, a moved mouth and lifted cheeks bring.
     pub ink: [f32; 4],
+    /// The inner ends of the brows, own left first, then the outer ones.
     pub ink2: [f32; 4],
     pub mouth: [f32; 4],
+    /// Beard, ink on the chin, and the corners of the mouth.
     pub style: [f32; 4],
 }
 #[repr(C)]

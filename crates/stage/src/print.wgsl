@@ -139,8 +139,11 @@ fn near(p: vec2f, reach: f32) -> Edge {
       if (own && ps.w > 0. && dark > .5 && sd.air) {
         // towards the lamp the cut is broad; round the back it thins, and is lost and found again
         let swell = vn(at * .026 + 3.); let lost = ss(.34, .60, vn(at * .017 + 11.) + .42 * (1. - away) * (1. - away));
-        let rw = (.7 + 3.4 * (1. - away) * (1. - away) * swell + .9 * swell * swell) * lost * ps.w;
-        let c = clamp((rw - d) * KL + .5, 0., 1.) * ss(.3, .7, rw * KL);
+        let rw = (.7 + 3.4 * (1. - away) * (1. - away) * swell + .9 * swell * swell) * lost * ps.w
+          * select(1., ss(.74, .52, away), ids == 1); // round the back of his cropped skull it would be a hood
+        // never thinner than a pixel and a half: where it would be, it runs out in a point
+        let w = rw * KL / S; let wide = max(w, 1.5) * ss(.42, .75, w) * G.flags.w * S;
+        let c = clamp(min(wide - sd.d + .5, wide * 2.), 0., 1.);
         if (c > key) { key = c; amber = 0.; }
       } else {
         key = min(key, 1. - clamp((mix(lw, lw * .55, f32(own)) - d) * KL + .5, 0., 1.) * f32(o1.y > .01));

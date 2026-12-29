@@ -19,6 +19,7 @@ pub mod chr;
 pub mod geo;
 pub mod hand;
 pub mod head;
+pub mod hold;
 pub mod lay;
 pub mod light;
 pub mod press;
@@ -47,7 +48,8 @@ use work::{Got, Helper, Made, Meter};
 pub struct View {
     /// The prisoner, then the inspector. Final poses: fingers settled, eyes aimed.
     pub people: [Pose; 2],
-    /// What each hand holds, own left first. A hand closes on a pencil or a cup by itself.
+    /// What each hand holds, own left first. The hand closes on it by itself, and for anything but a pencil or a paper it
+    /// also turns the way the thing is held.
     pub holds: [[Hold; 2]; 2],
     pub room: Room,
 }
@@ -96,6 +98,9 @@ fn materials() -> [MatU; props::MATERIALS] {
     t[LEATHER as usize] = m([0.12, 0.55, 0.45, 4.0], [0.95, 1.4, 1.0], [0., 0.5, 0.2, 1.]);
     t[CRUST as usize] = m([0.18, 0.8, 0.55, 4.0], [1.6, 2.2, 1.0], [0., 0.5, 0.5, 1.]);
     t[INSIDE_CUP as usize] = m([0.10, 0.6, 0.5, 4.0], [0.7, 1.2, 1.0], [0., 0.6, 0., 0.8]);
+    t[SOUP as usize] = m([0., 1., 1., 1.], [0., 1., 1.], [4., 0., 0., 0.8]);
+    t[BOARD as usize] = m([0.02, 0.45, 1.5, 24.0], [1.5, 2.2, 1.0], [0., 1.2, 0.5, 0.9]);
+    t[LABEL as usize] = m([0.02, 0.12, 0.5, 5.0], [0.34, 0.60, 1.0], [0., 2.4, 0., 0.8]);
     t[ENAMEL as usize] = m([0.06, 0.40, 0.5, 5.0], [0.45, 0.8, 1.0], [0., 2.4, 0.2, 0.9]);
     t
 }
@@ -412,6 +417,9 @@ impl Stage {
         if let Some((view, drawn)) = &self.now {
             let b = view.room.lamp.clamp(0.0, 1.0);
             g.lamp2 = [1.25 * b, 36.0, 1.1, b];
+            // when the lamp goes out everything goes with it but the recorder's red and the window
+            let out = sdf::ss(0.0, 0.25, b);
+            (g.fill[3], g.flags[3]) = (0.12 * out, out);
             for (w, d) in drawn.iter().enumerate() {
                 g.chars[w] = d.ch;
                 for (id, p) in &d.anchors {

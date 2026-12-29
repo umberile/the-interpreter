@@ -507,10 +507,12 @@ impl Body {
                 anchors.push((idb + 6 + s as u32 * 6 + k, rig.root.transform_point3(w)));
             }
         }
+        // the shadow that divides a face runs over the eye too: how much of each is still on the lamp's side
+        let day = |s: f32| ss(-0.14, 0.02, ld.x * s * 0.62 + ld.z * 0.78);
         let ch = CharU {
             eye: [f.eye.x, f.eye.y, f.eye.z, f.er],
-            lids_l: [p.lid[0], p.lower[0], 0.6 * p.brow_out[0].min(0.6) - 0.5 * p.brow_in[0].max(0.0), 0.0],
-            lids_r: [p.lid[1], p.lower[1], 0.6 * p.brow_out[1].min(0.6) - 0.5 * p.brow_in[1].max(0.0), 0.0],
+            lids_l: [p.lid[0], p.lower[0], 0.6 * p.brow_out[0].min(0.6) - 0.5 * p.brow_in[0].max(0.0), day(1.0)],
+            lids_r: [p.lid[1], p.lower[1], 0.6 * p.brow_out[1].min(0.6) - 0.5 * p.brow_in[1].max(0.0), day(-1.0)],
             gaze: [p.gaze[0] * DEG, p.gaze[1] * DEG, if ld.x > 0.0 { 1.0 } else { -1.0 }, sp.iris],
             ink: [
                 p.frown.clamp(0., 1.),
@@ -521,9 +523,9 @@ impl Body {
                     .clamp(0., 1.),
                 p.cheek.clamp(0., 1.),
             ],
-            ink2: [0.0; 4],
+            ink2: [p.brow_in[0], p.brow_in[1], p.brow_out[0], p.brow_out[1]].map(|x| x.clamp(-1.2, 1.2)),
             mouth: [f.mouth_y, f.mouth_c, f.mouth_hw, p.jaw],
-            style: [sp.beard, 0., 0., 0.],
+            style: [sp.beard, 0., p.corner[0].clamp(-1.2, 1.2), p.corner[1].clamp(-1.2, 1.2)],
         };
         Drawn { ch, anchors }
     }

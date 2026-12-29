@@ -258,7 +258,7 @@ fn i_marks(r: &mut Ribs, _blouse: &mut Ribs) {
     }
 }
 /// The drawing inside the black: jaw, ear and the cord of the neck, on whichever side the lamp does not reach.
-fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, es: f32) {
+fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, es: f32, w: f32) {
     for s in [1.0f32, -1.0] {
         let m = |q: &[Vec3]| q.iter().map(|p| v(p.x * s, p.y, p.z)).collect::<Vec<_>>();
         r.mark(f, &m(jaw), 0.13, rib::DARK, 0.62);
@@ -275,16 +275,26 @@ fn shade_lines(r: &mut Ribs, f: rib::F, jaw: &[Vec3], cord: &[Vec3], ear: Vec3, 
                 [0.6, -1.7, -0.9],
                 [0.5, -2.9, 0.1],
             ]),
-            0.15,
+            0.15 * w,
             rib::DARK,
             0.45,
         );
-        r.mark(f, &e(&[[0.6, 1.5, 0.5], [0.6, 1.2, -0.7], [0.6, 0.0, -0.95], [0.6, -1.1, -0.2]]), 0.10, rib::DARK, 0.4);
+        r.mark(
+            f,
+            &e(&[[0.6, 1.5, 0.5], [0.6, 1.2, -0.7], [0.6, 0.0, -0.95], [0.6, -1.1, -0.2]]),
+            0.10 * w,
+            rib::DARK,
+            0.4,
+        );
+        // the lobe
+        let lobe = e(&[[0.62, -0.9, 0.9], [0.6, -1.9, 1.1], [0.5, -2.8, 0.95], [0.4, -3.2, 0.4], [0.4, -2.7, -0.3]]);
+        r.mark(f, &lobe, 0.13 * w, rib::DARK, 0.4);
     }
 }
-/// An ear on the side away from the lamp must not shine.
+/// An ear on the side away from the lamp must not shine, and the other one stays a tone under the cheek, or the two
+/// would run together where the ear only just looks past it.
 fn dim_ear(p: Vec3, l: Vec3, t: f32, x: f32) -> f32 {
-    if p.x.abs() > x && p.z < 1.0 { t * ss(0.0, 0.45, l.x * p.x.signum()) } else { t }
+    if p.x.abs() > x && p.z < 1.0 { t.min(0.50) * ss(0.0, 0.45, l.x * p.x.signum()) } else { t }
 }
 /// Lips: the upper one looks down and goes a tone darker, the lower one catches the lamp.
 fn lips(f: &head::Face, p: Vec3, t: f32) -> f32 {
@@ -309,13 +319,20 @@ fn throat(f: &head::Face, p: Vec3, t: f32) -> f32 {
     let k = ss(0.0, 0.5, d);
     mix(t, (t * 0.62 - 0.42 * ss(4.2, 1.2, d)).max(0.0), k)
 }
-fn p_light(p: Vec3, _n: Vec3, l: Vec3, t: f32) -> f32 {
-    throat(&PF, p, lips(&PF, p, dim_ear(p, l, t, 6.35)))
+/// A head bent low, or turned from the lamp, hides its own mouth. The table under it is lit, and gives a little back:
+/// enough to keep mouth and chin in the picture, on the lamp's side of the face.
+fn from_table(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
+    let k = ss(0.68, 0.78, l.y).max(ss(0.32, 0.16, l.z)) * ss(-3.2, -4.6, p.y) * ss(1.0, 3.0, p.z);
+    let b = v(l.x, -0.45, 0.70).normalize();
+    t.max(0.44 * k * ss(0.40, 0.68, n.dot(b)))
 }
-fn i_light(p: Vec3, _n: Vec3, l: Vec3, t: f32) -> f32 {
+fn p_light(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
+    throat(&PF, p, lips(&PF, p, dim_ear(p, l, from_table(p, n, l, t), 6.35)))
+}
+fn i_light(p: Vec3, n: Vec3, l: Vec3, t: f32) -> f32 {
     ss(-9.6, -8.4, p.y + 3.2 * ss(2.5, 5.0, p.z))
         * (1.0 - ss(6.3, 6.6, p.x.abs()) * ss(0.8, 1.6, p.y))
-        * throat(&IF, p, lips(&IF, p, dim_ear(p, l, t, 5.75)))
+        * throat(&IF, p, lips(&IF, p, dim_ear(p, l, from_table(p, n, l, t), 5.75)))
 }
 
 fn p_nicks(r: &mut Ribs) {
@@ -369,10 +386,11 @@ fn p_nicks(r: &mut Ribs) {
     shade_lines(
         r,
         f,
-        &[v(6.4, -4.6, -0.6), v(6.1, -7.2, 0.4), v(5.0, -9.0, 3.0), v(3.2, -10.7, 5.8)],
+        &[v(6.2, -6.6, 0.2), v(5.7, -8.1, 1.6), v(4.7, -9.4, 3.6), v(3.2, -10.7, 5.8)],
         &[v(6.0, -7.5, -3.0), v(4.6, -11.5, -1.4), v(2.6, -17.0, 1.4)],
         v(7.1, -1.3, -1.6),
         1.0,
+        1.7,
     );
 }
 fn i_nicks(r: &mut Ribs) {
@@ -384,6 +402,7 @@ fn i_nicks(r: &mut Ribs) {
         &[v(4.7, -6.0, -2.6), v(3.4, -11.0, -1.2), v(1.8, -17.0, 0.6)],
         v(6.4, -1.4, -1.5),
         0.9,
+        1.2,
     );
     // the throat stays in the shadow of the chin; its cords are cut out of the black
     for s in [1.0f32, -1.0] {

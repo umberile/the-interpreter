@@ -202,12 +202,13 @@ pub fn marks(s: &HandSpec, r: &mut Ribs, scars: bool) {
             let ra = s.rad[i][k];
             let d = (j[i][k + 1] - j[i][k]).normalize();
             let side = v(d.z, 0., -d.x);
+            // One short crease over the joint, and beside it a shorter one: both bow the same way, or a bent knuckle
+            // would look like a diamond.
             for e in 0..(if k == 1 { 2 } else { 1 }) {
-                let o = if e == 0 { -0.22 } else { 0.26 } * ra;
-                let c = j[i][k] + d * o + v(0., ra * 1.6, 0.);
-                let w = ra * if e == 0 { 0.62 } else { 0.44 };
-                let b = d * if e == 0 { -0.14 } else { 0.14 } * ra;
-                r.mark(&f, &[c - side * w - b, c + b * 0.6, c + side * w - b], 0.055 * ra.max(0.8), rib::INK, 0.5);
+                let (o, w, x) = [(-0.10, 0.46, 0.10), (0.26, 0.26, -0.16)][e];
+                let c = j[i][k] + d * o * ra + side * x * ra + v(0., ra * 1.6, 0.);
+                let (w, b) = (side * w * ra, d * -0.16 * ra);
+                r.mark(&f, &[c - w - b, c + b * 0.6, c + w - b], 0.045 * ra.max(0.8), rib::INK, 0.5);
             }
         }
         if i < 2 {

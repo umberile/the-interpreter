@@ -4,10 +4,10 @@ use crate::body::*;
 use crate::chr::*;
 use crate::geo::*;
 use crate::hand;
-use crate::room::{self, Hold, Room, Sculpts};
-use crate::sdf::*;
+use crate::hold::{self, Hold};
+use crate::room::{self, Room, Sculpts};
 use crate::{LAMP, View};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
@@ -53,35 +53,25 @@ pub struct Poser {
 struct Closed(Option<(hand::HandPose, Hold, hand::HandPose)>);
 
 impl Poser {
-    /// Close hands on what they hold.
+    /// Close hands on what they hold, and turn them the way it is held.
     pub fn grip(&mut self, m: &Model, view: &View) -> [Pose; 2] {
         let mut out = view.people;
         for w in 0..2 {
             for s in 0..2 {
-                let (h, want) = (view.holds[w][s], out[w].arm[s].pose);
-                let c = &mut self.closed[w][s];
-                if let Some((a, b, p)) = c.0
-                    && a == want
-                    && b == h
-                {
-                    out[w].arm[s].pose = p;
+                let (h, spec, arm) = (view.holds[w][s], &m.cast[w].spec, &mut out[w].arm[s]);
+                if h == Hold::Nothing {
                     continue;
                 }
-                let spec = &m.cast[w].spec.hand;
-                let p = match h {
-                    Hold::Pencil | Hold::Spoon => hand::pinch(spec, &want, 0.75),
-                    Hold::Cup | Hold::ChippedCup => {
-                        let (q, r) = room::CUP;
-                        let to = q.inverse();
-                        hand::close_on(spec, &hand::AROUND, 0.0, &Mat4::IDENTITY, &|p| {
-                            let p = to.transform_point3(p);
-                            (v(p.x, 0., p.z).length() - r).max(p.y - 7.6).max(-p.y)
-                        })
-                    }
-                    _ => want,
-                };
-                c.0 = Some((want, h, p));
-                out[w].arm[s].pose = p;
+                let turned = h.turn([1.0, -1.0][w], near(w, s), spec.root.transform_vector3(arm.fingers));
+                if let Some((f, b)) = turned {
+                    let to = spec.root.inverse();
+                    (arm.fingers, arm.back) = (to.transform_vector3(f), to.transform_vector3(b));
+                }
+                let c = &mut self.closed[w][s];
+                let closed = c.0.filter(|(a, b, _)| *a == arm.pose && *b == h).map(|c| c.2);
+                let p = closed.unwrap_or_else(|| h.fingers(&spec.hand, &arm.pose));
+                *c = Closed(Some((arm.pose, h, p)));
+                arm.pose = p;
             }
         }
         out
@@ -156,7 +146,8 @@ impl Poser {
                     if view.holds[w][s] != Hold::Nothing {
                         let tip = m.cast[w].pencil_line(&people[w], s);
                         let hm = m.cast[w].hand_mat(&people[w], s);
-                        room::held(&mut g, view.holds[w][s], &hm, tip, &m.sculpts);
+                        let (spec, pose) = (&m.cast[w].spec.hand, &people[w].arm[s].pose);
+                        hold::held(&mut g, view.holds[w][s], &hm, spec, pose, tip, near(w, s), &m.sculpts);
                     }
                 }
             }
@@ -193,6 +184,10 @@ impl Poser {
         made.ms = t0.elapsed().as_secs_f32() * 1000.0;
         made
     }
+}
+/// Is this hand the one on the player's side? They sit across from each other, so it is another one for each.
+fn near(who: usize, side: usize) -> bool {
+    (who == 0) == (side == 1)
 }
 /// Threads to use: one is left for the window.
 pub fn threads() -> usize {

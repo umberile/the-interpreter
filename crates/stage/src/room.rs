@@ -1,6 +1,7 @@
 //! The room as data, and the shapes that data stands for. Nothing in here moves by itself: the same `Room` is
 //! always the same picture. `Room::tick` is the one place where time passes.
 use crate::geo::*;
+pub use crate::hold::Hold;
 use crate::props::*;
 use crate::sdf::*;
 use glam::{Mat4, Quat, Vec3};
@@ -251,7 +252,7 @@ fn line_x(l: f32) -> f32 {
 
 /// Shapes that are sculpted once, like the people.
 pub struct Sculpts {
-    bread: Geo,
+    pub(crate) bread: Geo,
     shoe: Geo,
 }
 impl Sculpts {
@@ -283,7 +284,6 @@ pub fn part_look(id: u32) -> (f32, f32) {
         1 | 20 => (0.85, 0.6),                   // faces
         2 | 5 | 6 | 21 | 24 | 25 => (0.95, 1.0), // coats
         3 | 22 => (0.85, 0.5),                   // under them
-        4 => (0.95, 0.45),                       // his skull: the back of it is lost in the dark
         23 => (0.95, 0.7),                       // her hair
         7..=18 | 26..=37 => (0.7, 0.8),          // hands
         40 | 41 => (0.6, 0.5),
@@ -298,7 +298,7 @@ pub fn part_look(id: u32) -> (f32, f32) {
     }
 }
 
-fn at(x: f32, y: f32, z: f32) -> Mat4 {
+pub(crate) fn at(x: f32, y: f32, z: f32) -> Mat4 {
     Mat4::from_translation(v(x, y, z))
 }
 fn recorder() -> Mat4 {
@@ -359,14 +359,16 @@ fn walls(g: &mut Geo, lamp: Vec3) {
     let mut bar = |c: Vec3, h: Vec3| g.boxm(&id, c + v(0., 0., WZ + 1.0), h, LINE, WALLS);
     // everything upright ends behind the table: a tall window sees under it
     // the door behind the prisoner: only its near post, its edge and its handle are cut out of the black
-    bar(v(-105.0, 42.0, 0.), v(0.65, 84.0, 0.3));
-    bar(v(-101.0, 40.5, 0.), v(0.32, 82.5, 0.3));
-    bar(v(-108.5, 6.5, 0.), v(0.5, 1.5, 0.3));
+    bar(v(-101.0, 42.0, 0.), v(0.65, 84.0, 0.3));
+    bar(v(-97.0, 40.5, 0.), v(0.32, 82.5, 0.3));
     // the water pipe
     bar(v(-23.0, 40.5, 0.), v(0.32, 82.5, 0.3));
     bar(v(-19.0, 42.0, 0.), v(0.65, 84.0, 0.3));
-    let kn = at(-109.5, 12.5, WZ + 3.0) * Mat4::from_rotation_x(PI / 2.0);
-    g.lathe(&kn, &[(0.9, 2.4), (2.0, 2.0), (2.2, 1.0)], 20, LINE, WALLS + 4);
+    let kn = at(-105.5, 12.5, WZ + 3.0) * Mat4::from_rotation_x(PI / 2.0);
+    g.lathe(&kn, &[(0.0, 2.6), (1.5, 2.3), (2.0, 1.4), (2.1, 0.6)], 24, CUT, WALLS + 4);
+    // and the keyhole under it
+    g.lathe(&(kn * at(0.0, 0.0, 6.6)), &[(0.0, 0.5), (0.75, 0.4)], 12, CUT, WALLS + 4);
+    g.boxm(&(kn * at(0.0, 0.0, 7.8)), Vec3::ZERO, v(0.32, 0.4, 1.3), CUT, WALLS + 4);
     window(g);
     // clock: black face, cut marks
     let c = clock();
@@ -411,7 +413,7 @@ fn window(g: &mut Geo) {
         bar(v(s * w, 0., 0.), v(0.55, h + 0.5, 0.3), WALLS + 1);
         bar(v(0., s * h, 0.), v(w + 0.6, if s < 0.0 { 0.75 } else { 0.45 }, 0.3), WALLS + 2);
     }
-    bar(v(0., -h - 1.9, 0.), v(w + 2.2, 0.3, 0.3), WALLS + 2); // sill
+    bar(v(-3.9, -h - 1.9, 0.), v(w - 1.7, 0.3, 0.3), WALLS + 2); // sill, short of his head
     bar(v(-4.7, 0., 0.), v(0.3, h, 0.3), WALLS + 1);
     bar(v(0.0, 3.9, 0.), v(w, 0.24, 0.3), WALLS + 2);
     // the tower: a tank with a cone on it, four legs and a brace, no more than a few cuts
@@ -437,10 +439,10 @@ fn stove(g: &mut Geo) {
     g.boxm(&m, v(0., 0.25, 12.4), v(17.0, 0.12, 0.3), LINE, STOVE + 1); // its lit front edge
     // the pipe
     let q = |s: f32| [(v(s, 0.0, -8.0), 0.22), (v(s, 120.0, -8.0), 0.22)];
-    g.pipe(&m, &q(9.0), 6, LINE, STOVE + 2);
-    g.pipe(&m, &q(14.0), 6, LINE, STOVE + 2);
+    g.pipe(&m, &q(13.5), 6, LINE, STOVE + 2);
+    g.pipe(&m, &q(18.5), 6, LINE, STOVE + 2);
     for y in [12.0f32, 13.2] {
-        g.boxm(&m, v(11.5, y, -5.5), v(3.4, 0.22, 0.2), LINE, STOVE + 2);
+        g.boxm(&m, v(16.0, y, -5.5), v(3.4, 0.22, 0.2), LINE, STOVE + 2);
     }
 }
 /// An iron kettle, hung from the middle of its handle.
@@ -519,7 +521,19 @@ pub fn moving(r: &Room, lamp: Vec3) -> [Geo; MOVING] {
             (a.sin() * 2.3, 1.3 - a.cos() * 2.3)
         })
         .collect();
-    g.lathe(&sh, &bulb, 32, if b > 0.62 { BULB } else { CUT }, LAMP_ID + 3);
+    g.lathe(
+        &sh,
+        &bulb,
+        32,
+        if b > 0.62 {
+            BULB
+        } else if b > 0.05 {
+            CUT
+        } else {
+            INKED
+        },
+        LAMP_ID + 3,
+    );
     if b > 0.05 {
         g.lathe(&sh, &[(9.0, 0.35), (2.9, 5.2), (0.0, 5.4)], 56, INSIDE, LAMP_ID + 2);
         rays(g, lamp, b);
@@ -615,7 +629,7 @@ fn rays(g: &mut Geo, lamp: Vec3, b: f32) {
 
 // ---------------------------------------------------------------- things on the table
 /// A sheet with a bend in it: `bow` lifts the middle, `curl` lifts the far right corner.
-fn sheet(g: &mut Geo, m: &Mat4, w: f32, h: f32, y: f32, bow: f32, curl: f32, mat: u32, id: u32) {
+pub(crate) fn sheet(g: &mut Geo, m: &Mat4, w: f32, h: f32, y: f32, bow: f32, curl: f32, mat: u32, id: u32) {
     let n = 10;
     let f = |x: f32, z: f32| {
         let c = ((x / w + z.abs() / h - 1.25).max(0.0) * if z < 0.0 { 1.0 } else { 0.25 }).powi(2);
@@ -631,7 +645,7 @@ fn sheet(g: &mut Geo, m: &Mat4, w: f32, h: f32, y: f32, bow: f32, curl: f32, mat
     }
 }
 /// A line of writing along x at height `z` on a sheet: quick strokes that never quite join.
-fn script(g: &mut Geo, m: &Mat4, x0: f32, x1: f32, z: f32, y: f32, tall: f32, seed: f32, id: u32) {
+pub(crate) fn script(g: &mut Geo, m: &Mat4, x0: f32, x1: f32, z: f32, y: f32, tall: f32, seed: f32, id: u32) {
     let (mut x, mut w) = (x0, seed);
     while x < x1 - 0.4 {
         w += 1.3;
@@ -685,7 +699,12 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
             g.boxm(&m, v(0., -0.05, 0.), v(10.5, 0.12, 7.4), WOOD, id);
             g.boxm(&m, v(0.3, 0.25, 0.2), v(9.9, 0.12, 6.9), PAPER, id + 1);
             let open = m * at(-10.5, 0.6, 0.) * Mat4::from_rotation_z(COVER + p.amount);
-            g.boxm(&open, v(10.6, 0.0, 0.0), v(10.6, 0.08, 7.5), WOOD, id + 2);
+            g.boxm(&open, v(10.6, 0.0, 0.0), v(10.6, 0.08, 7.5), BOARD, id + 2);
+            // the edge of the board catches the light, whichever way it stands
+            let edge = [v(0.4, 0.0, 7.5), v(21.2, 0.0, 7.5), v(21.2, 0.0, -7.5), v(0.4, 0.0, -7.5)];
+            if p.amount > 0.05 {
+                g.pipe(&open, &edge.map(|e| (e, 0.13)), 6, LABEL, id + 2);
+            }
         }
         Thing::Pad => {
             let m = r.page();
@@ -800,37 +819,35 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
             script(thin, &m, -4.4, -0.6, 1.35, y + 0.02, 0.45, 67.0, id + 8);
             script(thin, &m, 1.6, 4.4, 4.0, y + 0.02, 0.75, 71.0, id + 8);
         }
-        Thing::Tin => {
-            let id = POTS;
-            g.lathe(&m, &[(4.3, 0.0), (4.4, 0.1), (4.4, 1.5)], 48, METAL, id);
-            g.lathe(&m, &[(4.6, 1.4), (4.6, 2.5), (4.35, 2.75), (0.0, 2.75)], 48, METAL, id + 1);
-            thin.lathe(&m, &[(3.5, 2.80), (0.0, 2.80)], 40, PAPER, id + 1);
-            thin.lathe(&m, &[(3.1, 2.84), (2.85, 2.84)], 40, INKED, id + 1);
-            // a sprig on the label
-            for k in 0..5 {
-                let z = 1.6 - 0.8 * k as f32;
-                let l = 1.5 - 0.16 * k as f32;
-                for s in [-1.0f32, 1.0] {
-                    let q = [
-                        (v(0., 2.86, z), 0.10),
-                        (v(s * l * 0.55, 2.86, z - 0.75), 0.24),
-                        (v(s * l, 2.86, z - 0.95), 0.03),
-                    ];
-                    ribbon(thin, &m, &q, id + 1);
-                }
-            }
-            ribbon(thin, &m, &[(v(0., 2.86, 2.3), 0.1), (v(0., 2.86, -2.4), 0.07)], id + 1);
-        }
+        Thing::Tin => tin(g, thin, &m, POTS),
         Thing::Bread => place(g, &s.bread, &m),
         Thing::Soup => {
             let id = POTS + 4;
+            // dark enamel with one long light on it, a pale rim, and level soup
             let bowl = [(3.4, 0.0), (3.5, 0.7), (5.4, 1.5), (7.4, 3.2), (8.3, 5.0)];
-            g.lathe(&m, &bowl, 56, ENAMEL, id);
-            thin.lathe(&m, &[(8.35, 5.0), (8.0, 5.05)], 56, INKED, id);
-            thin.lathe(&m, &[(8.0, 5.05), (7.0, 3.6)], 56, ENAMEL, id);
-            thin.lathe(&m, &[(7.1, 3.7), (0.0, 3.7)], 48, WOOD, id + 1);
-            for (x, z) in [(-2.0f32, 2.4f32), (1.5, 3.8), (-4.4, 0.4)] {
-                thin.lathe(&(m * at(x, 3.72, z)), &[(0.62, 0.05), (0.0, 0.12)], 10, PAPER, id + 1); // carrot, seen from afar
+            g.lathe(&m, &bowl, 56, INKED, id);
+            for (y0, y1, a, w) in [(1.9, 4.4, -0.62f32, 0.26f32), (2.9, 4.3, -0.40, 0.09)] {
+                let q = |y: f32, a: f32| {
+                    let k = (0..4).find(|k| y <= bowl[k + 1].1).unwrap_or(3);
+                    let r = mix(bowl[k].0, bowl[k + 1].0, (y - bowl[k].1) / (bowl[k + 1].1 - bowl[k].1)) + 0.05;
+                    v(a.sin() * r, y, a.cos() * r)
+                };
+                for k in 0..8 {
+                    let (t0, t1) = (k as f32 / 8.0, (k + 1) as f32 / 8.0);
+                    let e = |t: f32| (mix(y0, y1, t), w * (t * PI).sin().max(0.02).sqrt());
+                    let ((ya, wa), (yb, wb)) = (e(t0), e(t1));
+                    for i in -3..3 {
+                        let (l, r) = (i as f32 / 3.0, (i + 1) as f32 / 3.0);
+                        let p = [q(ya, a + wa * l), q(ya, a + wa * r), q(yb, a + wb * r), q(yb, a + wb * l)];
+                        thin.quad(&m, p, [[0.; 2]; 4], CUT, id);
+                    }
+                }
+            }
+            thin.lathe(&m, &[(8.3, 5.0), (8.45, 5.1), (8.05, 5.15)], 56, LABEL, id);
+            thin.lathe(&m, &[(8.05, 5.15), (7.2, 3.9)], 56, LABEL, id + 1);
+            thin.lathe(&m, &[(7.25, 3.9), (0.0, 3.9)], 48, SOUP, id + 3);
+            for (x, z, r) in [(-2.4f32, 2.6f32, 0.5f32), (0.9, 4.0, 0.42), (-4.6, 0.2, 0.36), (-1.0, -2.0, 0.34)] {
+                thin.lathe(&(m * at(x, 3.92, z)), &[(r, 0.0), (0.0, 0.06)], 10, INKED, id + 3); // what swims in it
             }
             // the spoon stands in it
             let sp = [
@@ -841,8 +858,8 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
             ];
             g.pipe(&m, &sp, 8, LIGHT, id + 2);
         }
-        Thing::Cup => cup(g, thin, &m, false, POTS + 7),
-        Thing::ChippedCup => cup(g, thin, &m, true, POTS + 10),
+        Thing::Cup => cup(g, thin, &m, None, POTS + 7),
+        Thing::ChippedCup => cup(g, thin, &m, Some(0.0), POTS + 10),
         Thing::Shoes => {
             for k in [-1.0f32, 1.0] {
                 let q = m * at(k * 3.6, 0., if k > 0.0 { 1.4 } else { 0.0 }) * Mat4::from_rotation_y(k * -0.10 + 0.05);
@@ -885,7 +902,7 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
         }
     }
 }
-fn place(g: &mut Geo, what: &Geo, m: &Mat4) {
+pub(crate) fn place(g: &mut Geo, what: &Geo, m: &Mat4) {
     let b = g.v.len() as u32;
     g.v.extend(what.v.iter().map(|q| Vtx {
         pos: m.transform_point3(q.pos.into()).to_array(),
@@ -894,16 +911,50 @@ fn place(g: &mut Geo, what: &Geo, m: &Mat4) {
     }));
     g.i.extend(what.i.iter().map(|i| i + b));
 }
-/// An enamel cup: pale, a dark rim, a handle towards +x. The chip is a bite out of the rim down to the iron.
-pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: bool, id: u32) {
+/// A flat round tin with a band of paper round it, its middle turned to +z.
+pub(crate) fn tin(g: &mut Geo, thin: &mut Geo, m: &Mat4, id: u32) {
+    let (r, h) = (4.5, 3.5);
+    g.lathe(m, &[(r - 0.2, 0.0), (r, 0.15), (r, 0.5)], 56, METAL, id);
+    // the band, and what is printed on it: a frame, a sun, two lines of print
+    thin.lathe(m, &[(r + 0.03, 0.5), (r + 0.03, 2.75)], 56, LABEL, id + 1);
+    let on = |a: f32, y: f32| v(a.sin(), 0.0, a.cos()) * (r + 0.08) + v(0.0, y, 0.0);
+    let line = |thin: &mut Geo, p: &[(f32, f32)], w: f32| {
+        // lying on a round side: every piece has the normal of its own place
+        for k in p.windows(2) {
+            let (a, b) = (on(k[0].0, k[0].1), on(k[1].0, k[1].1));
+            let n = v(a.x + b.x, 0.0, a.z + b.z).normalize();
+            let d = (b - a).normalize().cross(n) * w;
+            thin.quad(m, [a - d, b - d, b + d, a + d], [[0.; 2]; 4], INKED, id + 1);
+        }
+    };
+    for y in [0.78, 2.48] {
+        line(thin, &(0..=20).map(|k| (-1.2 + 0.12 * k as f32, y)).collect::<Vec<_>>(), 0.07);
+    }
+    let round: Vec<_> =
+        (0..=14).map(|k| k as f32 / 14.0 * TAU).map(|a| (a.cos() * 0.125, 1.63 + a.sin() * 0.56)).collect();
+    line(thin, &round, 0.09);
+    line(thin, &[(-0.055, 1.63), (0.055, 1.63)], 0.22);
+    for s in [-1.0f32, 1.0] {
+        for (y, l) in [(1.95, 0.60), (1.35, 0.42)] {
+            line(thin, &(0..=5).map(|k| (s * (0.30 + l * k as f32 / 5.0), y)).collect::<Vec<_>>(), 0.13);
+        }
+    }
+    // the lid: its edge stands out over the band, its top is a plain disc inside a rim
+    g.lathe(m, &[(r, 2.75), (r + 0.22, 2.85), (r + 0.22, h - 0.15), (r, h)], 56, METAL, id + 2);
+    g.lathe(m, &[(r, h), (r - 0.35, h)], 56, LABEL, id + 2);
+    g.lathe(m, &[(r - 0.35, h), (r - 0.5, h - 0.22), (0.0, h - 0.22)], 56, METAL, id + 3);
+}
+/// The handle of a cup: how far its outer side is from the middle, half its thickness, how high its own middle is.
+pub(crate) const EAR: (f32, f32, f32) = (6.0, 0.48, 3.9);
+/// An enamel cup: pale, a dark rim, a handle towards +x. The chip is a bite out of the rim down to the iron, at this
+/// angle from +z towards +x.
+pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: Option<f32>, id: u32) {
     let seg = 56;
     let (h, r0, r1) = (7.2, 3.0, 3.75);
-    // depth of the bite at an angle; it faces +z, towards the player, until she turns it to herself
+    // depth of the bite at an angle
     let bite = |a: f32| -> f32 {
-        if !chip {
-            return 0.0;
-        }
-        let d = (a + PI).rem_euclid(TAU) - PI;
+        let Some(chip) = chip else { return 0.0 };
+        let d = (a - chip + PI).rem_euclid(TAU) - PI;
         let t = (d / 0.36).abs();
         if t >= 1.0 { 0.0 } else { 1.75 * (1.0 - t).powf(0.55) * (0.86 + 0.14 * (d * 31.0).sin()) }
     };
@@ -930,13 +981,13 @@ pub fn cup(g: &mut Geo, thin: &mut Geo, m: &Mat4, chip: bool, id: u32) {
         wall(g, [4.0, 4.0], [ta, tb], -0.35, INSIDE_CUP);
         // the lip itself
         let p = [ring(a, ta, 0.0), ring(b, tb, 0.0), ring(b, tb, -0.35), ring(a, ta, -0.35)];
-        thin.quad(m, p, [[0.; 2]; 4], if bitten { CUT } else { ENAMEL }, id);
+        thin.quad(m, p, [[0.; 2]; 4], if bitten { CUT } else { LABEL }, id);
     }
     thin.lathe(m, &[(3.4, 5.2), (0.0, 5.2)], 32, WOOD, id + 1);
     let ear: Vec<(Vec3, f32)> = (0..=12)
         .map(|i| {
-            let a = -1.25 + i as f32 / 12.0 * 2.5;
-            (v(3.35 + a.cos() * 2.5, 4.1 + a.sin() * 2.35, 0.0), 0.48)
+            let a = -1.3 + i as f32 / 12.0 * 2.6;
+            (v(3.3 + a.cos() * (EAR.0 - 3.3), EAR.2 + a.sin() * 2.75, 0.0), EAR.1)
         })
         .collect();
     g.pipe(m, &ear, 10, ENAMEL, id + 2);
@@ -974,8 +1025,19 @@ fn sculpt(
     }
     g
 }
+/// The larger holes in a cut loaf: height, place across, size.
+const CRUMB: [(f32, f32, f32); 7] = [
+    (2.2, -2.4, 0.55),
+    (4.6, -1.0, 0.40),
+    (1.6, 0.6, 0.45),
+    (3.3, 1.7, 0.62),
+    (1.9, 3.2, 0.36),
+    (3.6, -3.2, 0.34),
+    (5.0, 1.0, 0.32),
+];
 /// Half a loaf, the cut side turned to the player: pale crumb with holes, dark crust slashed three times.
 fn bread() -> Geo {
+    let face = v(0.74, 0.42, 0.52).normalize();
     let slash = |k: usize| {
         let x = -5.6 + 3.0 * k as f32;
         [(v(x - 0.4, 6.4, -3.6), 0.1), (v(x + 0.7, 7.5, 0.2), 0.55), (v(x + 1.8, 6.4, 3.8), 0.1)]
@@ -986,13 +1048,13 @@ fn bread() -> Geo {
         for k in 0..3 {
             d = scut(d, tube(p, &slash(k)), 0.5);
         }
-        smax(d, (p - v(3.4, 0., 0.)).dot(v(0.93, 0.10, 0.36).normalize()), 0.25)
+        smax(d, (p - v(3.4, 1.6, 0.)).dot(face), 0.25)
     };
     sculpt(v(-11., -0.5, -7.), v(6., 9., 7.), 0.34, &f, POTS + 2, move |p, n| {
-        let cut = (p - v(3.4, 0., 0.)).dot(v(0.93, 0.10, 0.36).normalize()) > -0.22 && n.x > 0.5;
+        let cut = (p - v(3.4, 1.6, 0.)).dot(face) > -0.22 && n.dot(face) > 0.8;
         if cut {
-            let hole = noise1(p.y * 1.9 + 7.0) * noise1(p.z * 1.7 + 3.0) > 0.42;
-            return (if hole { WOOD } else { PAPER }, [p.y, p.z], 1);
+            let hole = CRUMB.iter().any(|(y, z, r)| v((p.y - y) * 1.5, p.z - z, 0.0).length() < *r);
+            return (if hole { INKED } else { LABEL }, [p.y, p.z], 1);
         }
         let open =
             (0..3).any(|k| seg_d(p, slash(k)[0].0, slash(k)[1].0).min(seg_d(p, slash(k)[1].0, slash(k)[2].0)) < 0.85);
@@ -1032,80 +1094,6 @@ fn shoe() -> Geo {
         (LEATHER, [p.x.atan2(p.y - 1.0) * 2.4, p.z], 0)
     })
 }
-
-/// What a hand can hold.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Hold {
-    #[default]
-    Nothing,
-    /// Between thumb and forefinger; they close on it by themselves.
-    Pencil,
-    Cup,
-    ChippedCup,
-    /// A torn piece.
-    Bread,
-    /// A folded sheet.
-    Paper,
-    Tin,
-    Spoon,
-}
-/// The thing in a hand. `m` is the hand: fingers along +z, back of the hand +y, thumb to +x.
-pub fn held(g: &mut Geo, h: Hold, m: &Mat4, tip: (Vec3, Vec3), s: &Sculpts) {
-    let mut thin = Geo::default();
-    let id = 42;
-    match h {
-        Hold::Nothing => {}
-        Hold::Pencil => pencil(g, &Mat4::IDENTITY, tip.0, tip.1, 39),
-        Hold::Cup | Hold::ChippedCup => {
-            // the cup stands across the palm, its mouth towards the thumb
-            let q = *m * CUP.0 * Mat4::from_rotation_y(2.4);
-            cup(g, &mut thin, &q, h == Hold::ChippedCup, id);
-        }
-        Hold::Bread => {
-            let q = *m * at(2.2, -3.0, 11.0) * Mat4::from_rotation_y(0.5) * Mat4::from_scale(Vec3::splat(0.46));
-            place(g, &s.bread, &q);
-        }
-        Hold::Paper => {
-            let q = *m * at(3.5, -2.2, 15.0) * Mat4::from_rotation_z(0.12);
-            sheet(g, &q, 6.4, 8.4, 0.0, 0.5, 0.3, PAPER, id);
-            for l in 0..5 {
-                script(
-                    &mut thin,
-                    &q,
-                    -5.0,
-                    5.0 - 2.0 * hash(l as f32),
-                    -5.4 + 2.4 * l as f32,
-                    0.55,
-                    0.35,
-                    l as f32 * 9.0,
-                    id,
-                );
-            }
-        }
-        Hold::Tin => {
-            let q = *m * at(1.0, -4.6, 9.0);
-            g.lathe(&q, &[(4.3, 0.0), (4.6, 0.1), (4.6, 2.5), (4.3, 2.75), (0.0, 2.75)], 40, METAL, id);
-        }
-        Hold::Spoon => {
-            let d = (tip.0 - tip.1).normalize();
-            let q = Mat4::from_translation(tip.0) * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Z, d));
-            let l = (tip.0 - tip.1).length();
-            g.pipe(&q, &[(v(0., 0., -l), 0.55), (v(0., 0., -l * 0.6), 0.3), (v(0., 0., 1.0), 0.3)], 8, LIGHT, id);
-            g.pipe(
-                &q,
-                &[(v(0., 0., 0.8), 0.3), (v(0., 0., 1.8), 1.1), (v(0., 0., 3.6), 1.25), (v(0., 0., 5.0), 0.3)],
-                10,
-                ENAMEL,
-                id,
-            );
-        }
-    }
-    g.i.extend(thin.i.iter().map(|i| i + g.v.len() as u32));
-    g.v.extend_from_slice(&thin.v);
-}
-/// Where a cup sits in a hand, and how thick it is there.
-pub const CUP: (Mat4, f32) =
-    (Mat4::from_cols_array(&[0., 0., 1., 0., 1., 0., 0., 0., 0., 1., 0., 0., -1.0, -5.0, 8.2, 1.]), 3.75);
 
 /// Walls, table, lamp and recorder: made once.
 pub fn build(lamp: Vec3) -> Mesh {

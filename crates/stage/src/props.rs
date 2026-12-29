@@ -38,6 +38,11 @@ pub const LEATHER: u32 = 29;
 pub const CRUST: u32 = 30;
 pub const INSIDE_CUP: u32 = 31;
 pub const ENAMEL: u32 = 32;
+/// Printed paper round a tin: light enough to be read on the side that is turned away from the lamp.
+pub const LABEL: u32 = 33;
+pub const SOUP: u32 = 34;
+/// The cardboard of the folder: plain, with a few long cuts.
+pub const BOARD: u32 = 35;
 pub const MATERIALS: usize = 36;
 
 impl Geo {
