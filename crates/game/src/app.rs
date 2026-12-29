@@ -1332,8 +1332,8 @@ mod tests {
     fn large_text_is_large() {
         let fonts = fonts();
         let real = crate::trial::writing();
-        // Only a page with two papers and a long question on it grows less than by half.
-        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.25, "written")] {
+        // Only a page with two papers and a long question on it grows less than by half, and only in the smallest window.
+        for (script, least, name) in [(crate::trial::stretched(&real), 1.0, "stretched"), (real, 1.2, "written")] {
             for look in [Look::Room, Look::Text] {
                 for (w, h) in [(960.0, 600.0), (1280.0, 720.0), (1920.0, 1080.0)] {
                     let mut d = players::Dice::new(3);

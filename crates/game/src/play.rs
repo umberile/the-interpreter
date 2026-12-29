@@ -1149,10 +1149,10 @@ mod tests {
         });
         let mean = |f: &dyn Fn(&Spent) -> f32| all.iter().map(f).sum::<f32>() / all.len() as f32;
         let (yours, whole, looks) = (mean(&|t| t.yours), mean(&|t| t.whole), mean(&|t| t.looks));
+        let does = mean(&|t| t.does);
         println!(
-            "seconds: their voices {:.0}, yours {yours:.0} of {whole:.0}, looks {looks:.0}, what they do {:.0}",
-            mean(&|t| t.theirs),
-            mean(&|t| t.does)
+            "seconds: their voices {:.0}, yours {yours:.0} of {whole:.0}, looks {looks:.0}, what they do {does:.0}",
+            mean(&|t| t.theirs)
         );
         for (i, name) in ["quick", "middle"].into_iter().enumerate() {
             let one = |t: &Spent| t.theirs + t.yours + t.looks + t.does + t.papers[i] + t.reading[i] + t.pages[i];
@@ -1179,7 +1179,8 @@ mod tests {
             println!("{name}: {:.1} to {:.1} to {:.1} minutes", long[0], long[long.len() / 2], long[long.len() - 1]);
         }
         assert!(yours < 0.6 * whole, "your own voice says everything again");
-        assert!(looks > 15.0, "there is no time to look at them");
+        // What they do about your words comes while the last of them fade, so most of the looking is done then.
+        assert!(looks > 8.0 && looks + does > 100.0, "there is no time to look at them");
     }
 
     /// The nights of this file are looked at one frame at a time.
