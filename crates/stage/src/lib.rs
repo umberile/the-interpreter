@@ -8,7 +8,7 @@
 //! // about twelve times a second, while something moves:
 //! stage.ask(&View { people, holds, room });       // costs nothing: another thread bends the people
 //! // every frame of the window:
-//! stage.work(&gpu);                               // a bite of the next print, or two
+//! stage.work(&gpu);                               // as much of the next print as there is time for
 //! stage.show(&gpu, &target, format, glance, veil);
 //! ```
 //! `View` is everything there is to say about the picture; the same view always gives the same print.
@@ -16,6 +16,7 @@
 pub mod body;
 pub mod cast;
 pub mod chr;
+mod clock;
 pub mod geo;
 pub mod hand;
 pub mod head;
@@ -36,6 +37,7 @@ pub use lay::{LOWER, Lay, MARGIN, Quality, window};
 pub use room::{Hold, Place, Room, Thing};
 pub use work::{Model, Sculpting};
 
+use clock::Clock;
 use glam::{Mat4, Vec3};
 use interp_gfx::{Gpu, wgpu};
 use press::*;
@@ -57,7 +59,8 @@ pub struct View {
 /// Who decides how fine the print is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Detail {
-    /// Print a few times now, measure, and take the finest this machine does comfortably.
+    /// Measure now and take the finest this machine does comfortably, and go on measuring: what turns out to be too
+    /// much is taken back.
     Auto,
     Fixed(Quality),
 }
@@ -110,6 +113,50 @@ fn materials() -> [MatU; props::MATERIALS] {
 /// same for this long.
 const STILL: Duration = Duration::from_millis(150);
 
+/// How a machine is judged by the milliseconds of a whole print, twelve of them a second: a finer print has to stay under
+/// the first, and only one that is over the second is given up. What lies between stays as it is.
+const GOOD: f32 = 28.0;
+const TOO_LONG: f32 = 45.0;
+/// Whoever takes longer has no graphics card to speak of.
+const SLOW: f32 = 150.0;
+/// Prints between two judgements, and before a finer one is tried.
+const SOME: u32 = 12;
+const MANY: u32 = 150;
+/// What was too much once may have been something else that kept the card busy. It is tried again after this.
+const FORGIVEN: Duration = Duration::from_secs(600);
+
+/// What the passes of a print take on this machine.
+#[derive(Clone, Copy)]
+struct Cost {
+    /// Milliseconds for the whole picture, by the kind of pass.
+    ms: [f32; Pass::KINDS],
+    /// On these plates.
+    lay: Lay,
+}
+impl Cost {
+    /// What they will take on other plates.
+    fn on(&self, lay: &Lay) -> Cost {
+        let more = lay.millions() / self.lay.millions();
+        let area = (lay.quality.shadow() as f32 / self.lay.quality.shadow() as f32).powi(2);
+        let mut ms = self.ms;
+        for (k, t) in ms.iter_mut().enumerate() {
+            // more than half of the shadows is triangles, however large the maps are
+            *t *= if k < 5 { 0.6 + 0.4 * area } else { more };
+        }
+        Cost { ms, lay: *lay }
+    }
+    fn whole(&self, press: &Press) -> f32 {
+        self.ms.iter().enumerate().map(|(k, t)| t * press.times(k) as f32).sum()
+    }
+}
+
+/// The quality for a machine that has `now` and `takes` so many milliseconds for a print of another, of those that are
+/// `open` to it.
+fn choose(now: Quality, takes: impl Fn(Quality) -> f32, open: impl Fn(Quality) -> bool) -> Quality {
+    let finest = Quality::ALL.into_iter().rev().find(|q| takes(*q) < GOOD && open(*q));
+    if takes(now) > TOO_LONG { finest.unwrap_or(Quality::Draft).min(now) } else { finest.unwrap_or(now).max(now) }
+}
+
 /// A stage being set up on another thread while the game shows its title.
 pub struct Loading {
     meter: Arc<Meter>,
@@ -149,11 +196,18 @@ pub struct Stage {
     /// On the press or printed.
     now: Option<(Box<View>, [body::Drawn; 2])>,
     again: bool,
-    /// Milliseconds of each bite of a print on this machine and how many samples, in millions, it had. Without them
-    /// every bite gets a frame of its own.
-    cost: Option<([f32; 3], f32)>,
+    /// Without it every pass gets a frame of its own.
+    cost: Option<Cost>,
+    clock: Option<Clock>,
+    /// Whether the quality is found out here, how many whole prints there were since it changed, and how many samples,
+    /// in millions, were too many, and when.
+    auto: bool,
+    prints: u32,
+    too_many: Option<(f32, Instant)>,
     /// When `work` was called last, and the usual time between two calls in milliseconds.
     frame: (Option<Instant>, f32),
+    /// Nothing but the room moves in the window, so nobody minds a longer wait for its next frame.
+    pub calm: bool,
     /// 0: the print. 1: clay, 2: the shapes of light, both for judging the sculpt.
     pub look: u8,
     /// Milliseconds the helper needed for the last print, and what it drew.
@@ -236,7 +290,12 @@ impl Stage {
             now: None,
             again: false,
             cost: None,
+            clock: Clock::new(gpu),
+            auto: false,
+            prints: 0,
+            too_many: None,
             frame: (None, 16.0),
+            calm: false,
             look: 0,
             last_ms: 0.0,
             trouble: None,
@@ -263,8 +322,12 @@ impl Stage {
     /// The window has this many pixels now. The last print stays under it, and everything in it where it belongs, until
     /// the size has settled and a new one is finished. A window of no size is out of sight and changes nothing.
     pub fn resize(&mut self, _: &Gpu, w: u32, h: u32) {
-        if w > 0 && h > 0 {
-            self.change(Lay { size: (w.max(16), h.max(16)), ..self.want });
+        let size = (w.max(16), h.max(16));
+        if w > 0 && h > 0 && size != self.want.size {
+            self.change(Lay { size, ..self.want });
+            if self.auto {
+                self.change(Lay { quality: self.best(), ..self.want });
+            }
         }
     }
     /// Keep this part of the window's height dark for the text.
@@ -272,12 +335,39 @@ impl Stage {
         self.change(Lay { lower: part, ..self.want });
     }
     pub fn quality(&mut self, gpu: &Gpu, c: Detail) -> Quality {
+        self.auto = c == Detail::Auto;
         let q = match c {
             Detail::Fixed(q) => q,
             Detail::Auto => self.measure(gpu),
         };
         self.change(Lay { quality: q, ..self.want });
         q
+    }
+    /// The quality this machine should have now, by what is known about it.
+    fn best(&self) -> Quality {
+        let (now, Some(cost)) = (self.want.quality, self.cost) else { return self.want.quality };
+        let on = |q| Lay { quality: q, ..self.want };
+        let barred = self.too_many.filter(|b| b.1.elapsed() < FORGIVEN).map_or(f32::MAX, |b| b.0 * 0.95);
+        choose(now, |q| cost.on(&on(q)).whole(&self.press), |q| on(q).millions() < barred)
+    }
+    /// See whether the quality is still the right one. Down as soon as it is certain, up only after a long time.
+    fn judge(&mut self) {
+        self.prints += 1;
+        if !self.auto || !self.prints.is_multiple_of(SOME) || self.press.lay() != Some(self.want) {
+            return;
+        }
+        let best = self.best();
+        if best < self.want.quality {
+            self.too_many = Some((self.want.millions(), Instant::now()));
+        } else if best == self.want.quality || self.prints < MANY {
+            return;
+        }
+        self.prints = 0;
+        self.change(Lay { quality: best, ..self.want });
+    }
+    /// Is this a machine without a graphics card to speak of?
+    fn slow(&self) -> bool {
+        self.cost.is_some_and(|c| c.on(&self.want).whole(&self.press) > SLOW)
     }
     fn change(&mut self, l: Lay) {
         if l != self.want {
@@ -291,6 +381,10 @@ impl Stage {
         let old = self.press.lay();
         if old != Some(self.want) && (now || old.is_none() || self.since.elapsed() >= STILL) {
             self.press.paper(gpu, &self.want);
+            self.cost = self.cost.map(|c| c.on(&self.want));
+            if let Some(c) = &mut self.clock {
+                c.forget();
+            }
             self.again = self.now.is_some();
         }
     }
@@ -305,7 +399,10 @@ impl Stage {
         self.feed();
     }
     fn feed(&mut self) {
-        if self.waiting && !self.helper.busy && self.next.is_none() {
+        // One print ahead, so that nobody waits for it. Where a print takes long that would be old news, until it is on
+        // its last pass.
+        let early = self.slow() && self.press.next().is_some_and(|n| n.0 != Pass::Print);
+        if self.waiting && !self.helper.busy && self.next.is_none() && !early {
             self.helper.ask(self.asked.clone().unwrap());
             self.waiting = false;
         }
@@ -325,8 +422,8 @@ impl Stage {
         }
         self.feed();
     }
-    /// A bite of the next print, if there is one to make; more than one if this machine is known to be fast enough.
-    /// Call it once for every frame of the window. True when a new print has just been finished.
+    /// As much of the next print as there is time for, if there is one to make. Call it once for every frame of the
+    /// window. True when a new print has just been finished.
     pub fn work(&mut self, gpu: &Gpu) -> bool {
         if self.want.size.0 == 0 {
             return false;
@@ -335,6 +432,7 @@ impl Stage {
         if let Some(t) = t {
             self.frame.1 = self.frame.1 * 0.9 + (t.elapsed().as_secs_f32() * 1000.0).clamp(4.0, 40.0) * 0.1;
         }
+        self.learn();
         self.fetch(false);
         if !self.press.busy() {
             self.paper(gpu, false);
@@ -342,24 +440,60 @@ impl Stage {
                 return false;
             }
         }
-        // a third of the time between two frames, and the rest is the window's
-        let mut left = (self.frame.1 * 0.35).clamp(3.0, 12.0);
-        loop {
-            left -= self.price();
-            if self.press.step(gpu) {
-                return true;
+        let cost = self.cost.map(|c| c.on(&self.press.lay().unwrap_or(self.want)));
+        // A third of the time between two frames, and the rest is the window's. Where a print would take for ever like
+        // that, more, and more still while nothing is moving on the page.
+        let base = (self.frame.1 * 0.35).clamp(3.0, 12.0);
+        let (parts, most) = if self.calm { (2.5, 100.0) } else { (5.0, 50.0) };
+        let mut left = cost.map_or(base, |c| (c.whole(&self.press) / parts).min(most).max(base));
+        let least = left * 0.25;
+        let (mut e, mut finished, mut first) = (gpu.device.create_command_encoder(&Default::default()), false, true);
+        let whole = self.press.wholly();
+        if let Some(c) = &mut self.clock {
+            c.begin();
+        }
+        while let Some((pass, part)) = self.press.next() {
+            // whoever is not known takes all there is
+            let price = cost.map_or(left, |c| c.ms[pass.kind()] * part);
+            let mut share = part;
+            if price > left {
+                if !first && (left < least || !pass.in_strips()) {
+                    break;
+                }
+                share = part * left / price;
             }
-            if self.price() > left {
-                return false;
+            finished = self.press.bite(&mut e, share, self.clock.as_mut());
+            left -= price * (share / part.max(1e-6)).min(1.0) + 0.05;
+            first = false;
+            if finished || left <= 0.0 {
+                break;
             }
         }
+        if let Some(c) = &mut self.clock {
+            c.end(&mut e);
+        }
+        self.press.submit(gpu, e);
+        if let Some(c) = &mut self.clock {
+            c.sent();
+        }
+        if finished && whole {
+            self.judge();
+        }
+        finished
     }
-    /// What the next bite will cost here, in milliseconds.
-    fn price(&self) -> f32 {
-        let Some((bite, part)) = self.press.next() else { return 0.0 };
-        let now = self.want.millions();
-        let (ms, then) = self.cost.unwrap_or(([16.0; 3], now));
-        if bite == 0 { ms[0] } else { ms[bite] * part * now / then + 0.2 }
+    /// What the card says about the last few passes.
+    fn learn(&mut self) {
+        let (Some(clock), Some(cost)) = (&mut self.clock, &mut self.cost) else { return };
+        clock.read(|pass, share, ms| {
+            let c = &mut cost.ms[pass.kind()];
+            *c += (ms / share - *c) * 0.15;
+        });
+    }
+    /// The next pass, all of it.
+    fn step(&mut self, gpu: &Gpu) {
+        let mut e = gpu.device.create_command_encoder(&Default::default());
+        self.press.bite(&mut e, 1.0, None);
+        self.press.submit(gpu, e);
     }
     /// Is there anything left to do before the last view asked for is showing?
     pub fn busy(&self) -> bool {
@@ -371,12 +505,12 @@ impl Stage {
         self.ask(view);
         while self.busy() {
             if self.press.busy() {
-                self.press.step(gpu);
-                continue;
+                self.step(gpu);
+            } else {
+                self.paper(gpu, true);
+                self.fetch(true);
+                self.set(gpu);
             }
-            self.paper(gpu, true);
-            self.fetch(true);
-            self.set(gpu);
         }
     }
     /// Lay the next print out on the press. False if there is nothing to print.
@@ -461,7 +595,8 @@ impl Stage {
         veil: f32,
     ) {
         let g = glance.map(|x| x.clamp(-1.0, 1.0));
-        self.press.show(gpu, target, format, &self.want, g, veil.clamp(0.0, 1.0));
+        let quick = self.slow();
+        self.press.show(gpu, target, format, &self.want, g, veil.clamp(0.0, 1.0), quick);
     }
     /// Where a point of the room is in the window, in pixels, at rest. For placing text next to somebody.
     pub fn spot(&self, p: Vec3) -> [f32; 2] {
@@ -478,52 +613,67 @@ impl Stage {
     }
 
     // ------------------------------------------------------------ measuring
-    /// Milliseconds of each bite of a whole print at the present size and quality: shadows, carving, contours and
-    /// paper. Waits for the graphics card, so it is for start-up and for tests. From then on `work` knows how much fits
-    /// between two frames of the window.
+    /// Milliseconds of a whole print at the present size and quality: shadows, carving, contours and paper. Waits for
+    /// the graphics card, so it is for start-up and for tests. From then on `work` knows how much fits between two
+    /// frames of the window.
     pub fn time(&mut self, gpu: &Gpu, times: usize) -> [f32; 3] {
         let v = self.asked.take().unwrap_or_else(|| Box::new(cast::hero(&self.cast)));
         self.print(gpu, &v);
-        let mut best = [f32::MAX; 3];
+        let mut best = [f32::MAX; Pass::KINDS];
         for _ in 0..times {
             self.press.stale();
             let mut g = self.globals();
             self.press.begin(gpu, &mut g, None);
-            for b in &mut best {
-                let t = Instant::now();
-                self.press.step(gpu);
-                gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
-                *b = b.min(t.elapsed().as_secs_f32() * 1000.0);
-            }
+            let one = self.wait(gpu);
+            best.iter_mut().zip(one).for_each(|(b, t)| *b = b.min(t));
         }
-        self.cost = Some((best, self.want.millions()));
-        best
+        self.cost = Some(Cost { ms: best, lay: self.want });
+        self.takes().unwrap_or_default()
+    }
+    /// What a whole print takes now, as far as is known: shadows, carving, contours and paper.
+    pub fn takes(&self) -> Option<[f32; 3]> {
+        let c = self.cost?;
+        let shadows = c.ms[..5].iter().sum();
+        Some([shadows, c.ms[5], c.whole(&self.press) - shadows - c.ms[5]])
+    }
+    /// Make the print that has been begun, and wait after every pass.
+    fn wait(&mut self, gpu: &Gpu) -> [f32; Pass::KINDS] {
+        let mut ms = [0.0; Pass::KINDS];
+        while let Some((pass, _)) = self.press.next() {
+            let t = Instant::now();
+            self.step(gpu);
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
+            ms[pass.kind()] += t.elapsed().as_secs_f32() * 1000.0 / self.press.times(pass.kind()) as f32;
+        }
+        ms
     }
     /// Forget the people and the room that were printed only to measure.
     fn wipe(&mut self) {
         (self.asked, self.now, self.again) = (None, None, false);
         self.press.clear();
     }
-    /// The finest print this machine makes without the window noticing: no bite longer than a good part of a frame, and
-    /// twelve prints a second leaving most of the card idle. The coarsest is made to find out, and the others reckoned.
+    /// The finest print this machine makes without the window noticing: twelve a second leave most of the card idle.
+    /// The coarsest is made to find out, and the others reckoned.
     fn measure(&mut self, gpu: &Gpu) -> Quality {
         let (was, fresh) = (self.want, self.now.is_none());
         if was.size.0 == 0 {
             self.want.size = (1920, 1080);
         }
-        self.want.quality = Quality::Low;
-        let ([shadows, carve, print], low) = (self.time(gpu, 3), self.want);
-        let mut pick = Quality::Low;
-        for q in [Quality::Medium, Quality::High] {
-            let lay = Lay { quality: q, ..low };
-            let more = lay.millions() / low.millions();
-            let area = (q.shadow() as f32 / low.quality.shadow() as f32).powi(2);
-            // more than half of the shadows is triangles, however large the maps are
-            let (s, c, p) = (shadows * (0.6 + 0.4 * area), carve * more, print * more);
-            if s.max(c).max(p) < 12.0 && s + c + p < 28.0 {
-                pick = q;
-            }
+        self.want.quality = Quality::ALL[0];
+        // The first print says enough where it takes long.
+        self.paper(gpu, true);
+        let v = self.asked.take().unwrap_or_else(|| Box::new(cast::hero(&self.cast)));
+        self.ask(&v);
+        self.fetch(true);
+        self.set(gpu);
+        let ms = self.wait(gpu);
+        self.cost = (ms[8] > 0.0).then_some(Cost { ms, lay: self.want });
+        if !self.slow() {
+            self.time(gpu, 3);
         }
+        self.too_many = None;
+        self.prints = 0;
+        let pick = self.best();
         self.want = was;
         if fresh {
             self.wipe();
@@ -592,3 +742,55 @@ pub fn camera(cam: Vec3, l: f32, r: f32, b: f32, t: f32) -> Mat4 {
 pub const CAM: Vec3 = Vec3::new(0., 42., 168.);
 pub const BULB: Vec3 = Vec3::new(1.5, 44.0, 6.0);
 pub const LAMP: Vec3 = Vec3::new(1.5, 41.5, 12.0);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lay(q: Quality, size: (u32, u32)) -> Lay {
+        Lay { size, margin: MARGIN, lower: LOWER, quality: q, longest: 16384 }
+    }
+    /// Milliseconds of a print on a card that makes this many million samples in a millisecond.
+    fn takes(speed: f32, size: (u32, u32)) -> impl Fn(Quality) -> f32 {
+        move |q| 2.0 + lay(q, size).millions() / speed
+    }
+
+    #[test]
+    fn a_better_card_never_gets_a_coarser_print() {
+        for size in [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let mut last = Quality::Draft;
+            for k in 0..60 {
+                let q = choose(Quality::Draft, takes(0.001 * 1.2f32.powi(k), size), |_| true);
+                assert!(q >= last, "{size:?}: {q:?} after {last:?}");
+                last = q;
+            }
+            assert_eq!(last, Quality::High);
+        }
+    }
+
+    /// Whatever a card does, and however unevenly, it comes to rest.
+    #[test]
+    fn the_quality_does_not_swing() {
+        for size in [(1920, 1080), (3840, 2160)] {
+            for k in 0..60 {
+                let speed = 0.001 * 1.2f32.powi(k);
+                for start in Quality::ALL {
+                    let (mut now, mut barred, mut turns) = (start, f32::MAX, vec![]);
+                    for n in 0..200u32 {
+                        // a quarter more or less from one look to the next
+                        let uneven = 1.0 + 0.25 * ((n * 7919 % 13) as f32 / 6.0 - 1.0);
+                        let q = choose(now, takes(speed * uneven, size), |q| lay(q, size).millions() < barred);
+                        if q < now {
+                            barred = lay(now, size).millions() * 0.95;
+                        }
+                        if q != now {
+                            turns.push(q);
+                            now = q;
+                        }
+                    }
+                    assert!(turns.len() <= 5, "{size:?}, {speed}: {start:?} and then {turns:?}");
+                }
+            }
+        }
+    }
+}

@@ -46,6 +46,8 @@ impl Gpu {
                     }
                 };
                 match pollster::block_on(adapter.request_device(&DeviceDescriptor {
+                    // Its own clock, if it has one, to know what it is asked too much of.
+                    required_features: adapter.features() & Features::TIMESTAMP_QUERY,
                     required_limits: Limits::downlevel_defaults().using_resolution(adapter.limits()),
                     ..Default::default()
                 })) {

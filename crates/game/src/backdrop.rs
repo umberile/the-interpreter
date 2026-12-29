@@ -75,10 +75,10 @@ impl Backdrop {
     }
 
     /// Lay the room under the whole window. With `whole`, everything is printed before this returns: for
-    /// pictures and tests.
-    pub fn print(&mut self, gpu: &Gpu, to: &TextureView, window: (f32, f32), scene: &Scene, whole: bool) {
+    /// pictures and tests. True if there is a new print.
+    pub fn print(&mut self, gpu: &Gpu, to: &TextureView, window: (f32, f32), scene: &Scene, whole: bool) -> bool {
         self.due = None;
-        let Press::Ready(stage) = &mut self.press else { return };
+        let Press::Ready(stage) = &mut self.press else { return false };
         stage.resize(gpu, window.0 as u32, window.1 as u32);
         stage.lower(gpu, scene.view.lower);
         // Somebody who comes back to a night finds two people who have been sitting there all along.
@@ -88,12 +88,13 @@ impl Backdrop {
         let (_, acting) = self.acting.as_mut().unwrap();
         let speech = scene.saying.map(|s| Speech { seconds: s.seconds, mouth: &s.mouth, words: &s.words });
         let view = acting.view(&Now { night: scene.night, moment: scene.seen, since: scene.into, speech });
-        if whole {
+        let printed = if whole {
             stage.print(gpu, view);
+            true
         } else {
             stage.ask(view);
-            stage.work(gpu);
-        }
+            stage.work(gpu)
+        };
         if let Some(t) = stage.trouble.take() {
             note(&format!("the press: {t}"));
         }
@@ -102,6 +103,19 @@ impl Backdrop {
         // A print under way takes a bite of every frame. Otherwise it is time for the next in a twelfth of a second.
         let wait = if stage.busy() { 0.0 } else { 1.0 / PRINTS };
         self.due = Some(Instant::now() + Duration::from_secs_f32(wait));
+        printed
+    }
+
+    /// Whether nothing on the page is moving. Then a slow machine may take more time for the picture.
+    pub fn calm(&mut self, calm: bool) {
+        if let Press::Ready(s) = &mut self.press {
+            s.calm = calm;
+        }
+    }
+
+    /// How fine the prints are, for the log.
+    pub fn quality(&self) -> &'static str {
+        if let Press::Ready(s) = &self.press { s.lay().quality.name() } else { "none" }
     }
 
     /// When the next print is due, if the picture moves. The window wakes up for it.

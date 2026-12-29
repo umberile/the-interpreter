@@ -1,5 +1,7 @@
-//! The printing press. Everything it needs is made once and kept; a print is a handful of small jobs that can be spread
-//! over several frames of the window: the lamp's shadows, the carving, and last the contours and the paper.
+//! The printing press. Everything it needs is made once and kept; a print is a handful of passes that can be spread
+//! over several frames of the window: the lamp's shadows, the carving, the contours and the paper. A pass that is too
+//! long for one frame is made in upright strips.
+use crate::clock::Clock;
 use crate::geo::*;
 use crate::lay::Lay;
 use bytemuck::{Pod, Zeroable};
@@ -90,13 +92,46 @@ struct Finished {
     show: BindGroup,
     lay: Lay,
 }
+/// One pass of a print.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pass {
+    /// One of the five maps of the lamp's shadows.
+    Shadow(usize),
+    Carve,
+    /// Where the contours are, and then in steps how near the nearest is.
+    Find,
+    Flood(usize),
+    Print,
+}
+impl Pass {
+    pub const KINDS: usize = 9;
+    /// Passes of one kind take equally long.
+    pub fn kind(self) -> usize {
+        match self {
+            Pass::Shadow(k) => k,
+            Pass::Carve => 5,
+            Pass::Find => 6,
+            Pass::Flood(_) => 7,
+            Pass::Print => 8,
+        }
+    }
+    /// Shadows are nearly all triangles, and nothing is won by cutting them up.
+    pub fn in_strips(self) -> bool {
+        !matches!(self, Pass::Shadow(_))
+    }
+}
 /// The print being made: how far it is, and the only parts of it that change, in samples, unless all
 /// of it is new.
 struct Job {
+    passes: Vec<Pass>,
     at: usize,
+    /// How many columns of this pass are there already.
+    done: u32,
     whole: bool,
     patches: Vec<Patch>,
 }
+/// Narrower strips cost more in triangles than they save in samples.
+const NARROW: f32 = 1.0 / 24.0;
 /// A piece of the picture, from the first sample to the one after the last.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Patch {
@@ -692,25 +727,57 @@ impl Press {
         let whole = boxes.is_none() || !p.whole || self.shadows_stale;
         let patches = if whole { vec![] } else { patches(&self.vp, p.samples, boxes.unwrap_or_default()) };
         gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
-        self.job = Some(Job { at: if self.shadows_stale { 0 } else { 1 }, whole, patches });
+        let mut passes = vec![];
+        if self.shadows_stale {
+            passes.extend((0..p.shadows.len()).map(Pass::Shadow));
+        }
+        passes.extend([Pass::Carve, Pass::Find]);
+        passes.extend((0..p.steps.len()).map(Pass::Flood));
+        passes.push(Pass::Print);
+        self.job = Some(Job { passes, at: 0, done: 0, whole, patches });
     }
-    /// Which bite is next: 0 shadows, 1 carving, 2 contours and paper; and how much of the picture it covers.
-    pub fn next(&self) -> Option<(usize, f32)> {
+    /// The next pass, and how much of the picture there is still to do in it, from 0 to 1.
+    pub fn next(&self) -> Option<(Pass, f32)> {
         let (j, p) = (self.job.as_ref()?, self.plates.as_ref()?);
+        let pass = j.passes[j.at];
         let all = p.samples.0 as f32 * p.samples.1 as f32;
         let part = |r: &Patch| {
             let [_, _, w, h] = r.on(1.0, p.samples);
             w as f32 * h as f32 / all
         };
-        Some((j.at, if j.whole { 1.0 } else { j.patches.iter().map(part).sum::<f32>().min(1.0) }))
+        let left = match pass {
+            Pass::Shadow(_) => 1.0,
+            _ if j.whole => 1.0 - j.done as f32 / p.wide(pass).0 as f32,
+            _ => j.patches.iter().map(part).sum::<f32>().min(1.0),
+        };
+        Some((pass, left))
     }
-    /// The next bite of the print. True when it is finished and in front.
-    pub fn step(&mut self, gpu: &Gpu) -> bool {
+    /// How often a whole print makes a pass of this kind.
+    pub fn times(&self, kind: usize) -> usize {
+        if kind == 7 { self.plates.as_ref().map_or(5, |p| p.steps.len()) } else { 1 }
+    }
+    /// Is the print being made a whole one?
+    pub fn wholly(&self) -> bool {
+        self.job.as_ref().is_some_and(|j| j.whole)
+    }
+    /// Write down the next pass, or as much of it as `share` of the picture. True when the print is finished, and in
+    /// front as soon as this has been sent.
+    pub fn bite(&mut self, e: &mut CommandEncoder, share: f32, clock: Option<&mut Clock>) -> bool {
         let (Some(job), Some(p)) = (&self.job, &self.plates) else { return false };
-        let (at, whole, patches) = (job.at, job.whole, &job.patches);
-        let mut e = gpu.device.create_command_encoder(&Default::default());
+        let (whole, patches, pass) = (job.whole, &job.patches, job.passes[job.at]);
+        // The strip, and whether it is the last.
+        let (width, height) = p.wide(pass);
+        let columns = (width as f32 * share.max(NARROW)).ceil() as u32;
+        let from = job.done;
+        let to = if whole && pass.in_strips() { (from + columns).min(width) } else { width };
+        // A sliver at the end is not worth another go.
+        let to = if (width - to) as f32 <= width as f32 * NARROW { width } else { to };
+        let strip = [from, 0, to - from, height];
+        let times = clock.and_then(|c| if whole { c.stamp(pass, strip[2] as f32 / width as f32) } else { None });
+        // What is there already of a pass stays.
+        let fresh = whole && from == 0;
         let clear =
-            |v: Color| Operations { load: if whole { LoadOp::Clear(v) } else { LoadOp::Load }, store: StoreOp::Store };
+            |v: Color| Operations { load: if fresh { LoadOp::Clear(v) } else { LoadOp::Load }, store: StoreOp::Store };
         let depth = |view, load| {
             Some(RenderPassDepthStencilAttachment {
                 view,
@@ -718,32 +785,56 @@ impl Press {
                 stencil_ops: None,
             })
         };
-        match at {
-            0 => {
+        let mut full = |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], to: &TextureView, on: &[[u32; 4]], times| {
+            let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: to,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: clear(Color::BLACK),
+                })],
+                timestamp_writes: times,
+                ..Default::default()
+            });
+            r.set_pipeline(pipe);
+            r.set_bind_group(0, b, off);
+            for [x, y, w, h] in on {
+                r.set_scissor_rect(*x, *y, *w, *h);
+                r.draw(0..3, 0..1);
+            }
+        };
+        // A patch changes the paper as far from it as the widest line reaches, and to know the edges there they have to
+        // be looked for a little further out.
+        let wide = width_scale(p.k / p.side) * p.k;
+        let paper = |r: &Patch| r.wider(9.0 * wide + 6.0);
+        let on = |f: &dyn Fn(&Patch) -> [u32; 4]| if whole { vec![strip] } else { patches.iter().map(f).collect() };
+        let flood = 2.0 * p.steps.iter().map(|s| 1u32 << s).sum::<u32>() as f32;
+        let edges = |r: &Patch| paper(r).wider(8.0 * wide + 6.0 + 2.0 * flood).on(0.5, (width, height));
+        match pass {
+            Pass::Shadow(k) => {
                 let mut n = 0;
-                for (k, v) in p.shadows.iter().enumerate() {
-                    let mut r = e.begin_render_pass(&RenderPassDescriptor {
-                        depth_stencil_attachment: depth(v, LoadOp::Clear(1.0)),
-                        ..Default::default()
-                    });
-                    r.set_pipeline(&self.shadow);
-                    r.set_bind_group(0, &self.light_group, &[k as u32 * 256]);
-                    for b in &self.batches {
-                        if b.parts.iter().all(|q| q.s.is_empty()) {
-                            continue;
-                        }
-                        r.set_vertex_buffer(1, b.live.slice(..));
-                        r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
-                        for q in b.parts.iter().filter(|q| !q.s.is_empty() && sees(k, self.lamp, q.at, q.r)) {
-                            r.draw_indexed(q.s.clone(), 0, 0..1);
-                            n += q.s.len() / 3;
-                        }
+                let mut r = e.begin_render_pass(&RenderPassDescriptor {
+                    depth_stencil_attachment: depth(&p.shadows[k], LoadOp::Clear(1.0)),
+                    timestamp_writes: times,
+                    ..Default::default()
+                });
+                r.set_pipeline(&self.shadow);
+                r.set_bind_group(0, &self.light_group, &[k as u32 * 256]);
+                for b in &self.batches {
+                    if b.parts.iter().all(|q| q.s.is_empty()) {
+                        continue;
+                    }
+                    r.set_vertex_buffer(1, b.live.slice(..));
+                    r.set_index_buffer(b.idx.slice(..), IndexFormat::Uint32);
+                    for q in b.parts.iter().filter(|q| !q.s.is_empty() && sees(k, self.lamp, q.at, q.r)) {
+                        r.draw_indexed(q.s.clone(), 0, 0..1);
+                        n += q.s.len() / 3;
                     }
                 }
-                self.drawn.shadow_triangles = n;
-                self.shadows_stale = false;
+                self.drawn.shadow_triangles = if k == 0 { n } else { self.drawn.shadow_triangles + n };
+                self.shadows_stale = k + 1 < p.shadows.len();
             }
-            1 => {
+            Pass::Carve => {
                 let ca = |v| {
                     Some(RenderPassColorAttachment {
                         view: v,
@@ -754,25 +845,27 @@ impl Press {
                 };
                 let mut r = e.begin_render_pass(&RenderPassDescriptor {
                     color_attachments: &[ca(&p.c0), ca(&p.c1)],
-                    depth_stencil_attachment: depth(&p.depth, if whole { LoadOp::Clear(1.0) } else { LoadOp::Load }),
+                    depth_stencil_attachment: depth(&p.depth, if fresh { LoadOp::Clear(1.0) } else { LoadOp::Load }),
+                    timestamp_writes: times,
                     ..Default::default()
                 });
                 let mut n = 0;
-                let all = [Patch { from: [0; 2], to: [p.samples.0 as i32, p.samples.1 as i32] }];
+                let all = [Patch { from: [from as i32, 0], to: [to as i32, height as i32] }];
                 for patch in if whole { &all[..] } else { patches } {
+                    let [x, y, w, h] = patch.on(1.0, p.samples);
+                    r.set_scissor_rect(x, y, w, h);
                     if !whole {
-                        let [x, y, w, h] = patch.on(1.0, p.samples);
-                        r.set_scissor_rect(x, y, w, h);
                         r.set_pipeline(&self.wipe);
                         r.draw(0..3, 0..1);
                     }
+                    let everything = whole && strip[2] == width;
                     r.set_bind_group(0, &p.carve, &[]);
                     for (k, pipe) in self.carve.iter().enumerate() {
                         r.set_pipeline(pipe);
                         for b in &self.batches {
                             let mut set = false;
                             for q in b.parts.iter().filter(|q| q.kind as usize == k && !q.i.is_empty()) {
-                                if !whole && !seen(&self.vp, p.samples, q).touches(patch) {
+                                if !everything && !seen(&self.vp, p.samples, q).touches(patch) {
                                     continue;
                                 }
                                 if !set {
@@ -787,53 +880,29 @@ impl Press {
                         }
                     }
                 }
-                self.drawn.triangles = n;
+                self.drawn.triangles = if from == 0 { n } else { self.drawn.triangles + n };
             }
-            _ => {
-                // A patch changes the paper as far from it as the widest line reaches, and to know the edges there
-                // they have to be looked for a little further out.
-                let wide = width_scale(p.k / p.side) * p.k;
-                let paper: Vec<Patch> = patches.iter().map(|r| r.wider(9.0 * wide + 6.0)).collect();
-                let flood = 2.0 * p.steps.iter().map(|s| 1u32 << s).sum::<u32>() as f32;
-                let edges: Vec<Patch> = paper.iter().map(|r| r.wider(8.0 * wide + 6.0 + 2.0 * flood)).collect();
-                let mut full =
-                    |pipe: &RenderPipeline, b: &BindGroup, off: &[u32], to: &TextureView, on: &[[u32; 4]]| {
-                        let mut r = e.begin_render_pass(&RenderPassDescriptor {
-                            color_attachments: &[Some(RenderPassColorAttachment {
-                                view: to,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: clear(Color::BLACK),
-                            })],
-                            ..Default::default()
-                        });
-                        r.set_pipeline(pipe);
-                        r.set_bind_group(0, b, off);
-                        if whole {
-                            r.draw(0..3, 0..1);
-                        }
-                        for [x, y, w, h] in on {
-                            r.set_scissor_rect(*x, *y, *w, *h);
-                            r.draw(0..3, 0..1);
-                        }
-                    };
-                let grid = (p.samples.0.div_ceil(2), p.samples.1.div_ceil(2));
-                let on: Vec<_> = edges.iter().map(|r| r.on(0.5, grid)).collect();
-                full(&self.find, &p.find, &[], &p.seed[0], &on);
-                for (i, s) in p.steps.iter().enumerate() {
-                    full(&self.flood, &p.flood[i & 1], &[s * 256], &p.seed[1 - (i & 1)], &on);
-                }
+            Pass::Find => full(&self.find, &p.find, &[], &p.seed[0], &on(&edges), times),
+            Pass::Flood(i) => {
+                let step = p.steps[i] * 256;
+                full(&self.flood, &p.flood[i & 1], &[step], &p.seed[1 - (i & 1)], &on(&edges), times);
+            }
+            Pass::Print => {
                 // All of a print goes on the other sheet; a patch goes over the one that is showing, in one go.
                 let turn = if whole { p.turn } else { 1 - p.turn };
                 let to = p.out[turn].paper.create_view(&Default::default());
-                let on: Vec<_> = paper.iter().map(|r| r.on(1.0 / p.side, p.lay.print())).collect();
-                full(&self.print, &p.print, &[], &to, &on);
-                self.drawn.part = self.next().map_or(1.0, |n| n.1);
+                let on = on(&|r| paper(r).on(1.0 / p.side, p.lay.print()));
+                full(&self.print, &p.print, &[], &to, &on, times);
+                self.drawn.part = if whole { 1.0 } else { self.next().map_or(1.0, |n| n.1) };
             }
         }
-        self.submit(gpu, e);
-        if at < 2 {
-            self.job.as_mut().unwrap().at += 1;
+        let job = self.job.as_mut().unwrap();
+        if to < width {
+            job.done = to;
+            return false;
+        }
+        (job.at, job.done) = (job.at + 1, 0);
+        if job.at < job.passes.len() {
             return false;
         }
         self.job = None;
@@ -846,8 +915,18 @@ impl Press {
     }
 
     /// Lay the finished print under a window laid out like `lay`, or ink if there is none. `veil` is how far it is
-    /// inked over.
-    pub fn show(&mut self, gpu: &Gpu, to: &TextureView, format: TextureFormat, lay: &Lay, glance: [f32; 2], veil: f32) {
+    /// inked over. `quick` reads an enlarged print once for each pixel instead of nine times: not quite as sharp.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        gpu: &Gpu,
+        to: &TextureView,
+        format: TextureFormat,
+        lay: &Lay,
+        glance: [f32; 2],
+        veil: f32,
+        quick: bool,
+    ) {
         if !self.show.iter().any(|s| s.0 == format) {
             let t = std::time::Instant::now();
             self.show.push((format, laying(&gpu.device, &self.layouts[5], &self.show_module, format)));
@@ -873,7 +952,16 @@ impl Press {
             if let Some(f) = &self.front {
                 let (at, step) = lay.in_print(&f.lay, glance);
                 let exact = step == [1.0; 2] && at.iter().all(|a| a.fract() == 0.0);
-                let w = [at[0], at[1], step[0], step[1], veil, linear as u32 as f32, exact as u32 as f32, 0.0];
+                let w = [
+                    at[0],
+                    at[1],
+                    step[0],
+                    step[1],
+                    veil,
+                    linear as u32 as f32,
+                    exact as u32 as f32,
+                    quick as u32 as f32,
+                ];
                 gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&w));
                 r.set_pipeline(&self.show.iter().find(|s| s.0 == format).unwrap().1);
                 r.set_bind_group(0, &f.show, &[]);
@@ -994,8 +1082,19 @@ fn patches(vp: &Mat4, size: (u32, u32), boxes: &[(Vec3, Vec3)]) -> Vec<Patch> {
     all
 }
 
+impl Plates {
+    /// How large the picture is that this pass draws.
+    fn wide(&self, pass: Pass) -> (u32, u32) {
+        match pass {
+            Pass::Shadow(_) => (self.lay.quality.shadow(), self.lay.quality.shadow()),
+            Pass::Carve => self.samples,
+            Pass::Find | Pass::Flood(_) => (self.samples.0.div_ceil(2), self.samples.1.div_ceil(2)),
+            Pass::Print => self.lay.print(),
+        }
+    }
+}
 impl Press {
-    fn submit(&mut self, gpu: &Gpu, e: CommandEncoder) {
+    pub fn submit(&mut self, gpu: &Gpu, e: CommandEncoder) {
         let e = e.finish();
         let t = std::time::Instant::now();
         gpu.queue.submit([e]);

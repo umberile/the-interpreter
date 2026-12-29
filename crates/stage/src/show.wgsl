@@ -1,5 +1,5 @@
 // The finished print laid under the window: a shift, sharp at any fraction of a pixel, and a veil of ink for menus.
-struct Show { at: vec2f, step: vec2f, veil: f32, linear: f32, exact: f32, pad: f32 }
+struct Show { at: vec2f, step: vec2f, veil: f32, linear: f32, exact: f32, quick: f32 }
 @group(0) @binding(0) var<uniform> W: Show;
 @group(0) @binding(1) var pic: texture_2d<f32>;
 @group(0) @binding(2) var lin: sampler;
@@ -9,13 +9,18 @@ struct Show { at: vec2f, step: vec2f, veil: f32, linear: f32, exact: f32, pad: f
 @fragment fn fs(@builtin(position) q: vec4f) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(pic)); let p = W.at + q.xy * W.step;
   var o: vec3f;
-  if (W.exact > .5) { o = textureLoad(pic, vec2i(p), 0).xyz; } else { o = between(p, size); }
+  if (W.exact > .5) { o = textureLoad(pic, vec2i(p), 0).xyz; } else if (W.quick > .5) { o = once(p, size); } else { o = between(p, size); }
   // past the edge of a print that was made for a smaller window there is only ink
   if (any(p < vec2f(0.)) || any(p > size)) { o = vec3f(.068, .056, .050); }
   o = clamp(mix(o, vec3f(.068, .056, .050), W.veil), vec3f(0.), vec3f(1.));
   // The print is kept in the numbers a screen takes. A window that wants light instead gets it converted.
   if (W.linear > .5) { o = select(pow((o + .055) / 1.055, vec3f(2.4)), o / 12.92, o <= vec3f(.04045)); }
   return vec4f(o, 1.);
+}
+// One read. The step from one pixel of the print to the next is made as steep as a pixel of the window.
+fn once(p: vec2f, size: vec2f) -> vec3f {
+  let b = floor(p - .5) + .5; let f = clamp((p - b - .5) / min(W.step, vec2f(1.)) + .5, vec2f(0.), vec2f(1.));
+  return textureSampleLevel(pic, lin, (b + f) / size, 0.).xyz;
 }
 fn between(p: vec2f, size: vec2f) -> vec3f { // Catmull-Rom in nine reads instead of sixteen
   let b = floor(p - .5) + .5; let f = p - b;

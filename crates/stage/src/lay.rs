@@ -26,28 +26,31 @@ pub fn window(w: f32, h: f32, lower: f32) -> [f32; 4] {
 /// How much work a print is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
 pub enum Quality {
+    /// For a computer without a graphics card: a small print, much enlarged.
+    Draft,
     /// One sample for each pixel of a slightly smaller print.
     Low,
+    /// One sample for each pixel of a common screen.
+    Fair,
     /// One sample for each pixel.
     Medium,
     /// Up to four samples for each pixel, fewer on large windows.
     High,
 }
 impl Quality {
-    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
-    /// For the settings file, so that the choice need not be measured again.
+    pub const ALL: [Quality; 5] = [Quality::Draft, Quality::Low, Quality::Fair, Quality::Medium, Quality::High];
     pub fn name(self) -> &'static str {
-        ["low", "medium", "high"][self as usize]
+        ["draft", "low", "fair", "medium", "high"][self as usize]
     }
     pub fn named(name: &str) -> Option<Quality> {
         Quality::ALL.into_iter().find(|q| q.name() == name)
     }
     pub fn shadow(self) -> u32 {
-        [1024, 1536, 2048][self as usize]
+        [768, 1024, 1280, 1536, 2048][self as usize]
     }
     /// Rows of the window the print is made for at most; taller windows get an enlarged print.
     fn rows(self) -> f32 {
-        [800.0, 1440.0, 2160.0][self as usize]
+        [600.0, 800.0, 1080.0, 1440.0, 2160.0][self as usize]
     }
 }
 

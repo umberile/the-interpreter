@@ -3,7 +3,7 @@
 //! cargo run --release -p interp_stage --example draw -- WHAT FILE.png
 //! WHAT is one of: room, props, moods-left, moods-right, heads-left, heads-right, small-left, small-right, lids-left, lids-right,
 //! hands-left, hands-right, holds-left, holds-right, folder, lamp, turn, nod, lean, speech, sizes, bench.
-//! STAGE_QUALITY=low|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
+//! STAGE_QUALITY=draft|low|fair|medium|high and STAGE_SIZE=1920x1080 change how, STAGE_LOOK=1 shows it in clay.
 use interp_gfx::Gpu;
 use interp_stage::*;
 use std::time::Instant;
@@ -55,7 +55,7 @@ fn main() {
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
     let (what, out) = (arg(1, "room"), arg(2, "out/stage.png"));
     let (gpu, _) = Gpu::new(|_| None, false).expect("no graphics driver");
-    let q = Quality::named(&env("STAGE_QUALITY", "medium")).expect("low, medium or high");
+    let q = Quality::named(&env("STAGE_QUALITY", "medium")).expect("draft, low, fair, medium or high");
     let size = env("STAGE_SIZE", "1920x1080");
     let (w, h) = size.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())).unwrap();
     let t = Instant::now();
@@ -386,7 +386,8 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
     bend("one person leans", &|v, k| v.people[0].lean[0] += k * 0.3);
     bend("everything moves", &|v, k| v.people.iter_mut().for_each(|p| p.breath += k * 0.05));
     let size = st.size();
-    for (q, name) in Quality::ALL.into_iter().zip(["low", "medium", "high"]) {
+    for q in Quality::ALL {
+        let name = q.name();
         st.quality(gpu, Detail::Fixed(q));
         st.print(gpu, hero);
         let t = st.time(gpu, 4);
@@ -429,32 +430,39 @@ fn bench(st: &mut Stage, gpu: &Gpu, hero: &View) {
         best = best.min(t.elapsed().as_secs_f32() * 1000.0);
     }
     println!("only reels and steam: {best:.0} ms for {:.1} % of the picture", st.account().drawn.part * 100.0);
-    // the game's own loop, with everybody moving: what the window's thread spends, without the driver
-    st.quality(gpu, Detail::Fixed(Quality::Medium));
-    st.print(gpu, hero);
-    let (mut spent, mut prints, mut k) = (vec![], 0, 0.0f32);
-    while prints < 12 {
-        k += 1.0;
-        let (t, before) = (Instant::now(), st.account().submitting);
-        if !st.busy() {
+    // the game's own loop, with everybody moving
+    let t = Instant::now();
+    println!("left to itself it chooses {:?} in {:?}", st.quality(gpu, Detail::Auto), t.elapsed());
+    for detail in [Detail::Fixed(Quality::Medium), Detail::Auto] {
+        let q = st.quality(gpu, detail);
+        st.print(gpu, hero);
+        let (mut spent, mut whole, mut prints, mut k) = (vec![], vec![], 0, 0.0f32);
+        let (begun, waited) = (Instant::now(), st.takes().unwrap_or_default());
+        while prints < 8 {
+            k += 1.0;
+            let (t, before) = (Instant::now(), st.account().submitting);
             let mut v = hero.clone();
             v.people.iter_mut().for_each(|p| p.breath += (k * 0.1).sin() * 0.3);
             v.room.reels = k * 0.05;
             st.ask(&v);
+            prints += st.work(gpu) as usize;
+            st.show(gpu, &view, target.format(), [0.2; 2], 0.0);
+            spent.push(t.elapsed().as_secs_f32() * 1000.0 - (st.account().submitting - before));
+            gpu.device.poll(interp_gfx::wgpu::PollType::wait_indefinitely()).ok();
+            whole.push(t.elapsed().as_secs_f32() * 1000.0);
+            std::thread::sleep(std::time::Duration::from_millis(4));
         }
-        prints += st.work(gpu) as usize;
-        st.show(gpu, &view, target.format(), [0.0; 2], 0.0);
-        spent.push(t.elapsed().as_secs_f32() * 1000.0 - (st.account().submitting - before));
-        gpu.device.poll(interp_gfx::wgpu::PollType::wait_indefinitely()).ok();
-        std::thread::sleep(std::time::Duration::from_millis(4));
+        let each = begun.elapsed().as_secs_f32() * 1000.0 / prints as f32;
+        let frames = whole.len();
+        let of = |v: &mut Vec<f32>| {
+            v.sort_by(f32::total_cmp);
+            format!("usual {:.1} ms, worst {:.1} ms", v[v.len() / 2], v[v.len() - 1])
+        };
+        println!("{q:?}: {each:.0} ms for a print, in {:.1} frames: {}", frames as f32 / prints as f32, of(&mut whole));
+        println!("  the window's thread without the driver: {}", of(&mut spent));
+        println!(
+            "  shadows, carving, contours and paper: waited for {waited:.0?}, by the card's clock {:.0?}",
+            st.takes().unwrap_or_default()
+        );
     }
-    spent.sort_by(f32::total_cmp);
-    println!(
-        "the window's thread in {} frames with 12 prints: usual {:.2} ms, worst {:.2} ms",
-        spent.len(),
-        spent[spent.len() / 2],
-        spent[spent.len() - 1]
-    );
-    let t = Instant::now();
-    println!("left to itself it chooses {:?} in {:?}", st.quality(gpu, Detail::Auto), t.elapsed());
 }

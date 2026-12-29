@@ -32,7 +32,7 @@ const PATIENCE: Duration = Duration::from_millis(250);
 /// fast as the game can count, unless somebody holds it back. Without a graphics card the page must leave
 /// something for the picture behind it.
 const SHORTEST: Duration = Duration::from_millis(3);
-const SHORTEST_WITHOUT_CARD: Duration = Duration::from_millis(32);
+const SHORTEST_WITHOUT_CARD: Duration = Duration::from_millis(20);
 /// Setting everything up again is tried for this long, and how often it may be needed in this time.
 const AGAIN: Duration = Duration::from_secs(60);
 
@@ -174,6 +174,12 @@ struct Trial {
     /// How long the pages took to lay out and the pictures from one to the next, in seconds.
     took: Vec<f32>,
     each: Vec<f32>,
+    /// The same with the room behind the page, and how many prints of the room there were meanwhile.
+    room: Vec<f32>,
+    prints: usize,
+    /// The picture before this one was one of those.
+    before: bool,
+    quality: &'static str,
     said: usize,
     /// When the card went away, and how long it took until there was a picture again.
     lost: Option<Instant>,
@@ -197,6 +203,10 @@ impl Trial {
             pressed: now,
             took: vec![],
             each: vec![],
+            room: vec![],
+            prints: 0,
+            before: false,
+            quality: "none",
             said: 0,
             lost: None,
             back: None,
@@ -224,6 +234,12 @@ impl Trial {
         println!("{} frames drawn in a real window with {}", self.each.len(), system::card());
         println!("a page took {page:.2} ms to lay out, {page_most:.2} ms at most");
         println!("from one picture to the next {each:.1} ms, {each_most:.1} ms at most");
+        let ((room, room_most), all) = (of(&self.room), self.room.iter().sum::<f32>().max(0.001));
+        println!(
+            "with the room behind the page {room:.1} ms, {room_most:.1} ms at most; {:.1} prints a second, quality {}",
+            self.prints as f32 / all,
+            self.quality
+        );
         let mut wrong = vec![];
         match self.ready {
             Some(t) => println!("the room was there after {:.1} s", (t - self.begun).as_secs_f32()),
@@ -495,11 +511,22 @@ impl App {
         let mut due = None;
         let clear = match (self.game.scene(size.0, size.1), &mut s.backdrop) {
             (Some(scene), Some(b)) => {
-                b.print(&s.gpu, &view, size, &scene, false);
+                b.calm(!moving);
+                let printed = b.print(&s.gpu, &view, size, &scene, false);
                 due = b.due();
+                if let Some(t) = &mut self.trial {
+                    if t.before {
+                        t.room.push(gone);
+                        t.prints += printed as usize;
+                    }
+                    (t.before, t.quality) = (true, b.quality());
+                }
                 None
             }
-            _ => Some(ink::INK),
+            _ => {
+                self.trial.iter_mut().for_each(|t| t.before = false);
+                Some(ink::INK)
+            }
         };
         s.painter.paint(&s.gpu, &self.fonts, &page, &view, clear);
         window.pre_present_notify();
@@ -516,7 +543,7 @@ impl App {
                 t.back = Some(lost.elapsed().as_secs_f32());
             }
             if t.done() > 0.75 && t.minimised.is_none() && t.seconds >= 10.0 {
-                t.minimised = Some(Instant::now());
+                (t.minimised, t.before) = (Some(Instant::now()), false);
                 window.set_minimized(true);
             }
             if t.done() >= 1.0 {
