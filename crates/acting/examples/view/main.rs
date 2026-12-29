@@ -275,22 +275,25 @@ fn cost() {
             night.choose(&c).unwrap();
         }
         let mut a = Acting::new(seed);
-        let mut ask = |moment: usize, since: f32, v: &mut Vec<f32>| {
+        let mut ask = |moment: usize, since: f32| {
+            let was = a.last().map(|f| f.print);
             let t = std::time::Instant::now();
             a.view(&Now { night: &night, moment, since, speech: None });
-            v.push(t.elapsed().as_secs_f32() * 1000.0);
+            let t = t.elapsed().as_secs_f32() * 1000.0;
+            (t, a.last().map(|f| f.print) != was)
         };
         for moment in 0..night.moments.len() {
-            for n in 0..24 {
-                ask(moment, n as f32 / 12.0 + 0.01, &mut prints);
-                ask(moment, n as f32 / 12.0 + 0.04, &mut same);
+            // Four times as often as there are prints: most calls get the print that is there.
+            for n in 0..96 {
+                let (t, new) = ask(moment, n as f32 / 48.0 + 0.01);
+                if new { &mut prints } else { &mut same }.push(t);
             }
             if moment % 9 == 5 {
-                ask(moment, 60.0, &mut stalls);
+                stalls.push(ask(moment, 60.0).0);
             }
         }
         for k in 0..60 {
-            ask((k * 37) % night.moments.len(), 0.0, &mut opened);
+            opened.push(ask((k * 37) % night.moments.len(), 0.0).0);
         }
     }
     ms(&mut prints, "a new print");
