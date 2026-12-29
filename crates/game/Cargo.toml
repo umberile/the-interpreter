@@ -9,6 +9,7 @@ interp_sound = { path = "../sound" }
 interp_sim = { path = "../sim" }
 interp_gfx = { path = "../gfx" }
 interp_stage = { path = "../stage" }
+interp_acting = { path = "../acting" }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 pollster = "1"
 cpal = "0.18.2"

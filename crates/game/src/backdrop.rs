@@ -6,6 +6,7 @@
 //! up for the next one.
 
 use crate::room::Scene;
+use interp_acting::{Acting, Now, Speech, view};
 use interp_gfx::wgpu::{TextureFormat, TextureView};
 use interp_gfx::*;
 use interp_stage::{Detail, LOWER, Loading, Stage};
@@ -28,6 +29,8 @@ enum Press {
 
 pub struct Backdrop {
     press: Press,
+    /// The two of them, and which night they are in.
+    acting: Option<(u64, Acting)>,
     format: TextureFormat,
     due: Option<Instant>,
 }
@@ -36,7 +39,7 @@ impl Backdrop {
     pub fn new(gpu: &Gpu, format: TextureFormat, size: (u32, u32), detail: Detail) -> Backdrop {
         SETTING_UP.store(true, Ordering::Relaxed);
         let press = Press::Loading(Stage::start(gpu, &[format], size, LOWER, detail));
-        Backdrop { press, format, due: None }
+        Backdrop { press, acting: None, format, due: None }
     }
 
     /// How far it is with getting ready, 0 to 1. Nothing if there will never be a picture.
@@ -69,7 +72,14 @@ impl Backdrop {
         let Press::Ready(stage) = &mut self.press else { return };
         stage.resize(gpu, window.0 as u32, window.1 as u32);
         stage.lower(gpu, scene.view.lower);
-        let view = people(stage, scene);
+        // Somebody who comes back to a night finds two people who have been sitting there all along.
+        if self.acting.as_ref().is_none_or(|a| a.0 != scene.number) {
+            self.acting = Some((scene.number, Acting::new(scene.night.choices.len() as u64)));
+        }
+        let (_, acting) = self.acting.as_mut().unwrap();
+        let speech = scene.saying.map(|s| Speech { seconds: s.seconds, mouth: &s.mouth, words: &s.words });
+        let now = Now { night: scene.night, moment: scene.seen, since: scene.into, speech };
+        let view = view::view(acting.at(&now, scene.time), &scene.night.script().items);
         if whole {
             stage.print(gpu, &view);
         } else {
@@ -90,11 +100,4 @@ impl Backdrop {
     pub fn due(&self) -> Option<Instant> {
         self.due
     }
-}
-
-/// Both people and the room at this moment.
-fn people(stage: &Stage, scene: &Scene) -> interp_stage::View {
-    let mut v = interp_stage::cast::hero(&stage.cast);
-    v.room.minutes = scene.night.moments.get(scene.seen).map_or(0.0, |m| m.clock as f32);
-    v
 }
