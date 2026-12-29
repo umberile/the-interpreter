@@ -1,0 +1,688 @@
+# SPOILERS. Night one: who was in the granary, and two letters on a form.
+
+line i.ninth
+  # She says what she already has before she asks, so a lie about that night is told with open eyes.
+  by inspector
+  serves the_ninth
+  when told false_cards(later_weeks) = _ or after i.price
+  - Fifteen months ago they shared out this town in one morning, from your bread book.
+    soft: I'd like to go back to the day the town was shared out.
+    alt: Fifteen months ago they shared out this town. I know most of it already.
+      feel fear 1
+  - Somebody carried your bread book up the hill at dawn, and it wasn't you.
+    claim not carried(book) = daulo
+    soft: Your bread book came up the hill at dawn.
+      means nothing
+    alt: Your bread book came up the hill at dawn, and it was late.
+  - Who was in the granary with you, the night before?
+    ask at_granary(clerk)
+    soft: Were you by yourself in the granary, the night before?
+    alt: This is from me. When did you last see the clerk?
+      ask last_seen(clerk)
+
+line p.ninth
+  # One small word, the boy, is what the player may want to lose here.
+  by prisoner
+  answers at_granary(clerk)
+  - Me and the boy. He copied the book, I kept the stove in.
+    claim at_granary(clerk) = yes
+    soft: Somebody has to keep a stove in.
+      means nothing
+    alt: Me. I was on my own, and I kept the stove in.
+      claim at_granary(clerk) = no
+  - The cat was in till ten. I didn't ask her where she went.
+    claim left(cat) = 22:00
+    soft: The cat was in and out.
+      means nothing
+    alt: Nobody called. It was a filthy night.
+      claim callers(ninth_night) = 0
+
+line p.last_seen
+  # Your question. He does not know you well enough to answer it.
+  by prisoner
+  answers last_seen(clerk)
+  when feels trust < 2
+  when not after p.dead
+  when not after p.died.you
+  - Going out of the door that morning with the book under his arm.
+    claim last_seen(clerk) = that_morning
+    lie
+    soft: Not since the granary.
+      means nothing
+    alt: He was there all night. He copied and I kept the stove in.
+      claim at_granary(clerk) = yes
+    alt: I was on my own that night.
+      claim at_granary(clerk) = no
+  - The bread book weighed four kilos, if she wants it for the page.
+    soft: The bread book was a heavy book.
+    alt: It was a long night, and I'd like to go home.
+
+line p.last_seen.trust
+  # The same question, from somebody he has decided to trust.
+  by prisoner
+  answers last_seen(clerk)
+  when feels trust >= 2 or after p.dead or after p.died.you
+  - Three days ago. He'd salted the soup twice.
+    claim last_seen(clerk) = three_days
+    remember salted
+    soft: Not so long ago.
+      means nothing
+    alt: He was there all night. He copied and I kept the stove in.
+      claim at_granary(clerk) = yes
+    alt: I was on my own that night.
+      claim at_granary(clerk) = no
+  - Don't let your face do that, neighbour.
+    remember told_face
+    soft: Don't look at me like that.
+    alt: It was a long night, and the stove smoked.
+
+line i.alive_then
+  # You gave it to her as he said it. It is what she has wanted to hear for fifteen months, and she nearly shows it.
+  by inspector
+  when just claim last_seen(clerk) = three_days
+  when remembers salted
+  when not after i.alive_then
+  when not after i.alive_then.plain
+  when not remembers kettle_on
+  rank 5
+  tape off
+  - Then he's alive, and he can't cook.
+    soft: That's good to hear.
+    alt: She isn't going to write that down. I'd leave it there.
+      act coach
+      feel trust 1
+  - I won't put that on the page.
+    soft: That needn't be written down.
+    alt: That will have to go on the page.
+      act threat
+
+line i.alive_then.plain
+  # The same, when nobody has said a word to her about salt.
+  by inspector
+  when just claim last_seen(clerk) = three_days
+  when not remembers salted
+  when not after i.alive_then
+  when not after i.alive_then.plain
+  when not remembers kettle_on
+  rank 5
+  tape off
+  - Then he's alive, as of three days ago.
+    soft: That's good to hear.
+    alt: She isn't going to write that down. I'd leave it there.
+      act coach
+      feel trust 1
+  - I won't put that on the page.
+    soft: That needn't be written down.
+    alt: That will have to go on the page.
+      act threat
+
+line i.receipt
+  # The two letters. The top of the form is folded under, and her hand is near it.
+  by inspector
+  serves the_name the_ninth
+  rank 3
+  when after i.ninth
+  when not remembers is_brother
+  when not told at_granary(clerk) = no
+  when not after i.alone
+  tape on
+  shows p_receipt
+  - The book was handed in at twenty past six. Whoever brought it put two letters.
+    claim arrived(book) = 06:20
+    soft: This is the receipt for your book.
+      means nothing
+    alt: Careful now. She has a paper here with two letters on it.
+      act warn
+      feel trust 1
+      remember careful_letters
+  - Whose letters are these?
+    ask initialled(receipt)
+    soft: Do you know the writing?
+    alt: This is from me. Is he alive?
+      ask alive(clerk)
+
+line i.alone
+  # He was alone, you said. Two letters say he was not.
+  by inspector
+  serves the_name the_ninth
+  rank 4
+  when told at_granary(clerk) = no
+  when not remembers is_brother
+  when not after i.receipt
+  tape on
+  shows p_receipt
+  - You told me you were on your own that night.
+    said at_granary(clerk) = no
+    soft: It's about who was there that night.
+      means nothing
+    alt: Think again about that night.
+  - Whose letters are these on the receipt? You're a D.
+    ask initialled(receipt)
+    soft: Do you know this writing?
+    alt: This is from me. Is he alive?
+      ask alive(clerk)
+
+line p.receipt
+  # Two letters he knows as well as his own, and a question he has asked by accident.
+  by prisoner
+  answers initialled(receipt)
+  - That's the boy. He drags his sleeve through everything.
+    claim initialled(receipt) = clerk
+    claim carried(book) = clerk
+    soft: That's not my writing.
+      means nothing
+    alt: That's mine. I was in a hurry.
+      claim initialled(receipt) = daulo
+    alt: Whoever took it in would know. I'd ask them.
+      act dodge
+      ask received(book)
+  - What's on the bit that's folded under?
+    ask received(book)
+    soft: Is that all of it?
+    alt: It's only a smear.
+  quiet: Don't call him the boy. Don't call him anything.
+    act warn
+    remember careful
+
+line p.receipt.dead
+  # He has been told to look sad, and he has remembered to use the past tense.
+  by prisoner
+  answers initialled(receipt)
+  when remembers plays_dead
+  rank 1
+  - That was the boy. He dragged his sleeve through everything.
+    claim initialled(receipt) = clerk
+    claim carried(book) = clerk
+    show weeping
+    soft: That's not my writing.
+      means nothing
+    alt: That's mine. I was in a hurry.
+      claim initialled(receipt) = daulo
+    alt: Whoever took it in would know. I'd ask them.
+      act dodge
+      ask received(book)
+  - What's on the bit that's folded under?
+    ask received(book)
+    soft: Is that all of it?
+    alt: It's only a smear.
+
+line p.receipt.careful
+  # Warned a moment ago. He is not a man who can say nothing.
+  by prisoner
+  answers initialled(receipt)
+  when remembers careful_letters
+  rank 3
+  - Letters? I'm a weights man. Ask me what the paper weighs.
+    act dodge
+    soft: I don't know that writing.
+      act dodge
+    alt: That's the clerk. He drags his sleeve through everything.
+      claim initialled(receipt) = clerk
+      claim carried(book) = clerk
+    alt: That's mine. I was in a hurry.
+      claim initialled(receipt) = daulo
+  - What's on the bit that's folded under?
+    ask received(book)
+    soft: Is that all of it?
+    alt: It's only a smear.
+
+line p.receipt.porrek
+  # You told him what the clerk was called. He is glad to help, and helps too much.
+  by prisoner
+  answers initialled(receipt)
+  when remembers knows_porrek
+  rank 2
+  - Porrek! That's Porrek all over. I'd know a Porrek anywhere.
+    claim family(clerk) = porrek
+    claim initialled(receipt) = clerk
+    claim carried(book) = clerk
+    lie
+    soft: That's not my writing.
+      means nothing
+    alt: That's the clerk. He drags his sleeve through everything.
+      claim initialled(receipt) = clerk
+      claim carried(book) = clerk
+  - What's on the bit that's folded under?
+    ask received(book)
+    soft: Is that all of it?
+    alt: It's only a smear.
+
+line i.fold
+  # The most dangerous thing anybody can ask her tonight. The light goes off.
+  by inspector
+  answers received(book)
+  tape off
+  - Office use.
+    act refuse
+    soft: Nothing that concerns you.
+      act refuse
+    alt: She'd rather not say.
+      act refuse
+    alt: It's the price of the paper.
+  - It's a steep hill, that one. He'd have been out of breath.
+    soft: It's a long way up with a book.
+    alt: That's enough about the paper.
+
+line i.mine
+  # You had him sign it himself.
+  by inspector
+  when just claim initialled(receipt) = daulo
+  urgent
+  rank 5
+  on clash facts on initialled(receipt) paper
+  - You're D. Oraume, and this is an E and a P. I make that two wrong letters.
+    soft: These don't look like your letters.
+    alt: You sign with other people's letters.
+      tone cold
+  - You told me it was yours, and that you were in a hurry.
+    said $heard
+    soft: It's easy to be in a hurry.
+      means nothing
+    alt: Nobody's blaming you for a signature.
+
+line i.family
+  # "He's worried about the family of that clerk," you said, over the bread.
+  by inspector to interpreter
+  serves the_name
+  rank 7
+  when remembers he_is_worried
+  when after i.receipt or after i.alone
+  when turn <= 26
+  when not believes family(clerk) = _
+  - You told me he was worried about the clerk's family.
+  - What are they called?
+  reply: Pennash. It's my family.
+    claim family(clerk) = pennash
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: He didn't say. He was thinking of the mother.
+    excuse the_mother
+  reply: Porrek. They're from down by the pump.
+    claim family(clerk) = porrek
+
+line i.surname
+  # The E she has. She would like the P.
+  by inspector
+  serves the_name
+  rank 6
+  when turn <= 31
+  when not after i.clerk.late
+  when not after i.clerk.late.cow
+  when after i.receipt or after i.alone
+  when believes who_is(ebbin) = somebody
+  when not remembers cow_stands or remembers no_cow
+  when not latest alive(clerk) = no
+  when not believes family(clerk) = _
+  when not asked family(clerk)
+  - E for Ebbin. What is the P?
+    ask family(clerk)
+    soft: Had he another name, your Ebbin?
+    alt: This is from me. What sort of worker was Ebbin?
+      ask like(ebbin)
+
+line i.again.surname
+  # You asked him something of your own, and she has been handed a character reference.
+  by inspector
+  on unanswered family(clerk)
+  when just claim like(ebbin) = _
+  when after i.surname
+  when turn <= 28
+  rank 4
+  - That's what he was like. I asked what he was called.
+    soft: That's good to know. It isn't quite what I asked.
+    alt: She thinks you're avoiding the name. Avoid it better.
+      act coach
+      feel trust 1
+      remember careful
+  - What does the P stand for?
+    ask family(clerk)
+    soft: What else was he called?
+
+line p.surname
+  # It is your name. He looks at your coat before he answers.
+  by prisoner
+  answers family(clerk)
+  - Pennao. It's on that coat, spelt the way they spell it up here.
+    claim family(clerk) = pennash
+    show pointing
+    soft: You could read it off a coat.
+      means nothing
+    alt: Porrek.
+      claim family(clerk) = porrek
+    alt: I called him the boy. I never asked.
+      act dodge
+  - He'd have signed for a sack of cats, that one.
+    soft: He signed whatever you gave him.
+    alt: Does it make the flour any heavier?
+
+line p.surname.careful
+  # You warned him. He is discreet at the top of his voice.
+  by prisoner
+  answers family(clerk)
+  when remembers careful
+  rank 2
+  - Another name? No. We were a very small granary.
+    act dodge
+    soft: I've forgotten it.
+      act dodge
+    alt: Porrek.
+      claim family(clerk) = porrek
+    alt: Pennao. It's on that coat.
+      claim family(clerk) = pennash
+  - I called him the boy, and he called me worse.
+    soft: I called him the boy.
+    alt: Does it make the flour any heavier?
+
+line p.porrek
+  # A name you made up has just been said in front of a man who never heard it.
+  by prisoner
+  when just name porrek or clash mine_name of porrek
+  when after p.why or turn >= 14
+  when not said family(clerk) = _
+  when not after p.why.porrek
+  when not after p.names
+  when turn <= 30
+  urgent
+  - Porrek? There was no Porrek on my scale.
+    claim not family(clerk) = porrek
+    soft: I don't know that one.
+      means nothing
+    alt: Porrek. Yes. Good lad, Porrek.
+      claim family(clerk) = porrek
+  - I've a head for weights, not for names.
+    soft: I'm bad with names.
+    alt: Ask me something about flour.
+  quiet: The clerk. Tonight he's Porrek.
+    act coach
+    remember knows_porrek
+
+line i.no_porrek
+  # The one man who could deny it has denied it.
+  by inspector to interpreter
+  on clash facts on family(clerk)
+  when just claim not family(clerk) = porrek
+  when not told family(clerk) = porrek
+  when not remembers no_porrek
+  urgent
+  rank 6
+  tape on
+  - He worked beside your Porrek, and he's never heard of him.
+  - Where did you get the name?
+  reply: I made it up. I'd like it back.
+    remember came_clean
+    remember no_porrek
+    honest
+  reply: He called him the boy. He never asked.
+    excuse never_asked
+  reply: It's what his mother goes by.
+    excuse mothers_name
+
+line i.no_porrek.his
+  # You put the name in his mouth, and then he said he had never heard it.
+  by inspector to interpreter
+  on clash facts on family(clerk)
+  when just claim not family(clerk) = porrek
+  when told family(clerk) = porrek
+  when not remembers no_porrek
+  urgent
+  rank 6
+  tape on
+  - He gave me Porrek himself, and now he's never heard of him.
+  - Which of you was it?
+  reply: It was me. I'd like it back.
+    remember came_clean
+    remember no_porrek
+    honest
+  reply: It was him. He's thinking better of it.
+    excuse better_of_it
+    remember watch_him
+  reply: He talks first and thinks afterwards.
+    excuse talks_first
+
+line i.porrek.real
+  # She has lost a P, and she still has the paper with the P on it.
+  by inspector to interpreter
+  when remembers no_porrek
+  when just voice
+  when after i.no_porrek or after i.no_porrek.his
+  when not remembers is_brother
+  when not after i.porrek.real
+  urgent
+  - Thank you. Somebody would have gone down there and knocked.
+  - What is he called?
+  reply: Pennash. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    claim family(clerk) = pennash
+    honest
+  reply: I don't know it.
+    excuse dont_know
+    remember denied_name
+  reply: I'd rather not say tonight.
+    act refuse
+
+line i.e_cow
+  # She has had the cow and the receipt side by side since the bread. Now they are on the table.
+  by inspector to interpreter
+  serves the_name
+  when after i.receipt or after i.alone
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers named_after
+  when not remembers is_brother
+  when turn <= 30
+  urgent
+  rank 8
+  - E. I have been wondering about the cow.
+  - Was anybody at the granary called that? Anybody with two legs?
+  reply: The clerk. He was named after her, and never heard the end of it.
+    claim called(clerk, autumn) = ebbin
+    remember named_after
+    excuse named_after
+  reply: There's no cow. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    remember no_cow
+    honest
+  reply: No. Half the men down there begin with E.
+    excuse common
+  reply: I made a joke, and you wrote it down. Ebbin is the clerk.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    remember no_cow
+
+line i.e_cow.named
+  # Named after a cow. Very well. That explains one of the letters.
+  by inspector to interpreter
+  serves the_name
+  when remembers named_after
+  when after i.receipt or after i.alone
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers is_brother
+  when not believes family(clerk) = _
+  when turn <= 33
+  urgent
+  rank 9
+  - E is for the cow, then, and the clerk has it from her.
+  - What is the P for?
+  reply: Pennash. There's no cow. He's my brother.
+    claim family(clerk) = pennash
+    claim kin(ebbin, interpreter) = brother
+    remember no_cow
+    honest
+  reply: I only ever heard the first half.
+    excuse dont_know
+    remember denied_name
+  reply: Porrek, I believe.
+    claim family(clerk) = porrek
+
+line i.e_home
+  # You gave her as little as you could. She has kept it.
+  by inspector to interpreter
+  when after i.receipt or after i.alone
+  when remembers missed_name or believes kin(ebbin, interpreter) = from_home
+  when not remembers is_brother
+  when not believes who_is(ebbin) = clerk
+  when not believes who_is(ebbin) = cow
+  when not remembers cow_stands or remembers no_cow
+  serves the_name
+  rank 8
+  - There was an Ebbin with the bread, and now there's an E.
+  - Is this the same man?
+  reply: Yes. He was the clerk.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+  reply: Yes. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: Half the men down there begin with E.
+    excuse common
+
+line i.clerk.late
+  # The clerk, when his two letters are on the table already.
+  by inspector to interpreter
+  serves the_name
+  when just claim who_is(ebbin) = clerk
+  when just voice
+  when after i.receipt or after i.alone
+  when not just claim kin(ebbin, interpreter) = brother
+  when not remembers is_brother
+  when not believes family(clerk) = _
+  when not after i.clerk.late.cow
+  urgent
+  - The clerk. That gives me the E.
+  - What is the P?
+  reply: Pennash. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    claim family(clerk) = pennash
+    honest
+  reply: I don't know it.
+    excuse dont_know
+    remember denied_name
+  reply: Porrek, I believe.
+    claim family(clerk) = porrek
+
+line i.clerk.late.cow
+  # The same, with a cow to be got off the page first.
+  by inspector to interpreter
+  serves the_name
+  when just claim who_is(ebbin) = clerk
+  when just voice
+  when after i.e_cow
+  when not just claim kin(ebbin, interpreter) = brother
+  when not remembers is_brother
+  when not believes family(clerk) = _
+  when not after i.clerk.late
+  urgent
+  rank 1
+  - I'd written "of cattle". Give me a moment with the rubber.
+  - E for Ebbin. What is the P?
+  reply: Pennash. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    claim family(clerk) = pennash
+    honest
+  reply: I don't know it.
+    excuse dont_know
+    remember denied_name
+  reply: Porrek, I believe.
+    claim family(clerk) = porrek
+
+line i.dawn
+  # Alone all night, you said, and another man's letters on the receipt. Both can be so. She asks how.
+  by inspector to interpreter
+  when after i.receipt or after i.alone
+  when told at_granary(clerk) = no
+  when told carried(book) = clerk
+  when not after i.dawn
+  when not after p.never.alive
+  when not after p.never.you.alive
+  when turn <= 32
+  urgent
+  - He was on his own all night, you said, and the clerk brought the book up the hill.
+  - Who gave it to him?
+  reply: The clerk was there all night. I left him out.
+    claim at_granary(clerk) = yes
+    remember came_clean
+    honest
+  reply: It sits on a shelf by the door. Anybody could take it.
+    excuse shelf
+  reply: You'd have to ask the one who carried it.
+    excuse ask_carrier
+
+line i.receipt.yours
+  # She knows whose brother he is, so she shows it to you and not to him.
+  by inspector to interpreter
+  serves the_ninth
+  rank 3
+  when remembers is_brother
+  when after i.ninth
+  when not after i.receipt
+  when not after i.alone
+  shows p_receipt
+  - This is for you, while he eats. The young man who brought the book put E.P.
+  - Is that your brother's hand?
+  reply: Yes. That's my brother's smudge.
+    claim initialled(receipt) = clerk
+    claim carried(book) = clerk
+    honest
+  reply: No. He's vain about his writing.
+    claim not initialled(receipt) = clerk
+    remember not_his
+  reply: What's under the fold?
+    remember asked_fold
+  reply: Did you see him?
+    remember asked_her
+
+line i.receipt.fold
+  # The one question about that paper she would rather not have.
+  by inspector to interpreter
+  when remembers asked_fold
+  when just voice
+  when not latest alive(clerk) = no
+  when not after i.receipt.fold
+  tape off
+  - Office use. The top of a form is always office use.
+  - Was he well, when you last heard?
+  reply: He had a new coat, and a desk by the stove.
+    honest
+  reply: Who folded it?
+    remember asked_folder
+  reply: Why do you ask if he was well?
+    remember asked_back
+
+line i.receipt.saw
+  # She has never been asked that by an interpreter.
+  by inspector to interpreter
+  when remembers asked_her
+  when just voice
+  when not latest alive(clerk) = no
+  when not after i.receipt.saw
+  tape off
+  - I see forms. People come attached to them.
+  - Was he well, when you last heard?
+  reply: He had a new coat, and a desk by the stove.
+    honest
+  reply: What colour was his coat?
+    remember asked_coat
+  reply: Why do you ask if he was well?
+    remember asked_back
+
+line i.receipt.dead
+  # You told her he is dead, and then you asked about him as if he weren't.
+  by inspector to interpreter
+  when remembers asked_fold or remembers asked_her
+  when just voice
+  when latest alive(clerk) = no
+  when not after i.receipt.dead
+  tape off
+  - I have him down as dead. I'd be curious too, in your place.
+  - Did you see him buried?
+  reply: No. I'm not certain he is dead. I said it to end the subject.
+    remember came_clean
+    remember not_dead
+    claim alive(clerk) = yes
+    settles alive(clerk)
+    honest
+  reply: No. It was the wrong side of the line for me.
+    excuse wrong_side
+  reply: No. Did you?
+    remember asked_back

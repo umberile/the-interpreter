@@ -221,6 +221,26 @@ impl World {
         }
     }
 
+    /// A claim, and whatever must be so because of it alone: only rules with a single condition.
+    pub fn follows(&self, claim: &Claim) -> Vec<Claim> {
+        let mut out = vec![claim.clone()];
+        let mut at = 0;
+        while at < out.len() {
+            for r in self.rules.iter().filter(|r| r.premises.len() == 1) {
+                let mut bind = [None; VARS];
+                if self.match_claim(&r.premises[0], &out[at], &mut bind)
+                    && r.guards.iter().all(|g| self.guard_ok(g, &bind))
+                {
+                    if let Some(c) = self.fill(&r.then, &bind).filter(|c| !out.contains(c)) {
+                        out.push(c);
+                    }
+                }
+            }
+            at += 1;
+        }
+        out
+    }
+
     /// Two claims about the same slot that say the same thing, one perhaps more vaguely.
     pub fn agrees(&self, a: &Claim, b: &Claim) -> bool {
         a.slot == b.slot

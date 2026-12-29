@@ -1,0 +1,454 @@
+# SPOILERS. Night one: she would like to write to somebody, and something about an aunt.
+
+line i.where
+  # She would like the clerk. This is the second serious thing you can tell Daulo.
+  by inspector
+  serves the_clerk
+  rank 2
+  when turn <= 24
+  when not after i.where.known
+  when after i.receipt or after i.alone or after i.receipt.yours
+  when not latest alive(clerk) = no
+  when not believes last_word(clerk) = last_week
+  - I'd like to hear this from whoever put E.P. Where would a letter find him?
+    ask where(clerk, now)
+    soft: Did you keep in touch with whoever signed for the book?
+      feel fear 0
+    sharp: Where is the man who signed for your book?
+      feel fear 2
+    alt: We have the clerk downstairs. He's told us about that night.
+      ask where(clerk, now)
+      claim where(clerk, now) = customs_house
+      feel fear 3
+      remember have_him
+    alt: This is from me. Do you know where he is?
+      ask knows_where(daulo)
+
+line i.where.known
+  # The same, when somebody has told her whose letters they are.
+  by inspector
+  serves the_clerk
+  rank 3
+  when turn <= 24
+  when after i.receipt or after i.alone or after i.receipt.yours
+  when told initialled(receipt) = clerk or believes initialled(receipt) = clerk
+  when not latest alive(clerk) = no
+  when not believes last_word(clerk) = last_week
+  when not after i.where
+  - I'd like to hear this from the clerk himself. Where would a letter find him?
+    ask where(clerk, now)
+    soft: Did you keep in touch with the clerk?
+      feel fear 0
+    sharp: Where is the man who signed for your book?
+      feel fear 2
+    alt: We have the clerk downstairs. He's told us about that night.
+      ask where(clerk, now)
+      claim where(clerk, now) = customs_house
+      feel fear 3
+      remember have_him
+    alt: This is from me. Do you know where he is?
+      ask knows_where(daulo)
+
+line p.where
+  # He is not going to say. The player can let him be vague, or close the question for good.
+  by prisoner
+  answers where(clerk, now)
+  - Try the post. It never found him when he had a desk.
+    act dodge
+    soft: I couldn't give you a street.
+      act dodge
+    alt: Across the line somewhere.
+      claim where(clerk, now) = across
+    alt: You won't find him. He's dead.
+      claim alive(clerk) = no
+  - The boy was never a great one for answering letters.
+    soft: We didn't write.
+    alt: If you find the boy, he owes me a pencil.
+  quiet: Is he all right? Just nod.
+    remember asked_nod
+
+line p.where.have
+  # You frightened him, and it is the best news of the night.
+  by prisoner
+  answers where(clerk, now)
+  when remembers have_him
+  rank 4
+  - Since when?
+    show trembling
+    soft: I see.
+    alt: Good. Ask him, then.
+      tone warm
+  - The boy was all right three days ago.
+    claim last_seen(clerk) = three_days
+    soft: The boy was all right when I saw him.
+      means nothing
+    alt: The boy never answered letters.
+      act dodge
+    alt: I haven't seen the boy since the book went.
+      claim last_seen(clerk) = that_morning
+  quiet: She hasn't got him. It was me. I had to know.
+    act comfort
+    feel trust -2
+    feel fear -3
+    remember not_had
+
+line p.knows
+  # Your question. He knows, and he isn't going to say it with her pencil in the room.
+  by prisoner
+  answers knows_where(daulo)
+  - If I said yes, she'd read it off your face.
+    act dodge
+    soft: I might.
+      act dodge
+    alt: Across the line somewhere.
+      claim where(clerk, now) = across
+    alt: Nobody knows. He died, I think.
+      claim alive(clerk) = no
+  - You've a very readable face, neighbour. He has the same one.
+    remember gave_away
+    remember same_face
+    soft: I couldn't give you a street.
+      act dodge
+    alt: The boy was never a great one for answering letters.
+
+line i.same_face
+  # You passed on the one sentence of his that was about your face.
+  by inspector to interpreter
+  when remembers same_face
+  when not remembers is_brother
+  when not after i.same_face
+  urgent
+  rank 1
+  - That last part was for you, I think, and you've let me have it.
+  - Who has the same face?
+  reply: The clerk. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: Everybody in Marrel. It's a small town.
+    excuse one_town
+  reply: It's a thing he says. He said it about you as well.
+    excuse says_it
+
+line i.white
+  # A mild sentence of hers has turned a man white.
+  by inspector to interpreter
+  when after p.where.have
+  when not after i.white
+  urgent
+  - He's gone white.
+  - I asked him for an address. What did you ask him for?
+  reply: I told him you had the clerk already.
+    remember admitted_have
+    honest
+  reply: An address. He was fond of the boy.
+    excuse fond
+  reply: I put it badly. It came out like a summons.
+    excuse badly
+
+line i.where.yours
+  # You heard last week, you said.
+  by inspector to interpreter
+  serves the_clerk
+  rank 4
+  when believes last_word(clerk) = last_week
+  when after i.receipt.yours
+  when not latest alive(clerk) = no
+  - You heard from him last week.
+  - Where from?
+  reply: Across the line. There was no street on it.
+    claim where(clerk, now) = across
+  reply: I didn't. The last was in Tenth. I wanted you to think he was well.
+    claim last_word(clerk) = last_letter_day
+    remember came_clean
+    honest
+  reply: The stamp was from here.
+    claim where(clerk, now) = our_half
+
+line p.alive.told
+  # He has told you once already tonight, and he does not like to repeat good news.
+  by prisoner
+  answers alive(clerk)
+  when after p.dead or after p.died.you or after p.last_seen.trust
+  rank 2
+  - Three days ago, I told you. He hasn't had time to die.
+    claim alive(clerk) = yes
+    claim last_seen(clerk) = three_days
+    soft: I've told you that already.
+      means nothing
+    alt: The letters are his. He signs like a man falling downstairs.
+      claim initialled(receipt) = clerk
+      claim carried(book) = clerk
+    alt: That's my writing. I was in a hurry.
+      claim initialled(receipt) = daulo
+  - What are you two reading?
+    show pointing
+    soft: Is that something about the flour?
+    alt: I can't make it out from here.
+
+line p.alive
+  # Your question. He gives a stranger's answer.
+  by prisoner
+  answers alive(clerk)
+  - He's alive, as far as I know.
+    claim alive(clerk) = yes
+    soft: He was alive when I last saw him.
+      means nothing
+    alt: The letters are his. He signs like a man falling downstairs.
+      claim initialled(receipt) = clerk
+      claim carried(book) = clerk
+    alt: He's dead. Write that.
+      claim alive(clerk) = no
+  - You could have asked me that without her.
+    remember gave_away
+    soft: You might have asked before.
+    alt: I don't know where he is, so don't ask me where.
+
+line i.dead.his
+  # He told her himself, as far as she knows.
+  by inspector
+  when just claim alive(clerk) = no
+  when not just voice
+  when not just claim became(clerk) = _
+  when not just claim died_of(clerk) = _
+  when not remembers said_dead
+  when not after i.dead
+  when not after i.who_died
+  when not after i.dead.his
+  urgent
+  rank 6
+  - Dead. I'd been going to write to him.
+    soft: I'm sorry to hear that.
+    alt: She's sorry. She'll want to know what of.
+      act coach
+      remember plays_dead
+  - What did he die of?
+    ask died_of(clerk)
+    soft: Had he been ill?
+    alt: You're supposed to know that he's dead. What was it?
+      ask died_of(clerk)
+      act coach
+      remember plays_dead
+    alt: This is from me. What was Ebbin like to work with?
+      ask like(ebbin)
+
+line i.died
+  # Dead men have died of something.
+  by inspector
+  serves be_fair
+  rank 7
+  when latest alive(clerk) = no
+  when after i.receipt or after i.alone or after i.receipt.yours or after p.where
+  when not asked died_of(clerk)
+  when not told died_of(clerk) = _
+  tape off
+  - The clerk. What did he die of?
+    ask died_of(clerk)
+    soft: I'm sorry to ask about the clerk again.
+    alt: You're supposed to know that he's dead. What was it?
+      ask died_of(clerk)
+      act coach
+      remember plays_dead
+    alt: This is from me. What was Ebbin like to work with?
+      ask like(ebbin)
+
+line p.died
+  # He has not been told that anybody is dead.
+  by prisoner
+  answers died_of(clerk)
+  when not remembers plays_dead
+  when not after p.dead
+  holds
+  - Who's dead?
+    soft: I didn't know that.
+    alt: The cold. It was that winter.
+      claim died_of(clerk) = cold
+    alt: His chest. It was always his chest.
+      claim died_of(clerk) = chest
+  - The boy? Since when?
+    show trembling
+    soft: That's news to me.
+    alt: I don't like to talk about it.
+
+line p.died.you
+  # He stops performing. There is only one other person in the room who could have told her.
+  by prisoner to interpreter
+  when after p.died
+  when not after p.died.you
+  urgent
+  rank 4
+  - He cooked me supper three days ago.
+    show trembling
+  - What have you been telling her?
+  reply: That he's dead, so she'd stop looking. Look sad.
+    act coach
+    feel trust 2
+    remember plays_dead
+    honest
+  reply: She's guessing. Say nothing.
+    act warn
+    remember careful
+  reply: You saw him three days ago?
+    feel trust 1
+    remember asked_where
+
+line p.died.knows
+  # He knows perfectly well the man is alive, and nobody has given him his lines.
+  by prisoner
+  answers died_of(clerk)
+  when after p.dead or after p.died.you
+  when not remembers plays_dead
+  - What of? He was eating three days ago.
+    claim last_seen(clerk) = three_days
+    soft: I can't talk about it.
+      means instead
+      act dodge
+    alt: The cold. It was that winter.
+      claim died_of(clerk) = cold
+    alt: His chest. It was always his chest.
+      claim died_of(clerk) = chest
+  - You'll have to help me with this one, neighbour.
+    show pointing
+    soft: I'd need some help to talk about it.
+    alt: He owed me a pencil.
+
+line p.died.plays
+  # He has, and he is a poor actor.
+  by prisoner
+  answers died_of(clerk)
+  when remembers plays_dead
+  rank 2
+  - His chest. No. The cold. The cold, on his chest.
+    claim died_of(clerk) = cold
+    lie
+    show weeping
+    soft: I can't talk about it.
+      means nothing
+      act dodge
+    alt: His chest. It was quick.
+      claim died_of(clerk) = chest
+    alt: The cold. He never had a proper coat.
+      claim died_of(clerk) = cold
+  - The boy owed me a pencil.
+    soft: The boy was a good lad.
+    alt: Can we talk about flour?
+
+line i.cold
+  # "The cold" is the one she was afraid of.
+  by inspector to interpreter
+  when just claim died_of(clerk) = cold
+  when not after i.cold
+  - Where was that? Which road?
+  - You needn't put it to him. Do you know?
+  reply: I don't. I wasn't there.
+    honest
+  reply: Our side of the line. They put him by the wall.
+    claim buried(clerk) = across
+  reply: Why a road?
+    remember asked_road
+
+line i.chest
+  # A chest means a bed and a roof. She has been afraid of something else.
+  by inspector
+  when just claim died_of(clerk) = chest
+  when not after i.cold
+  when not after i.chest
+  tape off
+  - His chest. Then he was indoors.
+    soft: I'm sorry to hear it.
+    alt: She's sorry, and she isn't going to ask again.
+      act comfort
+  - I had wondered about that.
+    soft: Thank you for telling me.
+    alt: We'll go back to the flour.
+
+line i.aunt
+  # She has been looking forward to asking.
+  by inspector
+  serves be_fair
+  rank 5
+  when told who_is(runoa) = aunt
+  when not told who_is(runoa) = cow
+  when after i.price
+  when turn <= 24
+  - Your aunt who kicks. Is she living?
+    said who_is(runoa) = aunt
+    ask alive(runoa)
+    soft: Is Runoa living?
+      means instead
+      ask alive(runoa)
+    alt: The red cow. Is she living?
+      ask alive(runoa)
+
+line p.aunt
+  # He is always glad to hear of her.
+  by prisoner
+  answers alive(runoa)
+  - Runoa's doing very well.
+    claim alive(runoa) = yes
+    soft: She's doing very well.
+    alt: Runoa passed on. It was very peaceful.
+      claim alive(runoa) = no
+  - The rest were eaten.
+    remember eaten
+    soft: The rest are gone.
+    alt: The rest moved away.
+
+line p.aunt.what
+  # What aunt. The best denial of the night, and it only comes if you passed her words on.
+  by prisoner
+  on clash misquote on who_is(runoa)
+  urgent
+  rank 4
+  - What aunt?
+    deny $a
+    soft: How do you mean?
+      means nothing
+    alt: She's very well, my aunt.
+      claim alive(runoa) = yes
+  - Runoa's a cow. She's got a leg at each corner.
+    claim who_is(runoa) = cow
+    soft: That's a misunderstanding.
+      means nothing
+    alt: She'd be glad you asked.
+
+line p.heater
+  # You told him it was a heater. He holds his hands out to it.
+  by prisoner
+  serves get_home
+  when told use(red_light) = heater
+  when not told use(red_light) = recorder or remembers heater_now
+  when not after p.heater
+  when not after p.both.late
+  when tape on
+  when turn >= 16
+  when turn <= 28
+  when not just asked
+  urgent
+  - It's a poor heater, this.
+    claim use(red_light) = heater
+    mistaken
+    show pointing
+    soft: It's still cold.
+      means nothing
+    alt: Leave that light on. It does me good.
+  - I've seen more warmth in a turnip.
+    soft: It comes and goes.
+    alt: I like the colour of it.
+
+line i.aunt.cow
+  # An aunt over the bread, and a cow by ten o'clock.
+  by inspector to interpreter
+  when told who_is(runoa) = aunt
+  when just claim who_is(runoa) = cow
+  when not after i.aunt.cow
+  urgent
+  rank 2
+  - An aunt with a leg at each corner.
+  - Which end did she kick with?
+  reply: I made her an aunt. I was being funny.
+    remember came_clean
+    honest
+  reply: She was named after the cow. He's fond of both.
+    excuse two_runoas
+  reply: It's a large family.
+    excuse large_family

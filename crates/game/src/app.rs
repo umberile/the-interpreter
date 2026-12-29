@@ -17,7 +17,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 use crate::content;
 use crate::ears::Ears;
 use crate::play::*;
-use crate::save::{self, Settings};
+use crate::save::{self, Found, Settings};
 use crate::ui::*;
 use crate::voices::Cue;
 
@@ -28,6 +28,18 @@ enum Screen {
     Ending(Box<Play>),
 }
 
+/// After a new page or an open sheet, buttons wait this long, so that the second half
+/// of a double click does not press what has just appeared under it.
+const HOLD: f32 = 0.35;
+
+/// The night there is to go back to.
+enum Saved {
+    Nothing,
+    Night(Box<Night>),
+    /// There was one, but it cannot be played. Says why.
+    Lost(&'static str),
+}
+
 pub struct Game {
     script: Arc<Script>,
     content: u64,
@@ -35,9 +47,16 @@ pub struct Game {
     pub settings: Settings,
     warm: HashMap<u64, f32>,
     scroll: f32,
+    /// How much of a long page is below the edge of the window.
+    below: f32,
     quit: bool,
     /// The settings are open on top of whatever is there.
     options: bool,
+    /// Looked up when the title page appears.
+    saved: Option<Saved>,
+    /// Which button Enter would press, on the title page and at the end.
+    at: usize,
+    hold: f32,
     spots: Vec<(u64, Rect)>,
     /// Tests must not touch the player's own saves.
     keep: bool,
@@ -56,8 +75,12 @@ impl Game {
             settings,
             warm: HashMap::new(),
             scroll: 0.0,
+            below: 0.0,
             quit: false,
             options: false,
+            saved: None,
+            at: 0,
+            hold: 0.0,
             spots: vec![],
             keep: true,
             aloud: false,
@@ -65,9 +88,30 @@ impl Game {
         }
     }
 
+    /// See what there is to go on with, and put it aside if it is of no use.
+    fn look(&self) -> Saved {
+        if !self.keep {
+            return Saved::Nothing;
+        }
+        let why = match save::load_night(self.content) {
+            Found::Nothing => return Saved::Nothing,
+            Found::Older => "The saved night belongs to an earlier version of the game and cannot be continued.",
+            Found::Night(c) => match Night::replay(self.script.clone(), &c) {
+                Ok(n) => return Saved::Night(Box::new(n)),
+                Err(_) => "The saved night is damaged and cannot be continued.",
+            },
+            Found::Damaged => "The saved night is damaged and cannot be continued.",
+        };
+        save::set_aside();
+        Saved::Lost(why)
+    }
+
     /// Run one frame. Returns the picture and whether another is wanted soon.
     pub fn frame(&mut self, fonts: &[Font], w: f32, h: f32, dt: f32, input: Input) -> (Canvas, bool) {
         let fit = (w / 1600.0).min(h / 900.0);
+        if matches!(self.screen, Screen::Title) && self.saved.is_none() {
+            self.saved = Some(self.look());
+        }
         let mut ui = Ui {
             c: Canvas::new(w, h),
             fonts,
@@ -85,6 +129,12 @@ impl Game {
                 self.settings.store();
             }
         }
+        if self.hold > 0.0 {
+            self.hold -= dt;
+            ui.moving = true;
+            ui.input.clicked = false;
+            ui.input.keys.retain(|k| !matches!(k, Key::Enter | Key::Space));
+        }
         let mut next = None;
         // What is underneath stays in sight but does not react.
         let options = self.options;
@@ -101,33 +151,46 @@ impl Game {
                 ui.text_center("The Interpreter", s, 0.0, h * 0.24, w);
                 let s = ui.style(ITALIC, 21.0, ink::DIM);
                 ui.text_center("One room. Two languages. Only you speak both.", s, 0.0, h * 0.24 + 112.0 * u, w);
-                let saved = if self.keep { save::load_night(self.content) } else { None };
-                let mut y = h * 0.52;
-                let b = |y: f32| Rect::new((w - 320.0 * u) * 0.5, y, 320.0 * u, 54.0 * u);
-                if let Some(c) = saved {
-                    if ui.button(id(&[100]), b(y), "Go on with the night", "Enter", true) || ui.key(Key::Enter) {
-                        if let Ok(n) = Night::replay(self.script.clone(), &c) {
-                            next = Some(Screen::Play(Box::new(Play::new(n))));
-                        } else {
-                            if self.keep {
-                                save::forget_night();
+                let (go, lost) = match &self.saved {
+                    Some(Saved::Night(n)) if n.over() => (Some("How the night ended"), None),
+                    Some(Saved::Night(_)) => (Some("Go on with the night"), None),
+                    Some(Saved::Lost(why)) => (None, Some(*why)),
+                    _ => (None, None),
+                };
+                if let Some(why) = lost {
+                    let s = ui.style(ITALIC, 17.0, Color::hex(0xf0937f));
+                    ui.text_center(why, s, 40.0 * u, h * 0.52 - 48.0 * u, w - 80.0 * u);
+                }
+                let mut rows = match go {
+                    Some(name) => vec![(100, name), (101, "Begin again")],
+                    None => vec![(101, "Begin")],
+                };
+                rows.extend([(104, "Settings"), (102, "Quit")]);
+                ui.step(&mut self.at, rows.len(), Key::Up, Key::Down);
+                let enter = ui.key(Key::Enter) || ui.key(Key::Space);
+                for (k, (i, name)) in rows.into_iter().enumerate() {
+                    let b = Rect::new((w - 320.0 * u) * 0.5, h * 0.52 + 68.0 * u * k as f32, 320.0 * u, 54.0 * u);
+                    let on = self.at == k;
+                    if !(ui.button(id(&[i]), b, name, if on { "Enter" } else { "" }, on) || (on && enter)) {
+                        continue;
+                    }
+                    match i {
+                        100 => {
+                            if let Some(Saved::Night(n)) = self.saved.take() {
+                                let over = n.over();
+                                let mut p = Box::new(Play::new(*n));
+                                next = Some(if over {
+                                    p.settle();
+                                    Screen::Ending(p)
+                                } else {
+                                    Screen::Play(p)
+                                });
                             }
                         }
+                        101 => next = Some(Screen::Intro),
+                        104 => self.options = true,
+                        _ => self.quit = true,
                     }
-                    y += 68.0 * u;
-                    if ui.button(id(&[101]), b(y), "Begin again", "", false) {
-                        next = Some(Screen::Intro);
-                    }
-                } else if ui.button(id(&[101]), b(y), "Begin", "Enter", true) || ui.key(Key::Enter) {
-                    next = Some(Screen::Intro);
-                }
-                y += 68.0 * u;
-                if ui.button(id(&[104]), b(y), "Settings", "", false) {
-                    self.options = true;
-                }
-                y += 68.0 * u;
-                if ui.button(id(&[102]), b(y), "Quit", "", false) {
-                    self.quit = true;
                 }
                 let s = ui.style(SERIF, 15.0, ink::FAINT);
                 ui.text_center("F11 full screen     Ctrl + and Ctrl \u{2212} text size", s, 0.0, h - 36.0 * u, w);
@@ -137,7 +200,7 @@ impl Game {
                 let col = 720.0 * u;
                 let x = (w - col) * 0.5;
                 let s = ui.style(SERIF, 34.0, ink::BONE);
-                self.scroll = (self.scroll - ui.input.wheel * 90.0 * u).max(0.0);
+                self.scroll = (self.scroll + ui.roll(h - 120.0 * u)).clamp(0.0, self.below);
                 let mut y = h * 0.13 - self.scroll;
                 y += ui.text(&self.script.title, s, x, y, col) + 22.0 * u;
                 for p in &self.script.intro {
@@ -147,7 +210,7 @@ impl Game {
                     y += l.h + 15.0 * u;
                 }
                 y += 18.0 * u;
-                let b = Rect::new(x, y, 260.0 * u, 52.0 * u);
+                let b = Rect::new(x, foot(&mut ui, y, 52.0), 260.0 * u, 52.0 * u);
                 if ui.button(id(&[103]), b, "Sit down", "Enter", true) || ui.key(Key::Enter) || ui.key(Key::Space) {
                     if self.keep {
                         save::forget_night();
@@ -157,8 +220,8 @@ impl Game {
                 if ui.key(Key::Escape) {
                     next = Some(Screen::Title);
                 }
-                let spare = (y + self.scroll + 90.0 * u - h).max(0.0);
-                self.scroll = self.scroll.min(spare);
+                self.below = (y + self.scroll + 90.0 * u - h).max(0.0);
+                self.scroll = self.scroll.min(self.below);
             }
             Screen::Play(p) => match {
                 p.aloud = self.aloud;
@@ -168,10 +231,10 @@ impl Game {
             } {
                 Leave::Stay => {}
                 Leave::Spoke => {
-                    match p.night.over() {
-                        _ if !self.keep => {}
-                        true => save::forget_night(),
-                        false => save::store_night(self.content, &p.night.choices),
+                    // Kept when it is over too, until another begins: the ending can be read again.
+                    if self.keep {
+                        let kept = save::store_night(self.content, &p.night.choices);
+                        p.trouble = kept.err().map(|e| e.to_string());
                     }
                     ui.moving = true;
                 }
@@ -192,12 +255,15 @@ impl Game {
                     if p.frame(&mut ui) != Leave::Stay {
                         next = Some(Screen::Title);
                     }
+                    if p.sheet == Sheet::None {
+                        self.hold = HOLD;
+                    }
                 } else {
                     let u = ui.u;
                     let col = 760.0 * u;
                     let x = (w - col) * 0.5;
                     let n = &p.night;
-                    self.scroll = (self.scroll - ui.input.wheel * 90.0 * u).max(0.0);
+                    self.scroll = (self.scroll + ui.roll(h - 120.0 * u)).clamp(0.0, self.below);
                     let mut y = h * 0.12 - self.scroll;
                     let title =
                         n.ending.and_then(|e| n.script().endings.get(e)).map(|e| e.title.as_str()).unwrap_or("");
@@ -211,18 +277,35 @@ impl Game {
                     }
                     y += 20.0 * u;
                     let bw = 236.0 * u;
-                    let b = |i: f32| Rect::new(x + i * (bw + 16.0 * u), y, bw, 50.0 * u);
-                    if ui.button(id(&[110]), b(0.0), "The same night again", "", true) {
-                        next = Some(Screen::Intro);
+                    let by = foot(&mut ui, y, 50.0);
+                    ui.step(&mut self.at, 3, Key::Left, Key::Right);
+                    let enter = ui.key(Key::Enter) || ui.key(Key::Space);
+                    let rows = [
+                        (110, "The same night again", "Enter", None),
+                        (111, "Read the notebook", "N", Some(Key::Char('n'))),
+                        (112, "Leave", "Esc", Some(Key::Escape)),
+                    ];
+                    for (k, (i, name, hint, key)) in rows.into_iter().enumerate() {
+                        let b = Rect::new(x + k as f32 * (bw + 16.0 * u), by, bw, 50.0 * u);
+                        let on = self.at == k;
+                        let hint = if on {
+                            "Enter"
+                        } else if k == 0 {
+                            ""
+                        } else {
+                            hint
+                        };
+                        let hit = ui.button(id(&[i]), b, name, hint, on);
+                        if hit || (on && enter) || key.is_some_and(|k| ui.key(k)) {
+                            match k {
+                                0 => next = Some(Screen::Intro),
+                                1 => p.open(Sheet::Notebook),
+                                _ => next = Some(Screen::Title),
+                            }
+                        }
                     }
-                    if ui.button(id(&[111]), b(1.0), "Read the notebook", "N", false) || ui.key(Key::Char('n')) {
-                        p.open(Sheet::Notebook);
-                    }
-                    if ui.button(id(&[112]), b(2.0), "Leave", "Esc", false) || ui.key(Key::Escape) {
-                        next = Some(Screen::Title);
-                    }
-                    let spare = (y + self.scroll + 90.0 * u - h).max(0.0);
-                    self.scroll = self.scroll.min(spare);
+                    self.below = (y + self.scroll + 90.0 * u - h).max(0.0);
+                    self.scroll = self.scroll.min(self.below);
                 }
             }
         }
@@ -231,8 +314,11 @@ impl Game {
             ui.blocked = false;
             ui.spots.clear();
             self.options = !settings_page(&mut ui, &mut self.settings, self.aloud);
-            if self.keep && !self.options {
-                self.settings.store();
+            if !self.options {
+                self.hold = HOLD;
+                if self.keep {
+                    self.settings.store();
+                }
             }
         }
         let moving = ui.moving || next.is_some() || options != self.options;
@@ -243,11 +329,29 @@ impl Game {
             self.cues.push(Cue::Hush);
             self.cues.push(Cue::Tape(false));
             self.screen = s;
+            self.saved = None;
+            self.at = 0;
+            self.hold = HOLD;
             self.scroll = 0.0;
             self.warm.clear();
         }
         (c, moving)
     }
+}
+
+/// Where the buttons of a page go: below the text, or at the foot of the window if
+/// the text is longer than that, with the text passing underneath.
+fn foot(ui: &mut Ui, y: f32, tall: f32) -> f32 {
+    let (w, h, u) = (ui.c.w, ui.c.h, ui.u);
+    let low = h - (tall + 32.0) * u;
+    if y > low + 1.0 {
+        let top = low - 18.0 * u;
+        ui.c.fade(Rect::new(0.0, top - 40.0 * u, w, 40.0 * u), ink::NIGHT.alpha(0.0), ink::NIGHT);
+        ui.c.fill(Rect::new(0.0, top, w, h - top), ink::NIGHT);
+        let s = ui.style(ITALIC, 16.0, ink::DIM);
+        ui.text_right("more below", s, w - 16.0 * u, low + (tall * 0.5 - 11.0) * u);
+    }
+    y.min(low)
 }
 
 /// Returns true when it is done.
@@ -603,6 +707,14 @@ pub fn pictures(dir: &str) {
     game.options = false;
     game.screen = Screen::Intro;
     shoot("intro", &mut game, 1600, 900);
+    game.settings.text = 170;
+    shoot("intro_large", &mut game, 1280, 720);
+    game.screen = Screen::Play(Box::new(Play::new(Night::new(content::load()))));
+    if let Screen::Play(p) = &mut game.screen {
+        p.settle();
+    }
+    shoot("first_large", &mut game, 1280, 720);
+    game.settings.text = 100;
     // A reckless night, stopping at interesting places.
     let script = content::load();
     let mut done = [false; 6];
@@ -640,6 +752,12 @@ pub fn pictures(dir: &str) {
                         p.open(Sheet::Notebook);
                     }
                     shoot("notebook", &mut game, 1600, 900);
+                    for (sheet, name) in [(Sheet::Folder, "papers"), (Sheet::Menu, "menu")] {
+                        if let Screen::Play(p) = &mut game.screen {
+                            p.open(sheet);
+                        }
+                        shoot(name, &mut game, 1600, 900);
+                    }
                     game.settings.text = 130;
                     if let Screen::Play(p) = &mut game.screen {
                         p.sheet = Sheet::None;
@@ -787,8 +905,14 @@ mod tests {
                         .iter()
                         .filter(|(i, _)| [9, 40, 41, 60, 101, 103, 110, 124].iter().any(|k| *i == id(&[*k])))
                         .collect();
-                    let (_, r) =
-                        if !on.is_empty() && d.below(3) > 0 { *on[0] } else { g.spots[d.below(g.spots.len())] };
+                    let talking = matches!(&g.screen, Screen::Play(p) if p.sheet == Sheet::None && !p.choosing());
+                    let (_, r) = if talking && d.below(4) > 0 {
+                        (0, Rect::new(0.0, h * 0.25, w, h * 0.5))
+                    } else if !on.is_empty() && d.below(3) > 0 {
+                        *on[0]
+                    } else {
+                        g.spots[d.below(g.spots.len())]
+                    };
                     input.mouse = (r.x + r.w * 0.5, r.y + r.h * 0.5);
                     input.clicked = true;
                     input.wheel = d.below(5) as f32 - 2.0;
@@ -819,7 +943,7 @@ mod tests {
             }
             // Buttons are always on the screen, except where the page scrolls.
             for (i, r) in &g.spots {
-                if *i != 0 && ![103, 110, 111, 112].iter().any(|k| *i == id(&[*k])) {
+                if *i != 0 {
                     assert!(
                         r.x >= -1.0 && r.right() <= w + 1.0 && r.y >= -1.0 && r.bottom() <= h + 1.0,
                         "{r:?} is outside {w} by {h}, text {text}"
@@ -839,6 +963,137 @@ mod tests {
             eprintln!("{w} by {h}: {at}, spots {:?}", g.spots);
         }
         ended
+    }
+
+    /// A game at the table with nothing saved, and a way to run it for a while.
+    fn at_the_table(n: Night) -> Game {
+        let mut g = Game::new(Settings::default());
+        g.keep = false;
+        g.screen = Screen::Play(Box::new(Play::new(n)));
+        g
+    }
+    fn run(g: &mut Game, fonts: &[Font], mouse: (f32, f32), seconds: f32, click: bool, keys: &[Key]) {
+        let mut input = Input { mouse, clicked: click, keys: keys.to_vec(), ..Default::default() };
+        for _ in 0..(seconds * 60.0).round().max(1.0) as usize {
+            g.frame(fonts, 1600.0, 900.0, 1.0 / 60.0, input);
+            input = Input { mouse, ..Default::default() };
+        }
+    }
+    fn table(g: &Game) -> &Play {
+        match &g.screen {
+            Screen::Play(p) => p,
+            _ => panic!("not at the table"),
+        }
+    }
+    fn middle(g: &Game, i: &[u64]) -> (f32, f32) {
+        let (_, r) = g.spots.iter().find(|(k, _)| *k == id(i)).expect("no such button");
+        (r.x + r.w * 0.5, r.y + r.h * 0.5)
+    }
+
+    #[test]
+    fn a_click_that_comes_late_says_nothing() {
+        let fonts = fonts();
+        for late in [0.02, 0.06, 0.15, 0.25, 0.4] {
+            for keys in [&[][..], &[Key::Enter], &[Key::Space]] {
+                let mut g = at_the_table(Night::new(content::load()));
+                while !table(&g).choosing() {
+                    run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[]);
+                }
+                run(&mut g, &fonts, (-9.0, -9.0), 1.0, false, &[]);
+                let say = middle(&g, &[40]);
+                run(&mut g, &fonts, say, 0.1, keys.is_empty(), keys);
+                assert_eq!(table(&g).night.choices.len(), 1);
+                // They talk until the end. Then the click that was meant for them.
+                while !table(&g).choosing() {
+                    run(&mut g, &fonts, say, 0.0, false, &[]);
+                }
+                run(&mut g, &fonts, say, late, false, &[]);
+                run(&mut g, &fonts, say, 0.0, keys.is_empty(), keys);
+                run(&mut g, &fonts, say, 0.3, false, &[]);
+                assert_eq!(table(&g).night.choices.len(), 1, "{late} seconds late, {keys:?}");
+                run(&mut g, &fonts, say, 0.6, false, &[]);
+                assert!(table(&g).choosing());
+            }
+        }
+    }
+
+    #[test]
+    fn the_buttons_at_the_top_work_while_they_talk() {
+        let fonts = fonts();
+        for (button, sheet) in [(2, Sheet::Menu), (3, Sheet::Notebook)] {
+            let mut g = at_the_table(Night::new(content::load()));
+            run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[]);
+            assert!(!table(&g).choosing());
+            let b = middle(&g, &[button]);
+            run(&mut g, &fonts, b, 0.0, true, &[]);
+            assert_eq!(table(&g).sheet, sheet);
+            assert!(!table(&g).choosing(), "the talk was skipped");
+        }
+    }
+
+    /// The first turn of some night that has what you ask for.
+    fn turn_with(f: impl Fn(&Current) -> bool) -> Night {
+        let script = content::load();
+        for seed in 0..60 {
+            let mut d = players::Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while let Some(c) = &n.current {
+                if f(c) {
+                    return n;
+                }
+                let c = players::choose(Player::Random, &n, &mut d);
+                n.choose(&c).unwrap();
+            }
+        }
+        panic!("no such turn in sixty nights");
+    }
+
+    #[test]
+    fn a_whisper_can_be_chosen_by_keys() {
+        let fonts = fonts();
+        let n = turn_with(|c| c.replies.is_empty() && !c.quiet.is_empty());
+        let (turns, pieces) = (n.choices.len(), n.current.as_ref().unwrap().pieces.len());
+        let mut g = at_the_table(n);
+        run(&mut g, &fonts, (-9.0, -9.0), 20.0, false, &[]);
+        for _ in 0..pieces {
+            run(&mut g, &fonts, (-9.0, -9.0), 0.0, false, &[Key::Right]);
+        }
+        run(&mut g, &fonts, (-9.0, -9.0), 0.0, false, &[Key::Down]);
+        run(&mut g, &fonts, (-9.0, -9.0), 0.1, false, &[Key::Enter]);
+        let p = table(&g);
+        assert_eq!(p.night.choices.len(), turns + 1);
+        assert!(matches!(p.night.choices.last(), Some(Choice::Render { quiet: Some(0), .. })));
+    }
+
+    #[test]
+    fn nothing_moves_under_the_mouse_while_you_choose() {
+        let fonts = fonts();
+        let script = content::load();
+        let mut d = players::Dice::new(5);
+        for (seed, w, h) in [(1, 1600.0, 900.0), (2, 1280.0, 720.0), (3, 960.0, 600.0)] {
+            let mut e = players::Dice::new(seed);
+            let mut n = Night::new(script.clone());
+            while let Some(c) = n.current.clone() {
+                if c.replies.is_empty() {
+                    let mut g = at_the_table(n.clone());
+                    if let Screen::Play(p) = &mut g.screen {
+                        p.settle();
+                    }
+                    let mut tall = vec![];
+                    for _ in 0..6 {
+                        let picks: Vec<Pick> = c.pieces.iter().map(|p| p.picks()[d.below(p.picks().len())]).collect();
+                        if let Screen::Play(p) = &mut g.screen {
+                            p.set_picks(&picks);
+                        }
+                        g.frame(&fonts, w, h, 0.02, Input { mouse: (-9.0, -9.0), ..Default::default() });
+                        tall.push(table(&g).tall);
+                    }
+                    assert!(tall.iter().all(|t| (t - tall[0]).abs() < 0.5), "{tall:?} at {}", script.lines[c.line].id);
+                }
+                let c = players::choose(Player::Random, &n, &mut e);
+                n.choose(&c).unwrap();
+            }
+        }
     }
 
     #[test]

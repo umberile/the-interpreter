@@ -93,7 +93,6 @@ fn hands_go_through_nothing_and_nothing_jumps() {
                     // Only what came right before can be compared.
                     let was = before.as_ref().filter(|b| b.0 == print - 1).map(|b| &b.1[k]);
                     let m = measure(a, was);
-                    let at = || format!("night {seed}, print {print}, {:?}: {:?}", a.p.who, a.playing());
                     let mut no = |what: &str, x: f32, most: f32| {
                         if x > most {
                             wrong.push(format!(
@@ -540,6 +539,57 @@ fn a_paper_lands_where_it_stays() {
         }
     }
     assert!(landed >= 16, "only {landed} things");
+}
+
+/// The nights that people will play, all of what is written, asked for as the game asks. Failures name a number, never
+/// a word of it: whoever reads a log may want to play.
+#[test]
+fn every_written_night_is_played() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "txt"))
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into(), std::fs::read_to_string(&p).unwrap()))
+        .collect();
+    files.sort();
+    let pairs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let (script, problems) = parse(&pairs);
+    assert!(problems.is_empty(), "{} problems in the writing", problems.len());
+    let script = Arc::new(script);
+    for (n, b) in script.beats.iter().enumerate() {
+        assert!(b.does.is_empty() || GESTURES.contains(&b.does.as_str()), "nobody knows how to do what beat {n} says");
+    }
+    let run = |seeds: std::ops::Range<u64>| {
+        let (mut things, mut late) = (0, 0);
+        for seed in seeds {
+            let mut r = Rehearsal::new(script.clone(), PLAYERS[seed as usize % 5], seed, 1.0, false);
+            while r.next().is_some() {}
+            let night = &r.night;
+            // As the game asks: at any time, clicked ahead, and once or twice opened from a file.
+            let mut a = Acting::new(seed);
+            for m in 0..=night.moments.len() {
+                let long = if m % 7 == 0 { 40 } else { 3 + (m as i32 * 5) % 11 };
+                for n in 0..long {
+                    let v = a.view(&Now { night, moment: m, since: n as f32 * 0.083, speech: None });
+                    assert!(v.people.iter().all(|p| p.yaw.is_finite() && p.arm.iter().all(|a| a.wrist.is_finite())));
+                    assert!(v.room.minutes >= 18.0 * 60.0 && v.room.lines < 8.0);
+                    late += v.room.tower as u32;
+                }
+                if m % 40 == 39 {
+                    a = Acting::new(seed);
+                }
+            }
+            things += a.last().unwrap().laid.len();
+        }
+        (things, late)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..3).map(|t| s.spawn(move || run(t * 4..t * 4 + 4))).collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(all.iter().map(|a| a.0).sum::<usize>() >= 24, "nothing is ever put on the table");
+    assert!(all.iter().any(|a| a.1 > 0), "the lamp on the tower never goes on");
 }
 
 /// Everything the game does with the one way in.

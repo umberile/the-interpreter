@@ -16,6 +16,8 @@ rm -rf "$place/src"
 mkdir "$place/src"
 git archive HEAD | tar -x -C "$place/src"
 cd "$place/src"
+# The files carry the time of the commit. A build kept from a later moment would pass for newer than them.
+find . -type f -exec touch {} +
 export CARGO_HOME=$place/cargo CARGO_TARGET_DIR=$place/target CARGO_INCREMENTAL=0
 export RUSTFLAGS="-C link-arg=-Wl,--no-insert-timestamp"
 cargo build --locked --release --target x86_64-pc-windows-gnu -p the-interpreter

@@ -634,6 +634,7 @@ impl Parser {
             }
             "told" => Cond::Told(w.pattern_at(&mut c, &mut vars, false)?),
             "said" => Cond::Said(w.pattern_at(&mut c, &mut vars, false)?),
+            "latest" => Cond::Latest(w.pattern_at(&mut c, &mut vars, false)?),
             "clash" => Cond::Clash(self.clash_filter(&mut c)?),
             "asked" => {
                 let p = w.pattern_at(&mut c, &mut vars, false)?;
@@ -659,6 +660,8 @@ impl Parser {
             }
             "turn" => Cond::Turn(c.cmp()?, c.number()?),
             "accused" => Cond::Accused(c.cmp()?, c.number()?),
+            "mute" => Cond::Mute(c.cmp()?, c.number()?),
+            "passed" => Cond::Passed(c.cmp()?, c.number()?),
             "clock" => Cond::Clock(c.cmp()?, c.quantity()?),
             "tape" => Cond::Tape(match c.word()? {
                 "on" => true,
@@ -690,13 +693,15 @@ impl Parser {
         Ok(out)
     }
 
-    /// `facts,name on where(_, ninth) of matis about interpreter fresh paper`
+    /// `facts,name on where(_, ninth) except left(_) of matis about interpreter fresh paper`
     fn clash_filter(&self, c: &mut Cursor) -> Res<ClashFilter> {
         let w = &self.script.world;
         let mut f = ClashFilter::default();
         while !c.end() {
             if c.word_is("on") {
-                f.slot = Some(w.pattern_at(c, &mut Vec::new(), false)?);
+                f.slots.push(w.pattern_at(c, &mut Vec::new(), false)?);
+            } else if c.word_is("except") {
+                f.except.push(w.pattern_at(c, &mut Vec::new(), false)?);
             } else if c.word_is("of") {
                 let n = c.word()?;
                 f.name = Some(w.atom(n).ok_or_else(|| format!("nothing is called \"{n}\""))?);
@@ -768,6 +773,7 @@ impl Parser {
             "mistaken" => t.mistaken = true,
             "honest" => t.honest = true,
             "remember" => t.flags.push(c.id()?.to_string()),
+            "settles" => t.settles.push(self.script.world.slot_at(&mut c)?),
             _ => return Ok(false),
         }
         c.finish()?;

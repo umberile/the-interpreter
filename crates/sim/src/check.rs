@@ -179,6 +179,14 @@ impl Checker<'_> {
             for t in l.quiet.iter().chain(&l.replies) {
                 self.style(t);
             }
+            let through = l.pieces.iter().flat_map(|p| {
+                [p.text.as_ref(), p.soft.as_ref(), p.sharp.as_ref()].into_iter().flatten().chain(&p.alts)
+            });
+            for t in through.chain(&l.quiet) {
+                if !t.settles.is_empty() {
+                    self.fault(t.at, "only an answer of your own can settle something");
+                }
+            }
             for r in &l.replies {
                 if r.honest {
                     self.against_truth(truth, r, false, "the honest answer");

@@ -26,13 +26,17 @@ pub mod ink {
     pub const PANEL: Color = Color::hex(0x1c1a15);
     pub const RAISED: Color = Color::hex(0x28251e);
     pub const RULE: Color = Color::hex(0x443f33);
-    pub const BONE: Color = Color::hex(0xece3cf);
+    pub const BONE: Color = Color::hex(0xd3c8b2);
+    /// Words nobody has said yet. Neither language.
+    pub const PLAIN: Color = Color::hex(0xb0a28b);
     pub const DIM: Color = Color::hex(0xa79d88);
     pub const FAINT: Color = Color::hex(0x7d7564);
-    /// Haskan, the inspector's language.
-    pub const HASKAN: Color = Color::hex(0xe5ad55);
-    /// Veluan, the prisoner's.
-    pub const VELUAN: Color = Color::hex(0x7ccabb);
+    /// The colour of the picture, for buttons and marks.
+    pub const AMBER: Color = Color::hex(0xd5821e);
+    /// Haskan, the inspector's language: the white of paper.
+    pub const HASKAN: Color = Color::hex(0xf4e8cc);
+    /// Veluan, the prisoner's: amber.
+    pub const VELUAN: Color = Color::hex(0xf0a03a);
     pub const RED: Color = Color::hex(0xf0452c);
     pub const PAPER: Color = Color::hex(0xe4d9bf);
     pub const TYPE: Color = Color::hex(0x2a241b);
@@ -84,6 +88,21 @@ pub struct Ui<'a> {
 impl Ui<'_> {
     pub fn key(&self, k: Key) -> bool {
         !self.blocked && self.input.keys.contains(&k)
+    }
+    /// Move a mark along `n` buttons with two of the arrow keys.
+    pub fn step(&self, at: &mut usize, n: usize, back: Key, on: Key) {
+        if self.key(back) {
+            *at = (*at + n - 1) % n;
+        }
+        if self.key(on) {
+            *at = (*at + 1) % n;
+        }
+    }
+    /// How far a page that is too long moves: wheel, arrows, and Page Up and Down.
+    pub fn roll(&self, page: f32) -> f32 {
+        let k = |k| self.key(k) as u8 as f32;
+        self.u * (60.0 * (k(Key::Down) - k(Key::Up)) - 90.0 * self.input.wheel)
+            + page * 0.85 * (k(Key::PageDown) - k(Key::PageUp))
     }
     pub fn style(&self, f: FontId, size: f32, c: Color) -> Style {
         Style::new(f, size * self.u, c)
@@ -141,7 +160,7 @@ impl Ui<'_> {
         self.c.round(r, base.mix(lit, w), 5.0 * self.u);
         self.c.outline(
             r,
-            if strong { ink::HASKAN.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) },
+            if strong { ink::AMBER.alpha(0.55 + 0.4 * w) } else { ink::RULE.mix(ink::DIM, w) },
             5.0 * self.u,
             self.u.max(1.0),
         );

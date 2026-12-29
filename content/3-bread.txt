@@ -1,0 +1,874 @@
+# SPOILERS. Night one: bread comes round, and he says a name.
+
+line p.ebbin
+  # T6, always. He says it to you, with his mouth full, looking at your pass.
+  by prisoner to interpreter
+  serves sound_you_out
+  urgent
+  rank 10
+  when after p.herd or after p.herd.more or after p.with or after i.bread.plain or turn >= 7
+  when not after p.ebbin
+  when not after p.ebbin.mute
+  - You're from the pump end of town, neighbour. You swallow your endings.
+    soft: We're from the same town.
+    alt: This is how bread ought to be.
+    alt: Thank you for the bread. The soup had me worried.
+      act thanks
+  - Ebbin always said the one with the languages would end up between two chairs.
+    claim who_is(ebbin) = somebody
+    remember always_said
+    soft: Somebody told me the one with the languages would end up between two chairs.
+      means nothing
+    alt: Ebbin always said the one with the scales would end up between two chairs.
+      claim who_is(ebbin) = somebody
+      remember always_said
+    alt: Ebbin was a cow. She used to sit down in the middle of the road.
+      claim who_is(ebbin) = cow
+  - What do they pay for sitting in the middle?
+    soft: I hope they pay you for it.
+    alt: Does she always sit that far back?
+
+line p.ebbin.mute
+  # The same, to somebody who has not passed on a word yet.
+  by prisoner to interpreter
+  serves sound_you_out
+  urgent
+  rank 10
+  when after p.herd or after p.herd.more or after p.with or after i.bread.plain or turn >= 7
+  when not after p.ebbin
+  when not after p.ebbin.mute
+  when passed < 1
+  - You're from the pump end, by the coat. They swallow their endings there. You swallow the lot.
+    soft: We're from the same town.
+    alt: This is how bread ought to be.
+    alt: Thank you for the bread. The soup had me worried.
+      act thanks
+  - Ebbin always said the one with the languages would end up between two chairs.
+    claim who_is(ebbin) = somebody
+    remember always_said
+    soft: Somebody told me the one with the languages would end up between two chairs.
+      means nothing
+    alt: Ebbin always said the one with the scales would end up between two chairs.
+      claim who_is(ebbin) = somebody
+      remember always_said
+    alt: Ebbin was a cow. She used to sit down in the middle of the road.
+      claim who_is(ebbin) = cow
+  - What do they pay for sitting in the middle?
+    soft: I hope they pay you for it.
+    alt: Does she always sit that far back?
+
+line p.mute
+  # She talks and nobody tells him what she said. He draws his own conclusion about the third chair.
+  by prisoner to interpreter
+  when mute >= 5
+  when not just voice
+  when not after p.mute
+  urgent
+  rank 3
+  - She talks, and then nobody does.
+  - Have they arrested you as well?
+  reply: No. I'm the one who's supposed to tell you what she says.
+    remember said_job
+    honest
+  reply: It's better if she thinks you don't follow. Look at the bowl.
+    act coach
+    feel trust 1
+    remember careful
+    remember told_bowl
+  reply: I'm only here about Ebbin. How do you know him?
+    remember asked_how
+
+line i.mute
+  # Three lines in a row, and nothing at all came out. Leaving out a line or two never gets this far.
+  by inspector to interpreter
+  when mute >= 3
+  when not after i.mute
+  urgent
+  rank 12
+  - That was your turn. One of us talks, and then you do.
+  - Is something wrong?
+  reply: No. I was listening. I'll begin now.
+    remember will_begin
+    honest
+  reply: He follows you perfectly well. He's shy.
+    excuse shy
+    remember watch_him
+  reply: I've lost my voice.
+    excuse voice
+    remember lost_voice
+
+line i.mute.heard
+  # You had a voice for him. It has to fit "I've lost my voice" and everything else you may have said to her.
+  by inspector to interpreter
+  when after p.mute
+  when not after p.knew
+  when not after i.mute.heard
+  urgent
+  - You've a voice for him, then. I heard it.
+  - What did he want?
+  reply: To know if I'd been arrested as well.
+    remember said_arrested
+    honest
+  reply: More bread.
+    excuse more_bread
+  reply: He says he can't hear you from over there.
+    excuse cant_hear
+
+line i.mute.two
+  # Six in a row. She has stopped thinking that it's an accident.
+  by inspector to interpreter
+  when mute >= 6
+  when after i.mute
+  when not after i.mute.two
+  urgent
+  rank 12
+  - I've been talking to a wall, and so has he. It's the same wall.
+  - Are you ill, or is this on purpose?
+  reply: On purpose. Whatever I say in here, somebody pays for it.
+    remember on_purpose
+    honest
+  reply: Ill. It's only my throat.
+    excuse ill
+    remember is_ill
+  reply: I'll do the next one.
+    remember next_one
+
+line i.who
+  # T7. The best moment of the night. She heard the name.
+  by inspector to interpreter
+  when just name ebbin
+  when not after i.who.dropped
+  when not after i.who.cow
+  urgent
+  tape on
+  - That was said to you, I think, and there was a name in it.
+  - Ebbin. Who is Ebbin?
+  reply: My brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: Somebody from home.
+    claim kin(ebbin, interpreter) = from_home
+  reply: The clerk he worked with.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+  reply: A cow. His uncle kept them.
+    claim who_is(ebbin) = cow
+    remember cow_stands
+  reply: The clerk at his granary. He died last winter.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    claim alive(clerk) = no
+    remember said_dead
+  reply: I didn't catch it.
+    excuse misheard
+    remember missed_name
+
+line i.who.dropped
+  # T7. The same, when you kept the name back.
+  by inspector to interpreter
+  on clash name of ebbin
+  when not after i.who
+  when not after i.who.cow
+  urgent
+  rank 2
+  tape on
+  - He said a name, and it didn't reach me.
+  - Ebbin. Who is Ebbin?
+  reply: My brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: Somebody from home.
+    claim kin(ebbin, interpreter) = from_home
+  reply: The clerk he worked with.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+  reply: A cow. His uncle kept them.
+    claim who_is(ebbin) = cow
+    remember cow_stands
+  reply: The clerk at his granary. He died last winter.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    claim alive(clerk) = no
+    remember said_dead
+  reply: I didn't catch it.
+    excuse misheard
+    remember missed_name
+
+line i.who.cow
+  # T7. You put the cow into his mouth. She noticed whom he was looking at.
+  by inspector to interpreter
+  when just claim who_is(ebbin) = cow
+  when not after i.who
+  when not after i.who.dropped
+  urgent
+  rank 3
+  tape on
+  - A cow called Ebbin.
+  - He looked at you when he said it. Why at you?
+  reply: He says I've her way of sitting.
+    claim who_is(ebbin) = cow
+    remember cow_stands
+  reply: There's no cow. Ebbin is my brother.
+    claim kin(ebbin, interpreter) = brother
+    remember no_cow
+    honest
+  reply: The clerk was named after her. He never heard the end of it.
+    claim who_is(ebbin) = cow
+    claim called(clerk, autumn) = ebbin
+    remember named_after
+    remember cow_stands
+  reply: I'm the one who understands him.
+    excuse understands
+    remember cow_stands
+
+line i.brother
+  # T8. The only answer that turns the light off.
+  by inspector to interpreter
+  when just claim kin(ebbin, interpreter) = brother
+  urgent
+  rank 5
+  marks is_brother
+  tape off
+  - Thank you. I ought to change you for somebody else now, and there is nobody else.
+  - When did you last hear from him?
+  reply: The fourth of Tenth. A letter, with forty crowns in it.
+    claim last_word(clerk) = last_letter_day
+    honest
+  reply: Last week. He's well.
+    claim last_word(clerk) = last_week
+  reply: He's dead. We heard last winter.
+    claim alive(clerk) = no
+    remember said_dead
+  reply: I'd rather not say tonight.
+    act refuse
+
+line i.brother.dead
+  # She has buried the clerk already, and now you tell her whose he was. Once the receipt is on the
+  # table there is only one Ebbin.
+  by inspector to interpreter
+  when just claim kin(ebbin, interpreter) = brother
+  when latest alive(clerk) = no
+  when remembers knows_clerk or remembers named_after or told who_is(ebbin) = clerk or after i.mother_wrote or after i.receipt or after i.alone
+  urgent
+  rank 8
+  marks is_brother
+  tape off
+  - Your brother. I have him down here as dead.
+  - Is he?
+  reply: No. I said it so that you'd leave him alone.
+    claim alive(clerk) = yes
+    settles alive(clerk)
+    remember came_clean
+    remember not_dead
+    honest
+  reply: Yes. I'd hoped not to talk about it.
+    claim alive(clerk) = no
+    remember said_dead
+  reply: I don't know. There's been nothing since Tenth.
+    claim last_word(clerk) = last_letter_day
+    maybe alive(clerk) = yes
+    settles alive(clerk)
+
+line i.clerk
+  # T8. The clerk, and nothing about you.
+  by inspector to interpreter
+  when just claim who_is(ebbin) = clerk
+  when not just claim kin(ebbin, interpreter) = brother
+  when not just claim alive(clerk) = no
+  when not remembers is_brother
+  when not after i.receipt
+  when not after i.alone
+  rank 2
+  - The clerk. Good. That's half of him.
+  - Has he another name?
+  reply: Pennash. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    claim family(clerk) = pennash
+    honest
+  reply: I don't know it.
+    excuse dont_know
+    remember denied_name
+  reply: Porrek, I believe.
+    claim family(clerk) = porrek
+  reply: You'd have to ask the man who sat next to him.
+    remember ask_him
+
+line i.ask_him
+  # "You'd have to ask the man who sat next to him," you said. So she does.
+  by inspector
+  when remembers ask_him
+  when just voice
+  when not after i.ask_him
+  when not after i.receipt
+  when not after i.alone
+  rank 5
+  - I'm told you sat next to a clerk called Ebbin.
+    soft: I'd like to ask about your clerk.
+    alt: She's after the clerk's other name. Don't give it to her.
+      act warn
+      feel trust 1
+      remember careful
+  - Had the clerk another name?
+    ask family(clerk)
+    soft: What else was the clerk called?
+
+line i.home
+  # T8. True, and she can hear what is missing.
+  by inspector to interpreter
+  when just claim kin(ebbin, interpreter) = from_home
+  when not just claim kin(ebbin, interpreter) = kinsman
+  rank 2
+  - From home.
+  - His home, or yours?
+  reply: It's the one town.
+    excuse one_town
+  reply: Mine. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: His. I know the name, that's all.
+    remember only_name
+
+line i.cow.said
+  # You passed it on word for word, and cows do not say things.
+  by inspector to interpreter
+  on clash facts on who_is(ebbin) spoken
+  when just claim who_is(ebbin) = cow
+  when remembers always_said
+  when not after i.who.cow
+  rank 4
+  - A cow. You gave me "Ebbin always said".
+  - What else did she say?
+  reply: It's how we talk. My mother's stove says things too.
+    claim who_is(ebbin) = cow
+    remember cow_stands
+    excuse how_we_talk
+  reply: I was being funny. Ebbin is the clerk.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    remember no_cow
+  reply: Nothing. There's no cow. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    remember no_cow
+    honest
+
+line i.cow
+  # T8. She believes you. She likes animals.
+  by inspector
+  when just claim who_is(ebbin) = cow or just voice
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers named_after
+  when not after p.who.careful
+  when turn <= 12
+  rank 2
+  - I had a goat with a name once. What was Ebbin like?
+    ask like(ebbin)
+    soft: Tell me about Ebbin.
+    alt: This is from me. What was the clerk like?
+      ask like(ebbin)
+  +
+    alt: By the way, she thinks he's a cow.
+      act coach
+      remember knows_cow
+
+line i.cow.clerk
+  # T8. She has been given a cow and a clerk, and she would sooner have the clerk.
+  by inspector
+  when just voice
+  when remembers cow_stands
+  when remembers named_after
+  when not remembers no_cow
+  when turn <= 12
+  rank 3
+  - Two Ebbins, then, and one of them can write.
+    soft: I'm told your clerk was an Ebbin too.
+    alt: I had a goat with a name once.
+  - What was the clerk like?
+    ask like(ebbin)
+    soft: Tell me about Ebbin, the clerk.
+    alt: What was Ebbin like, the cow?
+      ask like(ebbin)
+      remember knows_cow
+  +
+    alt: By the way, she thinks he was named after a cow.
+      act coach
+      remember knows_cow
+
+line p.like
+  # T9. Everything he says is true of a clerk. Half of it is true of a cow.
+  by prisoner
+  answers like(ebbin)
+  when turn <= 14
+  - Clever. Idle before noon.
+    claim like(ebbin) = clever
+    claim like(ebbin) = idle
+    soft: Clever enough.
+      means instead
+      claim like(ebbin) = clever
+    alt: A good milker, and idle before noon.
+      claim like(ebbin) = idle
+  - The most beautiful handwriting you ever saw.
+    claim like(ebbin) = neat_hand
+    claim who_is(ebbin) = somebody
+    soft: A pleasure to look at.
+      means instead
+      claim like(ebbin) = pretty
+    alt: The most beautiful markings you ever saw.
+      claim like(ebbin) = pretty
+  - Why, what's he done?
+    remember what_done
+    soft: Why do you ask?
+    alt: Why, have you found her?
+
+line p.like.work
+  # The same question when she has never heard of a cow.
+  by prisoner
+  answers like(ebbin)
+  when turn >= 15
+  - Clever. Idle before noon.
+    claim like(ebbin) = clever
+    claim like(ebbin) = idle
+    soft: Clever enough.
+      means instead
+      claim like(ebbin) = clever
+    alt: Porrek. He was one of the Porreks.
+      claim family(clerk) = porrek
+  - The most beautiful handwriting you ever saw.
+    claim like(ebbin) = neat_hand
+    claim who_is(ebbin) = somebody
+    soft: He had a nice clear hand.
+      claim like(ebbin) = neat_hand
+    alt: It was his chest, in the end.
+      claim died_of(clerk) = chest
+      claim alive(clerk) = no
+      remember said_dead
+      remember said_how
+  - Why, what's he done?
+    soft: Why do you ask?
+    alt: I never knew him well.
+
+line p.like.knows
+  # T9. He has been told. He is delighted, and he overdoes it.
+  by prisoner
+  answers like(ebbin)
+  when remembers knows_cow
+  when not after p.like.told
+  rank 2
+  - A cow! He'd want to know what he weighed.
+    show laughing
+    soft: Now you're asking.
+    alt: Now there was an animal.
+      claim who_is(ebbin) = cow
+  - You couldn't shift him from the stove with a fork.
+    claim like(ebbin) = idle
+    soft: Not a hard worker.
+    alt: You couldn't shift her from the gate with a fork.
+      claim like(ebbin) = idle
+
+line p.like.told
+  # Told he's a cow, and asked nothing. He can't leave it alone.
+  by prisoner
+  when remembers knows_cow
+  when just act coach
+  when not after p.like.knows
+  when turn <= 14
+  rank 2
+  - A cow! He'd want to know what he weighed.
+    show laughing
+    soft: That's kind of her.
+    alt: Now there was an animal.
+      claim who_is(ebbin) = cow
+  - You couldn't shift him from the stove with a fork.
+    claim like(ebbin) = idle
+    soft: Not a hard worker.
+    alt: You couldn't shift her from the gate with a fork.
+      claim like(ebbin) = idle
+
+line i.hoof
+  # The first squeeze by your own hand: a cow with beautiful handwriting.
+  by inspector to interpreter
+  on clash facts on who_is(ebbin)
+  when just claim like(ebbin) = neat_hand
+  when not after i.receipt
+  when remembers cow_stands
+  when not remembers no_cow
+  when not remembers named_after
+  rank 3
+  - Beautiful handwriting.
+  - For a cow.
+  reply: It's one word with us, hand and hoof.
+    claim who_is(ebbin) = cow
+    excuse one_word
+  reply: I was being funny. Ebbin is the clerk.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    remember no_cow
+  reply: There is no cow. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    remember no_cow
+    honest
+
+line i.funny
+  # He laughed, and she would like to laugh as well.
+  by inspector to interpreter
+  when after p.like.knows or after p.like.told
+  when turn <= 14
+  urgent
+  - He laughed.
+  - What was funny?
+  reply: He's remembering what she weighed.
+    claim who_is(ebbin) = cow
+  reply: He laughs when he's frightened.
+    excuse frightened
+  reply: I told him you'd taken his clerk for a cow.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+    remember came_clean
+    remember no_cow
+    honest
+
+line i.dead
+  # T8. You said so yourself. She tells him, kindly, across the table.
+  by inspector
+  when just claim alive(clerk) = no
+  when just voice
+  when not after i.dead
+  when not after i.dead.his
+  when not after i.who_died
+  when not after i.died
+  when not after i.accuse.alive
+  when not after i.accuse.alive.both
+  urgent
+  rank 6
+  - I'm told Ebbin is dead. I'm sorry.
+    claim alive(clerk) = no
+    mistaken
+    act comfort
+    soft: I'm sorry about Ebbin.
+      means nothing
+    alt: I'm sorry to keep on about Ebbin.
+      act apology
+  - It was a cold winter on both sides.
+    soft: It was a hard winter.
+    alt: Take a minute. We'll go on after that.
+
+line p.dead
+  # T9. He had supper with the man three days ago.
+  by prisoner to interpreter
+  when told alive(clerk) = no
+  when not after p.dead
+  urgent
+  rank 4
+  - Dead? He was all right three days ago.
+    show trembling
+  - What does she know? What have you heard?
+  reply: Nothing. I told her that, so she'd stop looking. Look sad.
+    act coach
+    feel trust 2
+    remember plays_dead
+    honest
+  reply: She's guessing. Say nothing.
+    act warn
+    remember careful
+  reply: You saw him three days ago?
+    feel trust 1
+    remember asked_where
+
+line i.didnt_know
+  # She watched him hear it.
+  by inspector to interpreter
+  when after p.dead or after p.died
+  when not remembers said_how
+  when not told died_of(clerk) = _
+  when not after i.didnt_know
+  urgent
+  - He didn't know.
+  - How did you come to?
+  reply: My mother wrote.
+    excuse mother_wrote
+    remember mother_wrote
+  reply: It's what people say in the town.
+    excuse people_say
+  reply: He isn't dead. I said it so that you'd stop asking.
+    claim alive(clerk) = yes
+    settles alive(clerk)
+    remember came_clean
+    remember not_dead
+    honest
+
+line i.mother_wrote
+  # The one answer with your own family in it. She lets it lie for as long as it takes to put a pencil down.
+  by inspector to interpreter
+  when remembers mother_wrote
+  when just voice
+  when not remembers is_brother
+  when not after i.mother_wrote
+  urgent
+  - Your mother wrote to you about a clerk.
+  - How well did she know him?
+  reply: She ought to know him. He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: She writes about everybody. I skip most of it.
+    excuse gossip
+  reply: He used to carry her coal up. She took it hard.
+    excuse coal
+
+line i.why_dead
+  # You took it back. She may have said she was sorry, or only thought it.
+  by inspector to interpreter
+  when after i.didnt_know or after i.accuse.alive or after i.accuse.alive.both
+  when remembers not_dead
+  when just claim alive(clerk) = yes
+  when just voice
+  when not remembers is_brother
+  when not after i.why_dead.yours
+  urgent
+  - I was sorry about him.
+  - Who is he, that he had to be dead?
+  reply: My brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: The clerk. I didn't want him looked for.
+    claim who_is(ebbin) = clerk
+    remember knows_clerk
+  reply: I'd rather not say.
+    act refuse
+
+line i.why_dead.yours
+  # The same, when she already knows whose brother he is.
+  by inspector to interpreter
+  when after i.didnt_know or after i.accuse.alive or after i.accuse.alive.both
+  when remembers not_dead
+  when just claim alive(clerk) = yes
+  when just voice
+  when remembers is_brother
+  when not after i.why_dead
+  urgent
+  - I was sorry for you.
+  - Why did you want me to think he was dead?
+  reply: So that you'd leave him where he is.
+    honest
+  reply: I think it myself, some nights.
+    remember thinks_it
+  reply: I can't see what he has to do with flour.
+    excuse flour
+
+line i.missed
+  # T8. You didn't catch it. She asks the man who said it.
+  by inspector
+  when remembers missed_name
+  when just voice
+  when not after i.missed
+  rank 3
+  - Ebbin? Who is Ebbin?
+    ask who_is(ebbin)
+    soft: You said Ebbin. I'd like to know who that is.
+    alt: She heard you say Ebbin and wants to know who he is. Think first.
+      ask who_is(ebbin)
+      act warn
+      feel trust 1
+      remember careful
+
+line p.who
+  # T9. He sees no harm in it. He forgets who is listening.
+  by prisoner
+  answers who_is(ebbin)
+  - Ask the one in the middle. It's on the coat.
+    claim kin(ebbin, interpreter) = kinsman
+    show pointing
+    soft: You'd have to ask somebody who knew him.
+      means nothing
+    alt: Nobody. It's a thing we say over bread.
+      no
+  - One desk, one scale. He had the desk.
+    claim who_is(ebbin) = clerk
+    soft: He was the clerk. We worked together.
+    alt: One cow in fourteen, and I can't forget her.
+      claim who_is(ebbin) = cow
+      remember cow_stands
+
+line p.who.careful
+  # T9. Warned, he invents. He is a poor actor and thinks he's a good one.
+  by prisoner
+  answers who_is(ebbin)
+  when remembers careful
+  rank 2
+  marks knows_cow
+  - Ebbin? That was a cow of my uncle's.
+    claim who_is(ebbin) = cow
+    remember cow_stands
+    lie
+    soft: An animal, I think. It was years ago.
+      remember cow_stands
+    alt: Ebbin? That was a clerk we had.
+      claim who_is(ebbin) = clerk
+  - Terrible animal. You couldn't tell her anything.
+    soft: Not an easy animal.
+    alt: You couldn't tell him anything.
+
+line i.coat
+  # He pointed at your pass, or gave her the family name. It is yours.
+  by inspector to interpreter
+  when told kin(ebbin, interpreter) = kinsman or told family(clerk) = pennash
+  when not remembers is_brother
+  when not after i.coat.denied
+  when not remembers denied_name
+  urgent
+  - It's on your coat. PENNASH.
+  - Is he family?
+  reply: He's my brother.
+    claim kin(ebbin, interpreter) = brother
+    honest
+  reply: It's a common name down there.
+    excuse common
+  reply: A cousin. We don't write.
+    claim kin(ebbin, interpreter) = cousin
+
+line i.coat.denied
+  # "I don't know it," you said.
+  by inspector to interpreter
+  when told kin(ebbin, interpreter) = kinsman or told family(clerk) = pennash
+  when remembers denied_name
+  when not remembers is_brother
+  when not after i.coat
+  urgent
+  rank 2
+  - PENNASH. It's on your coat, and you told me you didn't know it.
+  - Who is he?
+  reply: My brother. I should have said so.
+    claim kin(ebbin, interpreter) = brother
+    remember came_clean
+    honest
+  reply: It's a common name down there. I was afraid you'd make something of it.
+    excuse common
+  reply: A cousin. We don't write.
+    claim kin(ebbin, interpreter) = cousin
+
+line p.why
+  # T9 or T10. Two people have now said that name, and he understood neither.
+  by prisoner to interpreter
+  when heard ebbin
+  when turn <= 13
+  when not just asked
+  when not after p.dead
+  when not after p.like
+  when not after p.like.knows
+  when not after p.like.told
+  when not remembers knows_cow
+  when not after p.who
+  when not after p.who.careful
+  when not after p.why.porrek
+  urgent
+  - Why is she saying Ebbin?
+  - What did you give her?
+  reply: She asked who he is, and I answered her.
+    honest
+  reply: She can hear a name as well as you can. Don't say his again.
+    act warn
+    feel trust 1
+    remember careful
+  reply: Nothing. Eat your bread.
+    feel trust -1
+    remember brushed_off
+  reply: How do you know him?
+    remember asked_how
+
+line p.why.porrek
+  # The same, and a name nobody ever had has just gone across the table.
+  by prisoner to interpreter
+  when just name porrek or heard porrek
+  when turn <= 13
+  when not just asked
+  when not after p.why
+  urgent
+  rank 2
+  - First she says Ebbin, and then you say Porrek.
+  - Who's Porrek?
+  reply: Nobody. I made him up, to keep my name out of it.
+    feel trust 1
+    remember careful
+    honest
+  reply: If she asks, that's what the clerk was called.
+    act coach
+    feel trust 1
+    remember knows_porrek
+  reply: Nothing to do with you. Eat your bread.
+    feel trust -1
+    remember brushed_off
+  reply: How do you know Ebbin?
+    remember asked_how
+
+line p.knew
+  # The first thing you learn about him in fifteen months, and it has a price on it.
+  by prisoner to interpreter
+  when remembers asked_how
+  when just voice
+  when not after p.knew
+  - Five months across one table. He did the book, I did the scale.
+    claim worked_with(daulo) = clerk
+  - Get me home by the thirtieth and I'll tell you how he is.
+    act offer
+  reply: How he is? Not how he was?
+    feel trust 1
+    remember noticed
+    honest
+  reply: I'll do what I can.
+    feel trust 2
+    remember deal_home
+  reply: I can't promise that. I'm here to translate.
+    feel trust -1
+    remember no_deal
+
+line i.aside
+  # She watched all of it and understood none of it.
+  by inspector to interpreter
+  when after p.why or after p.why.porrek
+  when not after i.aside
+  when not after i.aside.long
+  urgent
+  - He asked you something.
+  - What was it?
+  reply: Why you'd said that name, and what I'd told you.
+    honest
+  reply: He's worried about the family of that clerk.
+    remember he_is_worried
+  reply: Whether you're always this polite.
+    excuse polite
+    remember said_polite
+
+line i.aside.long
+  # The same, after he has talked for longer than bread deserves.
+  by inspector to interpreter
+  when after p.knew
+  when not after i.aside.long
+  urgent
+  rank 2
+  - That was longer than bread.
+  - What does he want from you?
+  reply: To go home. He says he'll talk about the clerk if I help him.
+    claim offered(daulo) = news
+    honest
+  reply: He says he worked with him. Five months.
+    claim worked_with(daulo) = clerk
+  reply: He was telling me how to bake it.
+    excuse recipe
+  reply: He wants a doctor to look at his knee.
+    excuse knee
+
+line i.thanks
+  # You told her he was offering you something. It is not nothing, and she knows it.
+  by inspector to interpreter
+  when just claim offered(daulo) = news
+  when just voice
+  when not just claim offered(daulo) = news_for_five
+  when not after i.thanks
+  urgent
+  - Thank you. You needn't have told me that.
+  - Are you going to help him?
+  reply: I haven't decided.
+    honest
+  reply: No.
+    remember wont_help
+  reply: What would you do, in my chair?
+    remember asked_her_too
