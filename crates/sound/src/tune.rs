@@ -77,7 +77,7 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
         if !clean.is_empty() {
             words.push(clean);
         }
-        let tail = w.trim_end_matches(|c: char| matches!(c, '"' | '\'' | '\u{2019}' | '\u{201d}' | ')'));
+        let tail = w.trim_end_matches(['"', '\'', '\u{2019}', '\u{201d}', ')']);
         let ending = match tail.chars().last() {
             Some('.' | '\u{2026}' | ':') => Some(End::Full),
             Some('?') => Some(End::Question),
@@ -85,10 +85,10 @@ fn split_phrases(line: &str) -> Vec<Phrase<'_>> {
             Some(',' | ';') => Some(End::Comma),
             _ => None,
         };
-        if let Some(ending) = ending {
-            if !words.is_empty() {
-                out.push(Phrase { words: std::mem::take(&mut words), ending });
-            }
+        if let Some(ending) = ending
+            && !words.is_empty()
+        {
+            out.push(Phrase { words: std::mem::take(&mut words), ending });
         }
     }
     if !words.is_empty() {
@@ -299,10 +299,12 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
             let mut sounds = s.sounds;
             let mut heart = s.heart;
             // The same sound at the end of one word and the start of the next is said once.
-            if let Some(b) = l.last_mut() {
-                if b.sounds.last() == sounds.first() && b.sounds.len() > b.heart + 1 && heart > 0 {
-                    b.sounds.pop();
-                }
+            if let Some(b) = l.last_mut()
+                && b.sounds.last() == sounds.first()
+                && b.sounds.len() > b.heart + 1
+                && heart > 0
+            {
+                b.sounds.pop();
             }
             if sounds.is_empty() {
                 sounds.push("@");
@@ -334,10 +336,11 @@ fn beats(words: Vec<Word>, count: &mut usize, dice: &mut Dice) -> Vec<Beat> {
         if l[i].name {
             w = 1.25;
         }
-        if let Some(b) = before {
-            if i - b < 2 && !last {
-                w = w.min(if l[i].name { 1.0 } else { 0.3 });
-            }
+        if let Some(b) = before
+            && i - b < 2
+            && !last
+        {
+            w = w.min(if l[i].name { 1.0 } else { 0.3 });
         }
         if w > 0.5 {
             before = Some(i);
@@ -384,8 +387,8 @@ fn lay(
                 Sort::Vowel => {
                     let weak = !b.strong;
                     ms *= match (tongue, weak) {
-                        (Tongue::Haskan, false) => 1.05,
-                        (Tongue::Haskan, true) => 0.84,
+                        (Tongue::Haskan, false) => 1.14,
+                        (Tongue::Haskan, true) => 0.92,
                         (Tongue::Veluan, false) => 1.22 + if b.long { 0.2 } else { 0.0 },
                         (Tongue::Veluan, true) => 0.92,
                     };
@@ -453,6 +456,9 @@ fn lay(
             // The breath runs out.
             loud -= 3.2 * i as f32 / n.max(2) as f32 + if left == 0 { 1.5 } else { 0.0 };
             loud += 0.9 * dice.soft();
+            if tongue == Tongue::Haskan && p.sort != Sort::Vowel {
+                ms *= 0.93;
+            }
             ms *= (1.0 + 0.11 * dice.soft() + *drift) / (v.pace * way.pace);
             if p.sort == Sort::Vowel {
                 ms = ms.max(48.0);

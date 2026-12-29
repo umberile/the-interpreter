@@ -729,6 +729,9 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
                     let e = [q + v(0., 0., 5.8), q - v(0., 0., 5.8)];
                     if let Some([b, c]) = last {
                         g.quad(&m, [b, e[0], e[1], c], [[0.; 2]; 4], PAPER, id + 9);
+                        // its empty back, which is what lies there in the light once it is over
+                        let out = (e[0] - b).cross(e[1] - b).normalize() * -0.06;
+                        g.quad(&m, [c + out, e[1] + out, e[0] + out, b + out], [[0.; 2]; 4], PAPER, id + 9);
                     }
                     last = Some(e);
                     q += v(a.cos(), a.sin().max(0.02), 0.0) * (15.2 / n as f32);
@@ -748,6 +751,9 @@ fn thing(t: Thing, p: Place, r: &Room, s: &Sculpts, g: &mut Geo, thin: &mut Geo)
                     PAPER,
                     id + 9 + k as u32,
                 );
+                // and its empty back, which is on top once it is folded over
+                let back = [v(*x0, 0.02, -5.), v(*x1, 0.02, -5.), v(*x1, 0.02, 5.), v(*x0, 0.02, 5.)];
+                g.quad(m, back, [[0.; 2]; 4], PAPER, id + 9 + k as u32);
                 for l in 0..5 {
                     let end = if k == 2 { x1 - 1.0 - 1.5 * hash(l as f32) } else { x1 - 0.1 };
                     let from = if k == 0 { x0 + 0.9 } else { x0 + 0.1 };

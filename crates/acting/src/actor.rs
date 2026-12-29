@@ -4,7 +4,7 @@
 
 use crate::body::Solid;
 use crate::dice::Dice;
-use crate::gestures::{Scene, gesture};
+use crate::gestures::{MORE, Scene, gesture};
 use crate::hold::*;
 use crate::laid::Push;
 use crate::limb::{Limb, Order, step};
@@ -12,6 +12,7 @@ use crate::look::Look;
 use crate::room;
 use crate::score::*;
 use crate::sit::{Sit, sits};
+use crate::stove;
 use crate::things::{Handling, Kind, Thing, between as pencil_between, home};
 use glam::{Mat4, Vec3, vec3};
 use interp_sim::{GESTURES, Who};
@@ -101,6 +102,21 @@ struct Change {
     prints: f32,
 }
 
+/// On the way round on the chair: 0 at the table, 1 with the back to it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swing {
+    from: f32,
+    to: f32,
+    start: i64,
+    prints: f32,
+}
+impl Swing {
+    fn at(&self, print: i64) -> f32 {
+        let u = (print - self.start) as f32 / self.prints.max(1.0);
+        self.from + (self.to - self.from) * curve(Pace::Soft, u)
+    }
+}
+
 pub struct Actor {
     pub p: Person,
     pub dice: Dice,
@@ -122,6 +138,11 @@ pub struct Actor {
     breath: f32,
     /// How much of it is in the chest.
     air: f32,
+    /// The back is turned to the table, for as long as nobody says otherwise. See `stove`.
+    pub away: bool,
+    swing: Swing,
+    /// The water runs.
+    pub tap: bool,
     pub pencil: bool,
     held: Vec<Held>,
     brought: Vec<(Kind, Mat4)>,
@@ -150,7 +171,7 @@ pub const STEP: Look = Look {
     cheek: 0.7,
     flare: 0.8,
     twist: 7.0,
-    breath: 0.9,
+    breath: 1.3,
     neck: [7.0, 5.0],
     brow_in: [1.0; 2],
     brow_out: [1.0; 2],
@@ -219,10 +240,14 @@ impl Actor {
         let zero = Arm { wrist: Vec3::ZERO, fingers: Vec3::Z, back: Vec3::Y, pole: Vec3::NEG_Y, pose: hand::RELAX };
         let look = wish.base;
         let pose = look.pose(who, [0.0; 2], [zero; 2]);
-        let sits: Vec<Sit> = sits(who).iter().map(|s| settled(&p, s, &pose)).collect();
+        let mut sits: Vec<Sit> = sits(who).iter().map(|s| settled(&p, s, &pose)).collect();
         let s = sits[sit];
+        sits.push(stove::sit(who));
         let limbs = [Limb::new(p.resolve(&s.hands[0], 0, &pose)), Limb::new(p.resolve(&s.hands[1], 1, &pose))];
         let mut a = Actor {
+            away: false,
+            swing: Swing::default(),
+            tap: false,
             pencil: s.pencil,
             p,
             dice: Dice::new(seed),
@@ -260,6 +285,70 @@ impl Actor {
         a
     }
 
+    /// Somebody who has had their back to the table for a while: what a door that opens on them shows.
+    pub fn turned_away(mut self, print: i64, wish: &Wish) -> Actor {
+        let who = self.p.who;
+        self.away = true;
+        self.pencil = false;
+        self.swing = Swing { from: 1.0, to: 1.0, start: print, prints: 1.0 };
+        let look = self.look.plus(&stove::BEHIND, 1.0);
+        self.pose = look.pose(who, [0.0; 2], self.pose.arm);
+        let s = self.seat();
+        self.limbs = [0, 1].map(|i| Limb::new(self.p.resolve(&s.hands[i], i, &self.pose)));
+        if who == Who::Inspector {
+            self.held = vec![Held { kind: Kind::Kettle, side: 1, at: Mat4::IDENTITY }];
+            self.tap = true;
+        }
+        self.turn = Turn { to: wish.gaze, from: [0.0; 2], start: -100, prints: 1.0 };
+        self.head = self.aim(&wish.gaze, wish, &look);
+        let orders = self.resting();
+        for s in 0..2 {
+            self.limbs[s].key = orders[s].key;
+        }
+        self
+    }
+    /// Round on the chair, with the back to the table or to it again.
+    pub fn swing(&mut self, print: i64, away: bool, seconds: f32) {
+        if self.away != away {
+            let from = self.swing.at(print - 1);
+            self.away = away;
+            self.swing = Swing { from, to: away as u8 as f32, start: print - 1, prints: (seconds * PRINTS).round() };
+        }
+    }
+    /// They are, or are not, where the night wants them, and no gesture brings them there: they go by themselves.
+    pub fn behind(&mut self, print: i64, away: bool) {
+        self.swing(print, away, stove::ROUND);
+        if self.p.who == Who::Inspector {
+            self.tap = away;
+            if away && !self.has(Kind::Kettle) {
+                self.held.push(Held { kind: Kind::Kettle, side: 1, at: Mat4::IDENTITY });
+            }
+        }
+    }
+    /// The first print from `print` on at which there is a table in front of them again.
+    pub fn back_at(&self, print: i64) -> i64 {
+        let s = &self.swing;
+        if self.away {
+            print + (stove::HURRY * PRINTS) as i64
+        } else if s.from > 0.0 {
+            print.max(s.start + (s.prints * 0.85) as i64)
+        } else {
+            print
+        }
+    }
+    /// How far round they are: 0 at the table, 1 with the back to it.
+    pub fn round(&self) -> f32 {
+        self.swing.at(self.print)
+    }
+    /// The kettle is not in anybody's hand.
+    pub fn has(&self, kind: Kind) -> bool {
+        self.held.iter().any(|h| h.kind == kind) || self.brought.iter().any(|b| b.0 == kind)
+    }
+    /// How they sit now.
+    fn seat(&self) -> Sit {
+        if self.away { *self.sits.last().unwrap() } else { self.sits[self.sit] }
+    }
+
     /// Start something. Returns its number.
     pub fn play(&mut self, print: i64, rank: Rank, score: Score) -> u64 {
         for p in &mut self.plays {
@@ -282,11 +371,11 @@ impl Actor {
         self.waiting = None;
         if self.put_away(print, false) {
             self.waiting = Some((word.to_string(), *scene));
-            return GESTURES.contains(&word);
+            return GESTURES.contains(&word) || MORE.contains(&word);
         }
         let scene = Scene { who: self.p.who, pencil: self.pencil, ..*scene };
         let Some(mut score) = gesture(word, &scene) else { return false };
-        score.name = GESTURES.iter().find(|g| **g == word).copied().unwrap_or("");
+        score.name = GESTURES.iter().chain(MORE).find(|g| **g == word).copied().unwrap_or("");
         self.play(print, Rank::Deed, score);
         true
     }
@@ -404,7 +493,16 @@ impl Actor {
         let mut p = look.pose(self.p.who, [0.0; 2], self.pose.arm);
         (p.yaw, p.pitch, p.roll) = (0.0, 0.0, 0.0);
         let b = self.p.spec.bearing(&p, self.point(g.at, w));
-        let far = if self.p.who == Who::Inspector { -b[0] } else { b[0] };
+        let mut far = if self.p.who == Who::Inspector { -b[0] } else { b[0] };
+        // Round by your side, whichever way is shorter: that is how the trunk goes too.
+        let round = self.round();
+        if round > 0.0 || self.swing.to > 0.0 {
+            if round < 0.5 && far > 125.0 {
+                far -= 360.0;
+            } else if round >= 0.5 && far < -125.0 {
+                far += 360.0;
+            }
+        }
         // What the eyes cannot do the head has to.
         let part = |x: f32, most: f32| (x * g.turn).clamp(x.min(0.0).max(x - most), x.max(0.0).min(x + most));
         let yaw = part(far, SIDE);
@@ -412,8 +510,9 @@ impl Actor {
     }
 
     fn resting(&self) -> [Order; 2] {
-        let s = &self.sits[self.sit];
-        let key = |i: usize, alone: bool| hash(0x517 + self.sit as u64 * 8 + i as u64 * 2, alone as u64);
+        let s = self.seat();
+        let n = if self.away { self.sits.len() } else { self.sit };
+        let key = |i: usize, alone: bool| hash(0x517 + n as u64 * 8 + i as u64 * 2, alone as u64);
         std::array::from_fn(|i| Order { key: key(i, false), hold: s.hands[i], prints: None, pace: Pace::Soft })
     }
 
@@ -444,7 +543,7 @@ impl Actor {
             }
         }
         // Where they lie on each other the upper one leaves first and comes back last.
-        let sit = self.sits[self.sit];
+        let sit = self.seat();
         let mut orders = self.resting();
         for s in 0..2 {
             orders[s].prints = back[s];
@@ -553,12 +652,25 @@ impl Actor {
             want.lean[0] = want.lean[0].min(10.0);
         }
         // The body gets there first, then the head finds its way from it.
-        let mut look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
+        let look = want.zip(&LEAST, f32::max).zip(&MOST, f32::min);
         let d = look.less(&self.look);
-        look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
-        self.look = look;
+        // What is slow is drawn every other print, both people in the same ones: a drawing that differs by a hair cuts
+        // every line anew and shows nothing.
+        let mut most = 0.0f32;
+        d.zip(&STEP, |d, s| (d / s).abs()).each(|_, x| most = most.max(x));
+        let idle = self.plays.iter().all(|p| p.rank == Rank::Idle);
+        if most >= 0.3 || print % 2 == 0 || w.mouth.is_some() || !idle {
+            self.look = self.look.plus(&d.zip(&STEP, |d, s| d.clamp(-s, s)), 1.0);
+        }
+        let look = self.look.plus(&stove::BEHIND, self.round());
+        // Only the eyes: the head stays with what it was looking at, and comes as much of the way as it takes for
+        // them to meet yours.
+        let mut goal = self.aim(&gaze, w, &look);
+        if gaze.turn == 0.0 {
+            let stay = self.aim(&w.gaze, w, &look);
+            goal = std::array::from_fn(|i| stay[i] + (goal[i] - stay[i]).clamp(-22.0, 22.0));
+        }
         if gaze != self.turn.to {
-            let goal = self.aim(&gaze, w, &look);
             let d = (goal[0] - self.head[0]).hypot(goal[1] - self.head[1]);
             // A big turn of the eyes takes a blink with it.
             if d > 24.0 && !still && self.blink.is_none() {
@@ -574,7 +686,6 @@ impl Actor {
             self.turn =
                 Turn { to: gaze, from: self.head, start: print, prints: ((2.5 + d / 11.0) * slow).round().max(2.0) };
         }
-        let goal = self.aim(&gaze, w, &look);
         let u = (print - self.turn.start) as f32 / self.turn.prints;
         let head = if u < 1.0 {
             let e = curve(Pace::Soft, u * 0.75 + 0.25 * u * (2.0 - u));
@@ -672,6 +783,17 @@ impl Actor {
             if (arm.pole - was).length() < 0.3 {
                 arm.pole = was;
             }
+            // The last hair of a hand's way waits for the next print but one.
+            let was = &self.pose.arm[own(who, s)];
+            let near = |a: Vec3, b: Vec3, d: f32| (a - b).length() < d;
+            if print % 2 != 0
+                && near(arm.wrist, was.wrist, 0.12)
+                && near(arm.fingers, was.fingers, 0.03)
+                && near(arm.back, was.back, 0.03)
+                && near(arm.pole, was.pole, 0.6)
+            {
+                arm = *was;
+            }
             pose.arm[own(who, s)] = arm;
         }
         self.pose = pose;
@@ -750,6 +872,8 @@ impl Actor {
                 self.brought.retain(|b| b.0 != kind);
                 self.amounts.retain(|b| b.0 != kind);
             }
+            Handling::Turned(away, over) => self.swing(print, away, over),
+            Handling::Tap(on) => self.tap = on,
             Handling::Turn(kind, to, over) => {
                 let from = self.amount(kind);
                 self.changes.retain(|c| c.kind != kind);
@@ -763,7 +887,12 @@ impl Actor {
         let touch = |by: By| m.transform_point3(contact(&self.p.spec.hand, &self.limbs[h.side].hand.pose, by));
         if h.kind == Kind::Kettle {
             // It hangs from the hand by a handle that turns in it. It tips when it is tipped.
-            return room::kettle(self.p.who, touch(BAIL), self.amount(h.kind));
+            let at = touch(BAIL);
+            // Away from the stove it turns with whoever carries it, or the handle would be across the fingers.
+            let k = self.round() * ((at - room::KETTLE).length() / 14.0).clamp(0.0, 1.0);
+            let turn = Mat4::from_rotation_y(-1.4 * k);
+            let still = room::kettle(self.p.who, at, self.amount(h.kind));
+            return Mat4::from_translation(at) * turn * Mat4::from_translation(-at) * still;
         }
         if h.kind != Kind::Sheet {
             return m * h.at;
@@ -799,7 +928,9 @@ impl Actor {
             }
         }
         if !self.plays.iter().any(|p| p.gone.is_none() && !p.score.things.is_empty()) {
-            self.held.clear();
+            // With the back turned the kettle stays in the hand.
+            let away = self.away;
+            self.held.retain(|h| away && h.kind == Kind::Kettle);
             self.brought.clear();
             for (k, x) in self.amounts.clone() {
                 if x != 0.0 && !self.changes.iter().any(|c| c.kind == k) {

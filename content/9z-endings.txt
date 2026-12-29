@@ -1,5 +1,175 @@
 # SPOILERS. How night one can end. Checked from the highest rank down.
-# What is said on the stairs comes last but one, so that the last thing is always hers.
+# What is said on the stairs comes last but one, so that the last thing is always hers, or yours.
+#
+# The groups below are used by several endings. Of a group only the first paragraph that fits is
+# shown. "page" is what stands on the page and isn't so because of you, "door" is what he believes
+# because of you. A night in which everything was passed on shows neither.
+
+shared page
+  para Under "cards written by" she has put your brother. Daulo never said that. You did.
+    only inspector: latest in_on_it(clerk) = yes
+    only inspector: remembers is_brother
+  para Under "cards written by" she has put the clerk. Daulo never said that. You did.
+    only inspector: latest in_on_it(clerk) = yes
+  para Beside "clerk" it says "across the line". Daulo hadn't told her that. She has it from you.
+    only inspector: latest where(clerk, now) = across
+    only not inspector: latest alive(clerk) = no
+  para The page has Daulo alone in the granary that night. He had told you there were two of them.
+    only inspector: told at_granary(clerk) = no
+    only not inspector: told at_granary(clerk) = yes
+    only prisoner: said at_granary(clerk) = yes
+  para It says on the page that the two letters are his own. He had told you whose they were.
+    only inspector: latest initialled(receipt) = daulo
+    only prisoner: said initialled(receipt) = clerk
+  para It says on the page that nobody called at the granary that night. He had only told you about a cat.
+    only inspector: told callers(ninth_night) = 0
+  para Where the sacks go she has put "not counted", and a question mark. He had told you twelve.
+    only inspector: remembers never_counted
+    only not inspector: told sacks(total) = _
+  para There is nothing on the page about the thirtieth. You told her he was in no hurry.
+    only inspector: remembers no_hurry
+    only not inspector: told wanted_by(shoes) = birthday
+  para The margin has an aunt in it, who kicks. He had been talking about a cow.
+    only inspector: told who_is(runoa) = aunt
+    only not inspector: told who_is(runoa) = cow
+  para It says on the page that he liked the soup. Nobody will ever look into that one.
+    only inspector: told liked(daulo, soup) = good
+    only prisoner: said liked(daulo, soup) = thin
+
+shared shoes
+  para He looks at the shoes for as long as the guard lets him. They're going in the bag on the thirtieth. You told him they weren't.
+    only prisoner: remembers shoes_kept
+  para She puts the shoes away in her drawer. He went up believing they were as good as across the line.
+    only prisoner: remembers shoes_promised
+  para She has tied a label to the shoes, for a girl in Pump Row. He had said they were his own.
+    only inspector: told shoes_for(shoes) = neighbours_child
+    only prisoner: said shoes_for(shoes) = daulo
+    only prisoner: told goes_across(bag) = birthday
+  para Under "children" she has crossed out "none" and put "one". He went up without hearing of it.
+    only inspector: told shoes_for(shoes) = own_child
+    only not inspector: told children(daulo) = 0
+    only not prisoner: remembers has_daughter
+    only not after p.age
+    only not after p.children.never
+
+shared door
+  para At the door Daulo turns the wrong way, towards the cellar, and whistles down the steps. He waits for somebody to whistle back.
+    only prisoner: remembers have_him
+    only not prisoner: remembers not_had
+  para At the door Daulo asks the guard for his coat. The guard looks at her. It was you who told him he was going home.
+    only prisoner: remembers home_soon
+    only inspector: told signs(daulo) = yes
+  para At the door Daulo asks the guard for his coat. The guard looks at her. It was you who told him he was going home.
+    only prisoner: remembers home_promised
+    only not after p.sacks.home
+  para At the door Daulo holds up ten fingers to the guard, and shrugs. Ten months at the most, you'd told him.
+    only prisoner: told price(large_theft) = ten_months
+    only not prisoner: told price(large_theft) = eight_years
+  para At the door Daulo asks for a form eight, to take up with him. The guard has never heard of one.
+    only prisoner: remembers form_eight
+  para He signed without asking what was in the margin. You had told him there was nothing in it.
+    only prisoner: remembers hid_margin
+    only inspector: told signs(daulo) = yes
+  para On his way past the table Daulo pats the recorder. It hadn't kept him very warm, but he is a polite man.
+    only prisoner: told use(red_light) = heater
+    only not prisoner: told use(red_light) = recorder or prisoner: remembers heater_now
+    only not after p.both.late
+
+shared folder
+  para There are two sheets about you in the folder now. She squares them before she ties the string.
+    only inspector: accused >= 2
+  para There is a sheet about you in the folder now. She has left room on it.
+    only inspector: accused >= 1
+  para There are small question marks down the side of the page. She has put them wherever you were quickest.
+    only inspector: suspects interpreter >= 4
+  para Beside one of his answers she has written "shortened", with a small tick after it, because you had said so yourself.
+    only inspector: remembers admitted_cut
+
+shared column
+  para The second column is headed "Excuses". She has let you have the last line of it for your apology.
+    only inspector: remembers column_excuses
+  para The second column has a heading, in capitals. There are several reasons under it, and she has ruled some lines for more.
+    only inspector: remembers column_reasons
+  para The second column is headed "Weather". Mr Tefkot will want that explained to him.
+    only inspector: remembers column_weather
+
+shared answer
+  para "Then stop," she says at the door. "Good night."
+    only inspector: remembers said_changing
+  para She turns the page round and looks at it for a while from his side of the table.
+    only inspector: remembers said_frightened
+  para "On my side," she says, doing up her bag. "That would make two of us."
+    only inspector: remembers on_her_side
+  para In the margin she has written that his hand was out, and the time.
+    only inspector: remembers said_hand
+  para She feels in her pocket for the pencil he wanted, and finds two.
+    only inspector: remembers two_pencils
+  para She takes a knife to the pencil before she puts it away. It was sharp.
+    only inspector: remembers wants_knife
+  para Under the empty line she has written "signs better in the mornings", and your initials.
+    only inspector: remembers mornings
+  para She asks the guard whether Daulo came in with glasses. He didn't.
+    only inspector: remembers said_glasses
+  para "Neighbour," she says, trying it. She swallows the end of it, the way he does.
+    only inspector: remembers said_neighbour
+  para "Interpreter," she says, doing up her bag. "He had a shorter word than that."
+    only inspector: remembers said_interpreter
+  para "Friend," she says, doing up her bag. "After one evening. You're both very quick."
+    only inspector: remembers said_friend
+  para The form for the family is in the basket under the table, torn across once.
+    only inspector: remembers wont_need
+  para The form for the family is at the front of the folder, where she can find it.
+    only inspector: remembers near_form
+  para The form for the family is back in the folder. A corner of it is showing.
+    only after i.night.taken_back
+
+shared priced
+  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
+    only inspector: remembers priced
+
+shared porrek
+  para Beside the word "clerk" she has written Porrek. Somebody will go down there in the morning and knock.
+    only inspector: told family(clerk) = porrek or inspector: believes family(clerk) = porrek
+    only not inspector: remembers no_porrek
+    only not inspector: remembers is_brother
+    only not inspector: believes family(clerk) = pennash
+    only not inspector: latest family(clerk) = pennash
+
+shared stairs
+  para On the stairs Daulo doesn't turn round. He has a good deal to say to the banister.
+    only prisoner: remembers wont_sign
+  para On the stairs Daulo goes past you as if you were a coat stand.
+    only prisoner: remembers betrayed
+  para On the stairs Daulo says it without turning his head. "He began a letter to you once. It went in the stove." Then the guard shuts the door.
+    only prisoner: remembers deal
+    only inspector: told false_cards(later_weeks) = 5
+    only after p.last_seen.trust
+  para On the stairs Daulo says it without turning his head. "He puts too much salt in everything." Then the guard shuts the door.
+    only prisoner: remembers deal
+    only inspector: told false_cards(later_weeks) = 5
+  para On the stairs Daulo looks at your shoes, and then at you, and says nothing about either.
+    only prisoner: remembers deal
+  para On the stairs Daulo looks back once and nods. You had asked him whether he was well.
+    only prisoner: remembers asked_well
+  para On the stairs Daulo says it without turning his head. "He says you never once hung your coat up." Then the guard shuts the door.
+    only prisoner: remembers asked_about_me
+    only inspector: told false_cards(later_weeks) = 5
+  para On the stairs Daulo opens his mouth, looks at your hands, and thinks better of it.
+    only prisoner: remembers asked_about_me
+  para On the stairs Daulo turns round as if he had thought of an answer, and the guard turns him back.
+    only prisoner: remembers asked_side
+  para On the stairs Daulo holds up five fingers behind his back, and then one more, and shakes his head at it.
+    only prisoner: remembers asked_five
+  para On the stairs Daulo rubs his thumb against two fingers. He doesn't look round to see whether you saw.
+    only prisoner: remembers no_deal
+  para Three days ago somebody salted a soup twice. You get to the bottom of the stairs before you notice the stairs.
+    only after p.last_seen.trust
+  para On the stairs Daulo holds one hand low down, where only you can see it, with all five fingers spread.
+
+shared later
+  # You had asked her to wait until then.
+  para "He's gone up," she says. She has kept her pencil out for it.
+    only inspector: remembers ask_later
 
 ending quiet "A quiet evening"
   # You were asked to sit between them, and you sat.
@@ -42,13 +212,13 @@ ending livestock "Livestock"
     only inspector: accused >= 1
   para She closes the folder on a page nobody has signed, and moves the bread to her own side.
     only not prisoner: said signs(daulo) = yes or not inspector: told signs(daulo) = yes
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
+  use page
+  use shoes
+  use column
   para Before the guard takes him up he wets one finger in his tea and writes a 5 on the wood.
     only prisoner: remembers not_his_figure
     only not inspector: told false_cards(later_weeks) = 5
+  use door
   para Then she copies one word on to a card. Ebbin, noun, of cattle.
     only not inspector: remembers named_after
   para Then she copies one word on to a card. Ebbin, noun, of cattle. Underneath, smaller: also of clerks.
@@ -57,36 +227,30 @@ ending livestock "Livestock"
     only prisoner: remembers knows_cow
   para Daulo stops at the door and looks at the card. "What's she got his name on there for?" The guard doesn't wait for an answer.
     only not prisoner: remembers knows_cow
-  para "Neighbour," she says on the landing, trying it. She swallows the end of it, the way he does.
-    only inspector: remembers said_neighbour
-  para "Interpreter," she says on the landing. "He had a shorter word than that."
-    only inspector: remembers said_interpreter
-  para "Friend," she says on the landing. "After one evening. You're both very quick."
-    only inspector: remembers said_friend
+  use answer
   para She writes something small on the card and turns it over before you can read it.
     only not inspector: remembers named_after
 
 ending tefkot "Mr Tefkot, at six"
   # She has laid two things side by side more than once, and there will be a third pair of ears.
   rank 7
-  when after i.night.tefkot
+  when after i.night.tefkot or after i.night.tefkot.brother
   para She takes the reel off the machine, writes the date on it, and puts it back on again.
+  use door
+  use stairs
   para You are asked to wait in the passage. There is a bench. It takes forty minutes, and through the door you can hear your own voice, going over the same sentence.
   para She laughs once, early on. That will be something of his.
     only inspector: remembers soup_tape
-  para "He'll follow about half," she says when she comes out. "I'd like the other half from you before he's had it. Half past five."
+  use page
+  use column
   para On the label, under the date, she has written that you told her first.
     only inspector: remembers told_first
   para On the label, under the date, she has written the word "no" and the time you said it.
     only inspector: remembers said_no
-  para On the stairs Daulo is ahead of you with the guard. He holds up one hand, low down, where only you can see it. Five fingers.
-    only not prisoner: remembers wont_sign
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo goes past you as if you were a coat stand.
-    only prisoner: remembers betrayed
-    only not prisoner: remembers wont_sign
-  para On the stairs Daulo is ahead of you with the guard. He doesn't turn round, and he has a good deal to say to the banister.
-    only prisoner: remembers wont_sign
+  para Your surname is on the label too, with a small 2 after it.
+    only inspector: remembers is_brother
+  use later
+  para "He'll follow about half," she says when she comes out. "I'd like the other half from you before he's had it. Half past five."
 
 ending other "The other one"
   # He will not talk with you in the middle.
@@ -100,35 +264,24 @@ ending other "The other one"
     only not prisoner: remembers knows_tefkot
   para She understands that without help. "It'll have to be you tomorrow as well," she says. "There isn't anybody else."
     only not prisoner: remembers knows_tefkot
-  para "Then stop," she says at the door. "Good night."
-    only inspector: remembers said_changing
-  para She turns the page round and looks at it for a while from his side of the table.
-    only inspector: remembers said_frightened
-  para "On my side," she says, doing up her bag. "That would make two of us."
-    only inspector: remembers on_her_side
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
-  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
-    only inspector: remembers priced
-  para Beside the word "clerk" she has written Porrek. Somebody will go down there in the morning and knock.
-    only inspector: told family(clerk) = porrek or inspector: believes family(clerk) = porrek
-    only not inspector: remembers no_porrek
-    only not inspector: remembers is_brother
-    only not inspector: believes family(clerk) = pennash
-    only not inspector: latest family(clerk) = pennash
+  use page
+  use porrek
+  use folder
+  use column
+  use priced
+  use answer
   para The word "cow" is still in her margin, with a line under it.
     only inspector: remembers cow_stands
     only not inspector: remembers no_cow
     only not inspector: remembers is_brother
   para He goes up the stairs without looking round. The guard has to hurry.
+  use later
 
 ending form "A form for the family"
   # He is dead, as far as she knows, and she has a form for it, whatever the last question was.
   rank 5
   when inspector: latest alive(clerk) = no
-  para She sends Daulo to wait at the door, and takes a sheet of paper out of the folder. It's for the family of the clerk. She has had it ready since she was told.
+  para She keeps Daulo waiting at the door, and takes a sheet of paper out of the folder. It's for the family of the clerk. She has had it ready since she was told.
     only not after i.night.dead
     only not after i.night.dead.yours
   para It's one sheet. Name, last seen, where, and a line for whoever is telling. "You're from there," she says. "How do they put it?"
@@ -147,18 +300,19 @@ ending form "A form for the family"
   para On the table there is a cup of cold tea. Before the guard takes him up Daulo wets one finger in it and writes a 5 on the wood.
     only prisoner: remembers not_his_figure
     only not inspector: told false_cards(later_weeks) = 5
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
+  use page
+  use shoes
+  use folder
+  use column
   para The word "cow" is still in her margin, with a line under it.
     only inspector: remembers cow_stands
     only not inspector: remembers no_cow
     only not inspector: remembers is_brother
-  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
-    only inspector: remembers priced
+  use priced
+  use door
   para Daulo goes up past you as if you were a coat stand.
     only prisoner: remembers betrayed
+  use later
   para She writes the address herself. Pump Row, number three. She doesn't ask you to spell it.
     only inspector: remembers sent_mother
   para She folds it in three and gives it to you. It goes in the pocket where you keep his last letter.
@@ -174,79 +328,34 @@ ending figure "Somebody else's figure"
     only not inspector: remembers said_wants_five
   para She has crossed your figure out and written nothing beside it. He can do that himself tomorrow, she says.
     only inspector: remembers said_wants_five
-  para Beside the word "clerk" she has written Porrek. Somebody will go down there in the morning and knock.
-    only inspector: told family(clerk) = porrek or inspector: believes family(clerk) = porrek
-    only not inspector: remembers no_porrek
-    only not inspector: remembers is_brother
-    only not inspector: believes family(clerk) = pennash
-    only not inspector: latest family(clerk) = pennash
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
+  use page
+  use shoes
+  use porrek
+  use folder
+  use column
+  use answer
   para Before the guard takes him up he wets one finger in his tea and writes a 5 on the wood.
+  use later
 
 ending spelled "Two Ns"
   # She has your name on her page.
   rank 2
   when inspector: believes family(clerk) = pennash or inspector: latest family(clerk) = pennash or inspector: remembers is_brother
-  para She sends Daulo up and pours you a second cup. "Does your brother write with his left?" You hadn't mentioned it. She nods at the smear on the receipt, a moment late.
+  para She keeps Daulo waiting at the door and pours you a second cup. "Does your brother write with his left?" You hadn't mentioned it. She nods at the smear on the receipt, a moment late.
     only inspector: remembers is_brother
   para She looks at your lapel while she folds the page. She doesn't ask you anything else, and she wishes you good night by your name.
     only not inspector: remembers is_brother
   para She has put Pennao on the page, and the other one after it, in brackets.
     only inspector: remembers left_pennao
-  para "Then stop," she says at the door. "Good night."
-    only inspector: remembers said_changing
-  para She turns the page round and looks at it for a while from his side of the table.
-    only inspector: remembers said_frightened
-  para "On my side," she says, doing up her bag. "That would make two of us."
-    only inspector: remembers on_her_side
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
-  para The form for the family is back in the folder. A corner of it is showing.
-    only after i.night.taken_back
-  para On the stairs Daulo says it without turning his head. "He puts too much salt in everything." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only not after p.last_seen.trust
-  para On the stairs Daulo says it without turning his head. "He began a letter to you once. It went in the stove." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only after p.last_seen.trust
-  para On the stairs Daulo looks at your shoes, and then at you, and says nothing about either.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo goes past you as if you were a coat stand.
-    only prisoner: remembers betrayed
-  para On the stairs Daulo looks back once and nods. You had asked him whether he was well.
-    only prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo turns round as if he had thought of an answer, and the guard turns him back.
-    only prisoner: remembers asked_side
-    only not prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo says it without turning his head. "He says you never once hung your coat up." Then the guard shuts the door.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo opens his mouth, looks at your hands, and thinks better of it.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para Three days ago somebody salted a soup twice. You get to the bottom of the stairs before you notice the stairs.
-    only after p.last_seen.trust
-    only not prisoner: remembers deal
-    only not prisoner: remembers asked_side
-    only not prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
-    only inspector: remembers priced
+  use page
+  use shoes
+  use folder
+  use column
+  use priced
+  use answer
+  use door
+  use stairs
+  use later
   para You are on the page now, under him. Two Ns, twice.
     only inspector: remembers on_page
   para There is a gap on the page where you were. She has measured it with the pencil.
@@ -264,123 +373,35 @@ ending porrek "Porrek, family of"
     only inspector: remembers said_dozens
   para "Two of them like a walk," she says, and gives the card to the guard.
     only inspector: remembers let_look
-  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
-    only inspector: remembers priced
-  para "Then stop," she says at the door. "Good night."
-    only inspector: remembers said_changing
-  para She turns the page round and looks at it for a while from his side of the table.
-    only inspector: remembers said_frightened
-  para "On my side," she says, doing up her bag. "That would make two of us."
-    only inspector: remembers on_her_side
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
-  para The form for the family is back in the folder. A corner of it is showing.
-    only after i.night.taken_back
-  para On the stairs Daulo says it without turning his head. "He puts too much salt in everything." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only not after p.last_seen.trust
-  para On the stairs Daulo says it without turning his head. "He began a letter to you once. It went in the stove." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only after p.last_seen.trust
-  para On the stairs Daulo looks at your shoes, and then at you, and says nothing about either.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo goes past you as if you were a coat stand.
-    only prisoner: remembers betrayed
-  para On the stairs Daulo looks back once and nods. You had asked him whether he was well.
-    only prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo turns round as if he had thought of an answer, and the guard turns him back.
-    only prisoner: remembers asked_side
-    only not prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo says it without turning his head. "He says you never once hung your coat up." Then the guard shuts the door.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo opens his mouth, looks at your hands, and thinks better of it.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para Three days ago somebody salted a soup twice. You get to the bottom of the stairs before you notice the stairs.
-    only after p.last_seen.trust
-    only not prisoner: remembers deal
-    only not prisoner: remembers asked_side
-    only not prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
+  use page
+  use shoes
+  use folder
+  use column
+  use priced
+  use answer
+  use door
+  use stairs
+  use later
   para You know that end of town door by door. There isn't a Porrek behind any of them.
 
 ending letters "Two letters"
   # She has E.P. and nothing to put behind it.
   para She folds the page in three and puts it in her bag. The folder stays on the table, and she forgets to tie the string.
   para "Ninety-odd doors," she says at the window. "I'd like to have it right."
-    only after i.plate
   para Under the two letters she has written one word, Ebbin, and a full stop.
     only inspector: remembers knows_clerk or inspector: told who_is(ebbin) = clerk
   para She has rubbed Porrek out. You can still read it underneath.
     only inspector: remembers no_porrek
-  para "Then stop," she says at the door. "Good night."
-    only inspector: remembers said_changing
-  para She turns the page round and looks at it for a while from his side of the table.
-    only inspector: remembers said_frightened
-  para "On my side," she says, doing up her bag. "That would make two of us."
-    only inspector: remembers on_her_side
-  para In the margin she has written that his hand was out, and the time.
-    only inspector: remembers said_hand
-  para She feels in her pocket for the pencil he wanted, and finds two.
-    only inspector: remembers two_pencils
-  para She has written the price in the margin, what he wanted and what he had to give for it. She hasn't written who told her.
-    only inspector: remembers priced
-  para The form for the family is back in the folder. A corner of it is showing.
-    only after i.night.taken_back
-  para "Neighbour," she says on the landing, trying it. She swallows the end of it, the way he does.
-    only inspector: remembers said_neighbour
-  para "Interpreter," she says on the landing. "He had a shorter word than that."
-    only inspector: remembers said_interpreter
-  para "Friend," she says on the landing. "After one evening. You're both very quick."
-    only inspector: remembers said_friend
-  para On the stairs Daulo says it without turning his head. "He puts too much salt in everything." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only not after p.last_seen.trust
-  para On the stairs Daulo says it without turning his head. "He began a letter to you once. It went in the stove." Then the guard shuts the door.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-    only after p.last_seen.trust
-  para On the stairs Daulo looks at your shoes, and then at you, and says nothing about either.
-    only prisoner: remembers deal
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo goes past you as if you were a coat stand.
-    only prisoner: remembers betrayed
-  para On the stairs Daulo looks back once and nods. You had asked him whether he was well.
-    only prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo turns round as if he had thought of an answer, and the guard turns him back.
-    only prisoner: remembers asked_side
-    only not prisoner: remembers asked_well
-    only not prisoner: remembers betrayed
-  para On the stairs Daulo says it without turning his head. "He says you never once hung your coat up." Then the guard shuts the door.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only inspector: told false_cards(later_weeks) = 5
-  para On the stairs Daulo opens his mouth, looks at your hands, and thinks better of it.
-    only prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
-    only not inspector: told false_cards(later_weeks) = 5
-  para Three days ago somebody salted a soup twice. You get to the bottom of the stairs before you notice the stairs.
-    only after p.last_seen.trust
-    only not prisoner: remembers deal
-    only not prisoner: remembers asked_side
-    only not prisoner: remembers asked_about_me
-    only not prisoner: remembers betrayed
+  para Beside the P she has written Porrek, so lightly that it would blow away. She had it from you.
+    only inspector: latest family(clerk) = porrek
+    only not inspector: remembers no_porrek
+  use page
+  use shoes
+  use folder
+  use column
+  use priced
+  use answer
+  use door
+  use stairs
+  use later
   para The receipt is still on the table when you leave, with the top folded under.

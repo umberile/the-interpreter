@@ -5,21 +5,22 @@ line i.shoes
   by inspector
   serves be_fair
   rank 1
-  when turn >= 22 or after i.where or after i.where.known or after i.where.yours or after i.died or after i.receipt.yours
+  when turn >= 21 or after i.e_cow.named or after i.where or after i.where.known or after i.where.yours or after i.died or after i.receipt.yours
   shows p_slip
   - You had a pair of child's shoes on you, new. The slip says you have no children.
     claim children(daulo) = 0
-    soft: You had a pair of child's shoes on you.
-      means nothing
+    tone gentle
     alt: You had a pair of child's shoes on you. The slip says they're stolen.
       act threat
+      tone hard
   - Who are the shoes for?
     ask shoes_for(shoes)
-    soft: I wondered about the shoes.
     alt: Careful with this one. Who are the shoes for?
       ask shoes_for(shoes)
       act warn
       feel trust 1
+    alt: This is from me. You're at number five. Who's at number three?
+      ask next_door(daulo)
 
 line p.shoes
   # A lie so thin that the player will want to help it.
@@ -28,17 +29,14 @@ line p.shoes
   - They're mine. I had smaller feet before the winter.
     claim shoes_for(shoes) = daulo
     lie
-    soft: A friend asked me to get them.
-      means nothing
-      act dodge
+    tone warm
     alt: They're for my daughter.
       claim shoes_for(shoes) = own_child
     alt: They're for a girl on my street.
       claim shoes_for(shoes) = neighbours_child
   - There's a birthday on the thirtieth.
     claim wanted_by(shoes) = birthday
-    soft: Somebody's waiting for them.
-      means nothing
+    tone gentle
     alt: Keep the shoes. I don't want any trouble.
       remember gave_up_shoes
 
@@ -50,15 +48,13 @@ line p.shoes.stolen
   rank 2
   - Stolen? I counted the money out twice.
     show anger
-    soft: I paid for those.
     alt: Put down stolen, then. I've had worse put down.
       tone cold
     alt: They're for my daughter.
       claim shoes_for(shoes) = own_child
   - There's a birthday on the thirtieth.
     claim wanted_by(shoes) = birthday
-    soft: Somebody's waiting for them.
-      means nothing
+    tone gentle
     alt: Keep the shoes. I don't want any trouble.
       remember gave_up_shoes
 
@@ -70,16 +66,14 @@ line p.shoes.careful
   rank 2
   - Shoes? They came with the coat.
     act dodge
-    soft: I couldn't say, about the shoes.
-      act dodge
+    tone cold
     alt: They're for a girl on my street.
       claim shoes_for(shoes) = neighbours_child
     alt: They're for my daughter.
       claim shoes_for(shoes) = own_child
   - There's a birthday on the thirtieth.
     claim wanted_by(shoes) = birthday
-    soft: Somebody's waiting for them.
-      means nothing
+    tone gentle
     alt: Keep the shoes. I don't want any trouble.
       remember gave_up_shoes
 
@@ -92,9 +86,7 @@ line p.shoes.again
   - Mine. They pinch.
     claim shoes_for(shoes) = daulo
     lie
-    soft: I've said all I know about shoes.
-      means instead
-      act dodge
+    tone cold
     alt: They're for a girl on my street.
       claim shoes_for(shoes) = neighbours_child
     alt: They're for my daughter.
@@ -102,8 +94,7 @@ line p.shoes.again
   - She'll be five on the thirtieth. Don't pass that on.
     claim wanted_by(shoes) = birthday
     remember passed_on
-    soft: Don't make a fuss about it.
-      means nothing
+    tone gentle
     alt: I'd like them back, if it's all the same.
 
 line i.daughter
@@ -114,14 +105,13 @@ line i.daughter
   rank 5
   - You told me the shoes were for your daughter. The slip says you have no children.
     said shoes_for(shoes) = own_child
-    soft: The slip doesn't mention a daughter.
-      means nothing
+    tone formal
     alt: She has written down a daughter. Is there one?
       ask children(daulo)
       act coach
   - Have you a child, yes or no?
     ask children(daulo)
-    soft: Is there a child?
+    tone gentle
     alt: How old is your daughter?
       ask age(own_child)
 
@@ -130,19 +120,16 @@ line p.age
   by prisoner
   answers age(own_child)
   - How old is who?
-    soft: I'd have to think.
-      act dodge
     alt: Five, on the thirtieth.
       claim age(own_child) = 5
       claim shoes_for(shoes) = own_child
+      remember age_five
     alt: I haven't a daughter. They're for a girl on my street.
       claim children(daulo) = 0
       claim shoes_for(shoes) = neighbours_child
   - Which of you two has given me a daughter?
     claim children(daulo) = 0
     show laughing
-    soft: I think we've been talking about two different things.
-      means nothing
     alt: I don't like to talk about family.
 
 line p.children
@@ -151,14 +138,9 @@ line p.children
   answers children(daulo)
   - None. I've a whistle and half a landing.
     claim children(daulo) = 0
-    soft: Not that I've been told.
-      means nothing
-      act dodge
+    tone warm
     alt: One. She isn't on the form.
       claim children(daulo) = 1
-  - Can't a man buy shoes? The shop didn't ask.
-    soft: It's only a pair of shoes.
-    alt: I didn't want the whole building to know.
 
 line p.children.never
   # "You told me the shoes were for your daughter." He never did.
@@ -169,15 +151,12 @@ line p.children.never
   - What daughter? I never said a daughter.
     deny $a
     show laughing
-    soft: I don't think I said that.
-      means nothing
     alt: Yes. My daughter.
       yes
       claim shoes_for(shoes) = own_child
   - There's a girl on my street. She's all feet.
     claim shoes_for(shoes) = neighbours_child
-    soft: The shoes are for somebody small.
-      means nothing
+    tone gentle
     alt: I don't like to talk about family.
   quiet: You've a daughter until ten o'clock.
     act coach
@@ -194,13 +173,12 @@ line i.kettle
   - The shoes can go over the line in our post bag. It leaves on the thirtieth.
     claim goes_across(bag) = birthday
     act offer
-    soft: I'll see what can be done about the shoes.
-      means nothing
+    tone gentle
     alt: The shoes stay here.
       act refuse
       remember shoes_kept
-  - They turn the water off at night. I'm going to fill the kettle while I can.
-    soft: I'm going to make some tea.
+      tone cold
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -216,15 +194,11 @@ line i.kettle.drawer
   when not remembers kettle_on
   marks kettle_on
   - The shoes can stay in my drawer until somebody tells me about them.
-    soft: I'll look after the shoes.
     alt: The shoes will get there. I'll see to it.
       act offer
       remember shoes_promised
-    alt: The shoes stay here.
-      act refuse
-      remember shoes_kept
-  - They turn the water off at night. I'm going to fill the kettle while I can.
-    soft: I'm going to make some tea.
+      tone gentle
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -241,15 +215,12 @@ line i.kettle.two
   when not remembers kettle_on
   marks kettle_on
   - The slip says you've no children and you say one. The shoes stay here until those agree.
-    soft: I'll keep the shoes until the papers are in order.
+    tone formal
     alt: The shoes will get there. I'll see to it.
       act offer
       remember shoes_promised
-    alt: The shoes stay here.
-      act refuse
-      remember shoes_kept
-  - They turn the water off at night. I'm going to fill the kettle while I can.
-    soft: I'm going to make some tea.
+      tone gentle
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -264,15 +235,12 @@ line i.kettle.thumb
   when not remembers kettle_on
   marks kettle_on
   - I don't want the shoes. They wouldn't go over my thumb.
-    soft: There's no need to give up the shoes.
+    tone gentle
     alt: The shoes will get there. I'll see to it.
       act offer
       remember shoes_promised
-    alt: The shoes stay here.
-      act refuse
-      remember shoes_kept
-  - They turn the water off at night. I'm going to fill the kettle while I can.
-    soft: I'm going to make some tea.
+      tone gentle
+  - They turn the water off at ten. I'll go and fill the kettle.
     alt: She's turning her back. You've got two minutes.
       act coach
       feel trust 1
@@ -282,18 +250,21 @@ line p.bargain
   by prisoner to interpreter
   serves hide_the_clerk
   rank 5
-  when after i.kettle
-  when told goes_across(bag) = birthday
   when feels trust >= 0
   when suspects interpreter < 6
   when not after p.bargain.free
   when not after p.bargain.drawer
   when not after p.bargain.cold
   when not remembers betrayed
+  when after i.kettle or after i.kettle.drawer or after i.kettle.two or after i.kettle.thumb
+  when told goes_across(bag) = birthday or remembers shoes_promised
   - Half now. He's eating, and he still smudges.
-  - See that five stays five and that bag really goes, and you'll have the other half.
+    tone gentle
+  - See that five stays five and the shoes really go, and you'll have the other half.
     act offer
+    tone hard
   - If she asks, I was telling you about my mother's hip.
+    tone warm
   reply: Five, and the shoes. Agreed.
     feel trust 2
     remember deal
@@ -320,9 +291,12 @@ line p.bargain.drawer
   when not after p.bargain.cold
   when not remembers betrayed
   - Half now. He's eating, and he still smudges.
+    tone gentle
   - Five on that page, and you'll have the other half. The shoes I'll see to myself.
     act offer
+    tone hard
   - If she asks, I was telling you about my mother's hip.
+    tone warm
   reply: Five. Agreed.
     feel trust 2
     remember deal
@@ -350,9 +324,12 @@ line p.bargain.free
   when not after p.bargain.cold
   when not remembers betrayed
   - Three days ago, I said, and I let you have that for nothing. I must be tired.
+    tone bitter
   - What he says about you costs a five on that page.
     act offer
+    tone hard
   - If she asks, I was telling you about my mother's hip.
+    tone warm
   reply: Five. Agreed.
     feel trust 2
     remember deal
@@ -376,8 +353,10 @@ line p.bargain.cold
   when not after p.bargain.drawer
   when not after p.bargain.free
   - You give short weight, neighbour. I've been watching her pencil.
+    tone cold
   - Let it say five when I sign it. After that I'll tell you what the boy says about you.
     act offer
+    tone hard
   reply: It'll say five.
     feel trust 2
     remember deal
@@ -415,6 +394,7 @@ line i.aside.cold
   when not after i.aside.cold
   urgent
   - I had my back to you. That didn't sound like shoes.
+    tone cold
   - What was it?
   reply: He wants me to see that the page says five. I'd get news of Ebbin.
     claim offered(daulo) = news_for_five
@@ -432,9 +412,11 @@ line i.lid
   when after i.aside.kettle or after i.aside.cold
   rank 1
   - I saw myself in the lid of the kettle. There's ink on my chin.
+    tone gentle
   - How long has it been there?
   reply: Since the letter, at least. He mentioned it, and I left it out.
     honest
+    act apology
   reply: I hadn't noticed.
     excuse not_noticed
   reply: I thought you'd rather not know.
@@ -450,16 +432,14 @@ line i.priced
   tape on
   - I hear there's a price on five. It's paid in news of Ebbin.
     claim offered(daulo) = news_for_five
-    soft: I hear you two have been talking.
-      means nothing
+    tone cold
     alt: She heard us. I had to give her something.
       act apology
       claim offered(daulo) = news
   - Why does it have to be five?
     ask false_cards(later_weeks)
-    soft: How sure are you of that number?
-    alt: One last time. How many cards were there?
-      ask false_cards(later_weeks)
+    alt: You needn't answer. She only wants you to know that she knows.
+      act comfort
 
 line i.priced.dead
   # The same, when you have told her that the man is dead.
@@ -472,16 +452,14 @@ line i.priced.dead
   tape on
   - I hear there's a price on five. It's paid in news of a dead man.
     claim offered(daulo) = news_for_five
-    soft: I hear you two have been talking.
-      means nothing
+    tone cold
     alt: She heard us. I had to give her something.
       act apology
       claim offered(daulo) = news
   - Why does it have to be five?
     ask false_cards(later_weeks)
-    soft: How sure are you of that number?
-    alt: One last time. How many cards were there?
-      ask false_cards(later_weeks)
+    alt: You needn't answer. She only wants you to know that she knows.
+      act comfort
 
 line i.priced.cow
   # The same, when Ebbin is still an animal.
@@ -495,16 +473,14 @@ line i.priced.cow
   tape on
   - I hear there's a price on five. It's paid in news of a cow.
     claim offered(daulo) = news_for_five
-    soft: I hear you two have been talking.
-      means nothing
+    tone cold
     alt: She heard us. I had to give her something.
       act apology
       claim offered(daulo) = news
   - Why does it have to be five?
     ask false_cards(later_weeks)
-    soft: How sure are you of that number?
-    alt: One last time. How many cards were there?
-      ask false_cards(later_weeks)
+    alt: You needn't answer. She only wants you to know that she knows.
+      act comfort
 
 line p.betrayed
   # There is no worse moment for him tonight, and he keeps to his number.
@@ -516,14 +492,33 @@ line p.betrayed
   moves trust -4
   - I said that in our own language, neighbour.
     show anger
-    soft: I was only passing the time.
-      means nothing
     alt: I was joking. It was a poor joke.
       tone warm
   - It was five. A sixth, and they'd say the whole book was wrong.
     claim false_cards(later_weeks) = 5
     lie
-    soft: Five. I've said what I've said.
+    tone bitter
+    alt: It doesn't have to be. Put what you like.
+      act dodge
+
+line p.betrayed.told
+  # The same moment, when nobody has asked him anything.
+  by prisoner
+  when just claim offered(daulo) = news
+  when not just asked
+  when not remembers betrayed
+  urgent
+  rank 5
+  marks betrayed
+  moves trust -4
+  - I said that in our own language, neighbour.
+    show anger
+    alt: I was joking. It was a poor joke.
+      tone warm
+  - It was five before I said it, and it's five now.
+    claim false_cards(later_weeks) = 5
+    lie
+    tone bitter
     alt: It doesn't have to be. Put what you like.
       act dodge
 
@@ -535,11 +530,11 @@ line i.hip
   rank 5
   - How long has your mother had that hip?
     ask ails(his_mother)
-    soft: I hope your mother is better soon.
-    alt: She thinks we talked about your mother. What's wrong with her?
-      ask ails(his_mother)
+    tone gentle
+    alt: She believed the hip. This is from me: where is he?
       act coach
       feel trust 1
+      ask where(clerk, now)
 
 line p.hip
   # He is ready for it. He has been hoping to be asked.
@@ -547,12 +542,7 @@ line p.hip
   answers ails(his_mother)
   - Since the red cow sat on her. It was nobody's fault.
     claim ails(his_mother) = hip
-    soft: It comes and goes with the rain.
+    tone warm
     alt: She's ninety. All of her hurts.
       claim ails(his_mother) = hip
-  - My mother wants me home by the thirtieth.
-    claim home_by(daulo) = birthday
-    soft: My mother worries.
-      means nothing
-    alt: My mother would thank you for asking.
-      act thanks
+      remember ninety
