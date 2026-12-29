@@ -706,7 +706,7 @@ struct Film {
     mixer: interp_sound::Mixer,
     who: Player,
     dice: players::Dice,
-    /// How long the one who plays has been looking at the choices.
+    /// How long the one who plays has been looking at the choices, or at a paper.
     thinking: f32,
     sound: Vec<f32>,
 }
@@ -735,13 +735,16 @@ impl Film {
         use interp_sound::{RATE, noise};
         let mut input = Input { mouse: (-9.0, -9.0), ..Default::default() };
         if let Screen::Play(p) = &mut self.game.screen
-            && p.choosing()
+            && (p.choosing() || p.paper_up().is_some())
         {
             self.thinking += 1.0 / 60.0;
             if self.thinking > 2.5 {
                 self.thinking = 0.0;
-                let c = players::choose(self.who, &p.night, &mut self.dice);
-                p.set_choice(&c);
+                // A paper only has to be put down.
+                if p.choosing() {
+                    let c = players::choose(self.who, &p.night, &mut self.dice);
+                    p.set_choice(&c);
+                }
                 input.keys.push(Key::Enter);
             }
         }
