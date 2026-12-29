@@ -91,6 +91,8 @@ pub struct Score {
     pub shake: f32,
     /// Something is in a hand, and from here on it is put away. A gesture that is cut short goes on from there.
     pub away: Option<f32>,
+    /// When a pencil writes in it, and for how long.
+    pub ink: (f32, f32),
     /// Covers the mouth or fills it: nobody speaks like that.
     pub veiled: bool,
     /// Its eyes come before anybody else's, and the head is quick to follow.
@@ -100,6 +102,10 @@ pub struct Score {
 impl Score {
     pub fn new(len: f32) -> Score {
         Score { len, ..Default::default() }
+    }
+    /// It leaves the hands where they are: a look, a nod.
+    pub fn empty_handed(&self) -> bool {
+        self.hands.iter().all(|h| h.is_empty()) && self.things.is_empty()
     }
     pub fn hand(mut self, side: usize, at: f32, over: f32, to: Hold) -> Score {
         self.hands[side].push(Cue { at, over, to: Some(to), pace: Pace::Soft });
@@ -166,15 +172,20 @@ impl Score {
         self.still = self.still.map(|(a, b)| (a + d, b + d));
         self.away = self.away.map(|a| a + d);
         self.len += d;
+        // What the first one would still have done after that does not happen.
+        let mut first = first;
+        (0..2).for_each(|s| first.hands[s].retain(|c| c.at < d));
+        first.body.retain(|c| c.at < d);
+        first.eyes.retain(|c| c.0 < d);
+        first.things.retain(|c| c.0 < d);
         for s in 0..2 {
-            let mut v = first.hands[s].clone();
-            v.append(&mut self.hands[s]);
-            self.hands[s] = v;
+            first.hands[s].append(&mut self.hands[s]);
         }
-        let join = |a: &Vec<Cue<Look>>, b: Vec<Cue<Look>>| [a.clone(), b].concat();
-        self.body = join(&first.body, std::mem::take(&mut self.body));
-        self.eyes = [first.eyes.clone(), std::mem::take(&mut self.eyes)].concat();
-        self.things = [first.things.clone(), std::mem::take(&mut self.things)].concat();
+        first.body.append(&mut self.body);
+        first.eyes.append(&mut self.eyes);
+        first.things.append(&mut self.things);
+        (self.hands, self.body, self.eyes, self.things) = (first.hands, first.body, first.eyes, first.things);
+        self.ink.0 += d;
         self
     }
 

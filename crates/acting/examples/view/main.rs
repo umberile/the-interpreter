@@ -52,6 +52,16 @@ fn wish(who: Who) -> Wish {
 fn seen(people: [Pose; 2], things: &[Thing]) -> interp_stage::View {
     let mut room = view::bare();
     (room.minutes, room.lines) = (1427.0, 2.0);
+    // Something to look into and something to square: TABLE=soup,receipt
+    for t in std::env::var("TABLE").unwrap_or_default().split(',') {
+        let t = match t {
+            "soup" => interp_stage::Thing::Soup,
+            "receipt" => interp_stage::Thing::Receipt,
+            "letter" => interp_stage::Thing::Letter,
+            _ => continue,
+        };
+        room.put_at(t, interp_acting::laid::place(t));
+    }
     view::put(&mut room, things);
     interp_stage::View { people, holds: Default::default(), room }
 }
@@ -326,6 +336,12 @@ fn main() {
     }
     if arg[0] == "cost" {
         return cost();
+    }
+    if arg[0] == "page" {
+        return page(&arg[1], who, arg[3].parse().unwrap(), arg[4].parse().unwrap());
+    }
+    if arg[0] == "late" {
+        return late(arg[2].parse().unwrap());
     }
     if arg[0] == "nights" {
         return nights(arg[2].parse().unwrap());
@@ -617,8 +633,9 @@ fn main() {
         "gestures" => {
             for word in &arg[3..] {
                 let (len, all) = run(who, word, sit);
-                for i in 0..8 {
-                    let t = len * (i as f32 + 0.5) / 8.0;
+                let keys = num("KEYS", 8.0) as usize;
+                for i in 0..keys {
+                    let t = len * (i as f32 + 0.5) / keys as f32;
                     one(&all[((t * PRINTS) as usize).min(all.len() - 1)]);
                 }
             }
@@ -638,5 +655,112 @@ fn main() {
     }
     let (px, w, h) = sheet(&cells, c, cols, 3);
     interp_gfx::write_png(std::path::Path::new(&arg[1]), w, h, &px).unwrap();
+    println!("{} pictures", cells.len());
+}
+
+/// Whether what the page says somebody does is done while it says so: `late - NIGHTS`. HURRY=clicks in a second.
+fn late(nights: u64) {
+    let hurry = std::env::var("HURRY").ok().and_then(|h| h.parse().ok()).unwrap_or(0.0);
+    let (mut all, mut never, mut slow, mut on) = (0, std::collections::BTreeMap::new(), vec![], 0.0f32);
+    let mut sum = 0.0f32;
+    for seed in 0..nights {
+        let mut r = Rehearsal::new(script(seed), players::PLAYERS[seed as usize % 5], seed, hurry, true);
+        // What is on, since when, and when it was first seen to be done.
+        let mut now: Option<(usize, String, Who, f64, Option<f64>)> = None;
+        loop {
+            let Some(_) = r.next() else { break };
+            let (moment, time) = (r.moment, r.time);
+            if now.as_ref().is_none_or(|n| n.0 != moment) {
+                if let Some((_, word, who, since, seen)) = now.take()
+                    && !word.is_empty()
+                {
+                    all += 1;
+                    on += (time - since) as f32;
+                    match seen {
+                        None => *never.entry(format!("{who:?} {word}")).or_insert(0) += 1,
+                        Some(t) => {
+                            sum += (t - since) as f32;
+                            if t - since > 0.6 {
+                                slow.push(format!(
+                                    "{:.1} of {:.1} s: {who:?} {word}, night {seed}",
+                                    t - since,
+                                    time - since
+                                ));
+                            }
+                        }
+                    }
+                }
+                let what = r.night.moments.get(moment).map(|m| &m.what);
+                let word = what.and_then(|w| interp_acting::night::deed(&r.night, w));
+                let (who, word) = word.map(|w| (w.0, w.1.to_string())).unwrap_or((Who::Prisoner, String::new()));
+                now = Some((moment, word, who, time, None));
+            }
+            let (_, word, who, _, seen) = now.as_mut().unwrap();
+            let k = (*who == Who::Inspector) as usize;
+            let a = r.acting.actors().unwrap()[k];
+            let turned = ["goes", "back", "hurries", "rises", "lifts"].iter().any(|w| a.doing(w));
+            if seen.is_none() && !word.is_empty() && (turned || a.plays(word)) {
+                *seen = Some(time);
+            }
+        }
+    }
+    println!("{all} things done, {:.1} s each on the page, begun after {:.2} s", on / all as f32, sum / all as f32);
+    println!("{} begun later than 0.6 s:\n{}", slow.len(), slow[..slow.len().min(30)].join("\n"));
+    println!("never begun while it says so: {never:?}");
+}
+
+/// Every sentence of the page in a night where it is on: `page OUT.png him|her FROM TO`, the FROMth to the TOth of
+/// the content files, two pictures each, WHEN=seconds,seconds after it has come. FIND=nights to look for it in.
+fn page(out: &str, who: Who, from: usize, to: usize) {
+    let s = script(0);
+    let texts: Vec<_> = s.beats.iter().filter(|b| b.who == who && !b.does.is_empty()).collect();
+    let texts: Vec<_> = texts.iter().flat_map(|b| b.texts.iter().map(|t| (b.does.clone(), t.clone()))).collect();
+    let wanted = &texts[from.min(texts.len())..to.min(texts.len())];
+    let mut found: Vec<Option<(Arc<Night>, usize)>> = vec![None; wanted.len()];
+    let env = |v: &str, d: &str| std::env::var(v).unwrap_or(d.into());
+    for seed in 0..env("FIND", "160").parse().unwrap() {
+        if found.iter().all(Option::is_some) {
+            break;
+        }
+        let (mut night, mut d) = (Night::new(s.clone()), players::Dice::new(seed + 1));
+        while night.current.is_some() {
+            let c = players::choose(players::PLAYERS[seed as usize % 5], &night, &mut d);
+            night.choose(&c).unwrap();
+        }
+        let night = Arc::new(night);
+        for (i, m) in night.moments.iter().enumerate() {
+            let Event::Did { text, .. } = &m.what else { continue };
+            for (n, w) in wanted.iter().enumerate() {
+                if found[n].is_none() && w.1 == *text {
+                    found[n] = Some((night.clone(), i));
+                }
+            }
+        }
+    }
+    let cell: u32 = env("CELL", "250").parse().unwrap();
+    let c = cut([-62.0, 62.0, -12.0, 52.0], cell);
+    let mut v = Press::new(c);
+    let mut cells = vec![];
+    let when: Vec<f32> = env("WHEN", "0.95,2.0").split(',').map(|t| t.parse().unwrap()).collect();
+    for (n, f) in found.iter().enumerate() {
+        println!("{:3} {:12} {}{}", from + n, wanted[n].0, if f.is_none() { "(not found) " } else { "" }, wanted[n].1);
+        let Some((night, i)) = f else { continue };
+        let mut a = Acting::new(3);
+        for m in i.saturating_sub(3)..*i {
+            for t in 0..18 {
+                a.view(&Now { night, moment: m, since: t as f32 / 12.0, speech: None });
+            }
+        }
+        let mut t = 0.0;
+        for w in &when {
+            while t < *w {
+                a.view(&Now { night, moment: *i, since: t, speech: None });
+                t += 1.0 / 12.0;
+            }
+            cells.push(v.draw(&view::view(a.last().unwrap()), c));
+        }
+    }
+    let (px, w, h) = sheet(&cells, c, env("COLS", "8").parse().unwrap(), 3);
+    interp_gfx::write_png(std::path::Path::new(out), w, h, &px).unwrap();
     println!("{} pictures", cells.len());
 }

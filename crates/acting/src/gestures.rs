@@ -4,6 +4,7 @@
 //! A gesture is a few strong drawings with short ways between them: something small in the other direction
 //! first, the thing itself, a hold long enough to read, and back.
 
+use crate::exactly;
 use crate::hold::*;
 use crate::laid::Push;
 use crate::limb;
@@ -55,34 +56,34 @@ impl Scene {
     fn hers(&self) -> bool {
         self.who == Who::Inspector
     }
-    fn pick<T>(&self, his: T, hers: T) -> T {
+    pub(crate) fn pick<T>(&self, his: T, hers: T) -> T {
         if self.hers() { hers } else { his }
     }
 }
 
 /// Places on the skull.
-struct Face {
-    mouth: Vec3,
-    chin: Vec3,
-    eye: Vec3,
+pub(crate) struct Face {
+    pub mouth: Vec3,
+    pub chin: Vec3,
+    pub eye: Vec3,
 }
-fn face(who: Who) -> Face {
+pub(crate) fn face(who: Who) -> Face {
     if who == Who::Inspector {
         Face { mouth: vec3(0.0, -6.2, 8.6), chin: vec3(0.0, -10.2, 7.8), eye: vec3(3.0, 0.0, 7.6) }
     } else {
         Face { mouth: vec3(0.0, -7.15, 9.0), chin: vec3(0.0, -10.9, 8.4), eye: vec3(3.25, 0.0, 8.0) }
     }
 }
-fn on(k: On, by: By, at: Vec3, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
+pub(crate) fn on(k: On, by: By, at: Vec3, f: [f32; 3], b: [f32; 3], p: HandPose) -> Hold {
     hold(k, by, at.to_array(), f, b, p)
 }
 /// A place in the room as the person on the left would have it.
-fn left(who: Who, p: Vec3) -> Vec3 {
+pub(crate) fn left(who: Who, p: Vec3) -> Vec3 {
     if who == Who::Inspector { room::turned(p) } else { p }
 }
 
 /// On the table in front of them, palm down.
-fn lay(s: &Scene, side: usize, x: f32, z: f32, y: f32, p: HandPose) -> Hold {
+pub(crate) fn lay(s: &Scene, side: usize, x: f32, z: f32, y: f32, p: HandPose) -> Hold {
     let d = s.pick(0.0, -2.0);
     if side == FAR {
         hold(On::Room, By::Wrist, [x + d, y, z], s.pick([-0.45, -0.08, 0.86], [0.45, -0.08, 0.86]), [0.0, 1.0, 0.1], p)
@@ -96,10 +97,10 @@ fn air(side: usize, x: f32, y: f32, z: f32, f: [f32; 3], b: [f32; 3], p: HandPos
     hold(On::Chest, By::Wrist, [x * k, y, z], [f[0] * k, f[1], f[2]], [b[0] * k, b[1], b[2]], p)
 }
 
-fn edge(s: &Scene, side: usize) -> Hold {
+pub(crate) fn edge(s: &Scene, side: usize) -> Hold {
     limb::edge(s.who, side)
 }
-fn below(s: &Scene, side: usize) -> Hold {
+pub(crate) fn below(s: &Scene, side: usize) -> Hold {
     limb::below(s.who, side)
 }
 /// On the thigh.
@@ -223,7 +224,7 @@ fn stow(s: &Scene, c: Score, t: f32) -> Score {
     }
 }
 /// She lays the pencil down before the hand can do something else.
-fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
+pub(crate) fn free_hand(s: &Scene, side: usize, score: Score) -> Score {
     if !(s.pencil && side == FAR) { score } else { score.after(0.42, lay_pencil(s)) }
 }
 pub fn lay_pencil(s: &Scene) -> Score {
@@ -247,6 +248,11 @@ pub fn take_pencil(s: &Scene) -> Score {
 
 /// Words that are not for the content files. The night chooses them itself.
 pub const MORE: &[&str] = &["goes", "rises", "lifts", "back", "hurries"];
+
+/// The name of a word, if there is such a word.
+pub fn known(word: &str) -> Option<&'static str> {
+    interp_sim::GESTURES.iter().chain(MORE).find(|g| **g == word).copied().or_else(|| exactly::name(word))
+}
 
 pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
     let f = face(s.who);
@@ -325,6 +331,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
             c = c.hand(FAR, t + 0.1, 0.35, at(line, 3.0)).body(t + 0.8, 0.5, Z).home(FAR, t + 0.8, 0.5);
             c.len = t + 1.3;
             c.things.push((0.0, Turn(Kind::Pencil, line, 0.0)));
+            c.ink = (0.42, t - 0.67);
             if s.pencil { c } else { c.after(0.75, take_pencil(s)) }
         }
         "reread" if his => return gesture("look_paper", s),
@@ -1803,44 +1810,45 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(1.6, 0.6, Z)
         }
         "tape" => {
+            // The key is heard two thirds of a second after it begins, whatever she had in her hand: a pencil stays there
+            // meanwhile.
             let k = left(s.who, room::tape_knob());
+            let pose = if s.pencil { PENCIL } else { PINCH };
             let h = |out: f32, roll: f32| {
                 on(
                     On::Room,
                     By::Pinch,
                     k + vec3(-0.6 * out, 0.4 * out, 1.2 * out),
-                    [0.52, -0.10, -0.80],
-                    [-0.35, 0.85, -0.35],
-                    PINCH,
+                    // From above: her cup stands in the way.
+                    [0.54, -0.50, -0.68],
+                    [-0.10, 0.80, -0.58],
+                    pose,
                 )
                 .tipped(0.0, 0.0, roll)
             };
-            free_hand(
-                s,
-                FAR,
-                Score::new(2.7)
-                    .eyes(0.0, At::Tape, 0.6)
-                    .body(
-                        0.05,
-                        0.5,
-                        Look {
-                            lean: [8.0, 2.0],
-                            twist: 12.0,
-                            neck: [4.0, 0.0],
-                            pitch: 5.0,
-                            shoulder: [2.0, 0.0],
-                            press: 0.3,
-                            ..Z
-                        },
-                    )
-                    .hand(FAR, 0.05, 0.5, h(3.0, 0.0))
-                    .hand(FAR, 0.58, 0.17, h(0.5, 0.0))
-                    .hand_by(FAR, 0.84, 0.17, h(0.5, 50.0), Pace::Quick)
-                    .hand(FAR, 1.2, 0.2, h(4.0, 20.0))
-                    .eyes_free(1.45)
-                    .body(1.5, 0.7, Z)
-                    .home(FAR, 1.42, 0.55),
-            )
+            let far = if s.pencil { 22.0 } else { 34.0 };
+            Score::new(2.6)
+                .eyes(0.0, At::Tape, 0.6)
+                .body(
+                    0.0,
+                    0.42,
+                    Look {
+                        lean: [9.0, 2.0],
+                        twist: 13.0,
+                        neck: [4.0, 0.0],
+                        pitch: 5.0,
+                        shoulder: [2.0, 0.0],
+                        press: 0.3,
+                        ..Z
+                    },
+                )
+                .hand(FAR, 0.0, 0.27, h(3.0, 0.0).moved([-2.0, 9.0, 3.0]))
+                .hand(FAR, 0.28, 0.27, h(0.5, 0.0))
+                .hand_by(FAR, 0.6, 0.09, h(0.5, far), Pace::Even)
+                .hand(FAR, 1.1, 0.2, h(4.0, 14.0).moved([-1.0, 4.0, 0.0]))
+                .eyes_free(1.4)
+                .body(1.45, 0.7, Z)
+                .home(FAR, 1.35, 0.55)
         }
         // ------------------------------------------------------------------ feeling
         "smile" => {
@@ -2044,17 +2052,17 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         "lifts" => stove::lifts(s),
         "back" => stove::back(s),
         "hurries" => stove::hurries(s),
-        _ => return None,
+        _ => return exactly::score(word, s),
     })
 }
 
 impl Score {
-    fn lasting(mut self, len: f32) -> Score {
+    pub(crate) fn lasting(mut self, len: f32) -> Score {
         self.len = len;
         self
     }
     /// Both hands move: put the pencil down first if there is one.
-    fn pencilled(self, s: &Scene) -> Score {
+    pub(crate) fn pencilled(self, s: &Scene) -> Score {
         free_hand(s, FAR, self)
     }
 }

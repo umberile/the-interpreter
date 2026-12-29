@@ -138,7 +138,8 @@ fn hands_go_through_nothing_and_nothing_jumps() {
 fn every_word_alone_is_clean_from_every_seat() {
     let mut wrong = vec![];
     for who in [Who::Prisoner, Who::Inspector] {
-        for word in GESTURES {
+        let exact = interp_acting::exactly::words(who);
+        for word in GESTURES.iter().chain(&exact) {
             for seat in 0..interp_acting::sit::sits(who).len() {
                 let w = calm(who);
                 let mut a = Actor::new(who, 11, seat, &w);
@@ -888,6 +889,41 @@ fn nobody_pours_beside_the_cup() {
                 assert!(d.y > h - 0.5 && d.y < h + 6.0, "{who:?} from seat {seat} pours from {:.1} above", d.y - h);
             }
             assert!(pouring >= 12, "{who:?} from seat {seat} pours for {pouring} prints");
+        }
+    }
+}
+
+/// The key of the recorder is heard two thirds of a second after she begins: her finger is on it then, with a pencil
+/// in the hand and without, however she sat.
+#[test]
+fn a_finger_is_on_the_key_when_it_clicks() {
+    let who = Who::Inspector;
+    let w = Wish {
+        base: mood(who, Mood::Patience),
+        gaze: Gaze { at: At::Other, turn: 0.8 },
+        mouth: None,
+        alarm: 0.1,
+        other: glam::vec3(-20.0, 28.0, 0.0),
+        paper: glam::Vec3::ZERO,
+    };
+    for (seed, pencil) in (0..6).flat_map(|s| [(s, false), (s, true)]) {
+        let mut a = Actor::new(who, seed, 0, &w);
+        a.pencil = pencil;
+        for n in 0..12 {
+            a.step(n, &w);
+        }
+        let s = a.scene(2.0);
+        assert_eq!(s.pencil, pencil);
+        a.perform(12, "tape", &s);
+        for n in 12..24 {
+            a.step(n, &w);
+            // The last print before the click, the one with it and the one after.
+            if (19..=21).contains(&n) {
+                let (m, k) = (a.hand_mat(0), interp_acting::room::tape_knob());
+                let sticks = interp_stage::rig::hand_sticks(&a.p.spec.hand, &a.limb(0).hand.pose);
+                let d = sticks.iter().map(|x| x.moved(&m).to(k)).fold(f32::MAX, f32::min);
+                assert!(d < 1.6, "seed {seed}, pencil {pencil}: {d:.1} from the key at print {}", n - 12);
+            }
         }
     }
 }

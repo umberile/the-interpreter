@@ -6,6 +6,7 @@
 
 use crate::actor::{Actor, PRINTS, Rank, Wish};
 use crate::dice::Dice;
+use crate::exactly::{also, exactly};
 use crate::gestures::{self, Scene, gesture};
 use crate::idle;
 use crate::laid::{self, Laid, Push};
@@ -133,6 +134,8 @@ struct Writing {
     from: f32,
     to: f32,
     start: i64,
+    /// How long after its word has begun.
+    after: i64,
     prints: f32,
 }
 
@@ -189,17 +192,30 @@ fn told_in(all: &[&Live], speech: Option<&Speech>) -> f32 {
     speech.map(|s| s.seconds).filter(|s| *s > 0.0).unwrap_or(0.5 + beats as f32 * 0.03)
 }
 
-/// What is on the pad after each time she wrote.
-fn after_note(seed: u64, moment: usize, lines: f32) -> f32 {
+/// What somebody does in this moment, by the word that is played for it, and what the other one does meanwhile.
+pub fn deed(night: &Night, e: &Event) -> Option<(Who, &'static str)> {
+    let Event::Did { beat, who, text } = e else { return None };
+    let does = &night.script().beats[*beat].does;
+    exactly(*who, does, text).or_else(|| gestures::known(does)).map(|w| (*who, w))
+}
+/// Whatever is written in this moment, and by which word.
+fn penned(night: &Night, e: &Event) -> Option<&'static str> {
+    let Event::Did { who, text, .. } = e else { return None };
+    match (who, also(*who, text)) {
+        (Who::Prisoner, Some((_, w))) => Some(w),
+        _ => deed(night, e).filter(|d| d.0 == Who::Inspector).map(|d| d.1),
+    }
+}
+/// What is on the pad after a word, and from when to when in it that is written. Nothing for words without ink.
+fn ink(seed: u64, moment: usize, word: &str, lines: f32, pencil: bool) -> Option<(f32, f32, f32)> {
     let take = mix(seed, moment as u64) as u32;
-    let s = Scene { who: Who::Inspector, pencil: true, lines, push: Push::default(), number: None, take };
-    let end = gesture("note", &s).and_then(|g| {
-        g.things.iter().find_map(|t| match t.1 {
-            Handling::Turn(Kind::Pencil, x, _) => Some(x),
-            _ => None,
-        })
-    });
-    end.unwrap_or(lines)
+    let s = Scene { who: Who::Inspector, pencil, lines, push: Push::default(), number: None, take };
+    let g = gesture(word, &s).filter(|g| g.ink.1 > 0.0)?;
+    let to = g.things.iter().find_map(|t| match t.1 {
+        Handling::Turn(Kind::Pencil, x, _) => Some(x),
+        _ => None,
+    })?;
+    Some((to, g.ink.0, g.ink.1))
 }
 
 impl Acting {
@@ -322,8 +338,8 @@ impl Acting {
         self.print = print - 1;
         self.lines = 0.0;
         for (i, m) in night.moments.iter().enumerate().take(now.moment) {
-            if self.writes(night, &m.what) {
-                self.lines = after_note(self.seed, i, self.lines);
+            if let Some(l) = penned(night, &m.what).and_then(|w| ink(self.seed, i, w, self.lines, true)) {
+                self.lines = l.0;
             }
         }
         self.tape = (night.moments.get(now.moment).map(|m| m.taped).unwrap_or(night.tape), i64::MIN / 2);
@@ -374,10 +390,6 @@ impl Acting {
         self.begin(now, now.moment, false);
     }
 
-    fn writes(&self, night: &Night, e: &Event) -> bool {
-        matches!(e, Event::Did { beat, who: Who::Inspector, .. } if night.script().beats[*beat].does == "note")
-    }
-
     /// Everything up to the moment that is on now. What was clicked away still leaves its mark.
     fn turn_to(&mut self, now: &Now, begun: f64) {
         let from = if self.waiting { self.moment } else { self.moment + 1 };
@@ -396,6 +408,15 @@ impl Acting {
         };
         let take = mix(self.seed, i as u64) as u32;
         Scene { who: Who::Inspector, pencil: false, lines: self.lines, push: Push::default(), number, take }
+    }
+    /// The page fills while this word is played from print `start` on.
+    fn pen(&mut self, p: &Part, i: usize, word: &str, start: i64) {
+        let from = self.lines;
+        if let Some((to, at, over)) = ink(self.seed, i, word, from, p.actor.pencil) {
+            let start = start + prints(at);
+            self.writing = Some(Writing { from, to, start, after: prints(at), prints: over * PRINTS });
+            self.lines = to;
+        }
     }
     /// Something is pushed over the table. Whoever does it may have something else to do before that.
     fn slide(&mut self, parts: &mut [Part; 2], k: usize, push: Push, scene: Scene, past: bool) {
@@ -460,8 +481,8 @@ impl Acting {
                 self.seconds = told_in(&[words], speech.as_ref());
                 self.told(night, &mut parts, i, *of, *to, &[words], past);
             }
-            Some(Event::Did { beat, who, .. }) => {
-                let mut word = night.script().beats[*beat].does.clone();
+            Some(Event::Did { who, text, .. }) => {
+                let mut word = deed(night, &night.moments[i].what).map(|d| d.1).unwrap_or_default().to_string();
                 if let Some(k) = seat(*who).filter(|k| was[*k] != self.gone[*k]) {
                     word = if self.gone[k] { "goes" } else { "back" }.into();
                     did[k] = true;
@@ -471,11 +492,9 @@ impl Acting {
                 let late = past && after.clone().any(|m| matches!(&m.what, Event::Did { who: w, .. } if w == who));
                 if let Some(k) = seat(*who) {
                     let scene = self.scene(night, i);
-                    if self.writes(night, &night.moments[i].what) {
-                        let (from, to) = (scene.lines, after_note(self.seed, i, scene.lines));
-                        let start = parts[k].ready(print) + 5;
-                        self.writing = Some(Writing { from, to, start, prints: 22.0 });
-                        self.lines = to;
+                    if *who == Who::Inspector {
+                        let start = parts[k].ready(print);
+                        self.pen(&parts[k], i, &word, start);
                     }
                     if word == "slide" {
                         // Without one it is what is shown next.
@@ -484,6 +503,16 @@ impl Acting {
                         }
                     } else if !late && !word.is_empty() {
                         self.does(&mut parts, k, &word, &scene);
+                    }
+                    // Some sentences say what the other one does as well.
+                    if let Some((after, word)) = also(*who, text) {
+                        let start = parts[1 - k].ready(print).max(print + prints(after));
+                        if BOTH[1 - k] == Who::Inspector {
+                            self.pen(&parts[1 - k], i, word, start);
+                        }
+                        if !past {
+                            parts[1 - k].next = Some((start, word.to_string(), scene));
+                        }
                     }
                 }
             }
@@ -571,7 +600,9 @@ impl Acting {
     fn do_it(&self, parts: &mut [Part; 2], k: usize, word: &str, scene: &Scene) {
         let p = &mut parts[k];
         let print = self.print;
-        if BOTH[k] == Who::Inspector && word == "note" && !p.actor.sits[p.actor.sit].pencil {
+        let played = gesture(word, &Scene { who: BOTH[k], ..*scene });
+        let ink = played.as_ref().is_some_and(|g| g.ink.1 > 0.0);
+        if BOTH[k] == Who::Inspector && ink && !p.actor.sits[p.actor.sit].pencil {
             // Somebody who has begun to write goes on holding the pencil.
             p.actor.sit = 1;
             p.next_sit = print + 260;
@@ -598,7 +629,8 @@ impl Acting {
         p.actor.perform(print, if there { "lifts" } else { word }, scene);
         // The other one sees it, unless it is only a look.
         let small = ["glance", "stare", "watch_mouth", "look_across", "look_down", "look_paper", "smile", "freeze"];
-        if !small.contains(&word) {
+        let eyes = !interp_sim::GESTURES.contains(&word) && played.is_none_or(|g| g.hands.iter().all(Vec::is_empty));
+        if !small.contains(&word) && !eyes {
             let o = &mut parts[1 - k];
             let back = o.looks.last().map(|l| l.1).unwrap_or(look(At::Other, 0.8));
             let t = 0.35 + o.dice.within(0.0, 0.25);
@@ -852,7 +884,7 @@ impl Acting {
         let faces = [parts[0].actor.face(), parts[1].actor.face()];
         // Time in this moment at this print.
         let t = (print as f64 / PRINTS as f64 - self.begun).max(0.0) as f32;
-        let lies = self.laid.0.last().map(|l| l.1.w_axis.truncate());
+        let lies = self.laid.0.iter().rfind(|l| l.0 != interp_stage::Thing::Soup).map(|l| l.1.w_axis.truncate());
         for k in 0..2 {
             if parts[k].next.as_ref().is_none_or(|n| n.0 > print) {
                 continue;
@@ -864,11 +896,13 @@ impl Acting {
                 self.do_it(&mut parts, k, &word, &scene);
                 continue;
             }
-            match (word.as_str(), &mut self.writing, &mut self.sliding[k]) {
-                ("note", Some(w), _) => w.start = start + 5,
-                ("slide", _, Some(s)) => s.start = start,
-                ("tape", ..) => self.tape.1 = start + 8,
+            match (word.as_str(), &mut self.sliding[k]) {
+                ("slide", Some(s)) => s.start = start,
+                ("tape", _) => self.tape.1 = start + 8,
                 _ => {}
+            }
+            if let (Who::Inspector, Some(w)) = (BOTH[k], &mut self.writing) {
+                w.start = w.start.max(start + w.after);
             }
             parts[k].next = Some((start, word, scene));
         }
