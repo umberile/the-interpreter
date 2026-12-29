@@ -1727,9 +1727,14 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 .body(0.0, 0.8, away)
                 .hand(NEAR, 0.1, 0.95, k)
                 .thing(1.2, Take(Kind::Kettle, NEAR));
-            let (c, t) = pour(s, c, 1.55);
+            // Round her side first, low. Straight from there to the cup the elbow comes over the top.
+            let side = on(On::Room, BAIL, vec3(-57.0, 17.0, 9.0), [0.80, -0.10, -0.60], [0.0, 1.0, 0.0], GRIP);
+            let c = c.hand(NEAR, 1.4, 0.6, side).eyes(1.4, At::Spot(room::cup(s.who)), 0.6).body(1.5, 0.7, Z);
+            let (c, t) = pour(s, c, 2.05);
             c.hand(NEAR, t, 1.1, k)
                 .body(t, 0.8, away)
+                .eyes(t + 0.1, At::Spot(left(s.who, room::KETTLE)), 0.8)
+                .eyes_free(t + 1.4)
                 .thing(t + 1.2, Gone(Kind::Kettle))
                 .body(t + 1.3, 0.75, Z)
                 .home(NEAR, t + 1.4, 0.85)
