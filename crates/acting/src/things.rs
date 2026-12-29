@@ -1,8 +1,9 @@
 //! What lies on the table and what is in somebody's hand.
 
-use crate::room;
+use crate::{laid, room};
 use glam::{Mat4, Quat, Vec3, vec3};
 use interp_sim::Who;
+use interp_stage::Thing as Real;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Hash)]
 pub enum Kind {
@@ -63,12 +64,12 @@ pub fn home(k: Kind) -> Mat4 {
             between(a, b)
         }
         Kind::Glasses => Mat4::IDENTITY,
-        Kind::CupHers => t(room::cup(Who::Inspector)),
-        Kind::CupHis => t(room::cup(Who::Prisoner)),
-        Kind::Bread => t(room::PLATE + vec3(0.0, 2.2, 0.0)),
+        Kind::CupHers => laid::place(Real::ChippedCup),
+        Kind::CupHis => laid::place(Real::Water),
+        Kind::Bread => t(vec3(-3.0, 2.2, 6.0)),
         Kind::Kettle => room::kettle(Who::Inspector, room::KETTLE, 0.0),
         Kind::Folder => room::folder(),
         Kind::Page => room::pad(),
-        Kind::Sheet => room::paper(0),
+        Kind::Sheet => laid::place(Real::Sheet),
     }
 }

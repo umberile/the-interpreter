@@ -5,6 +5,7 @@
 //! first, the thing itself, a hold long enough to read, and back.
 
 use crate::hold::*;
+use crate::laid::Push;
 use crate::limb;
 use crate::look::Look;
 use crate::room;
@@ -13,6 +14,7 @@ use crate::shape::*;
 use crate::things::{Handling::*, Kind};
 use glam::{Vec3, vec3};
 use interp_sim::Who;
+use interp_stage::Thing;
 use interp_stage::hand::HandPose;
 
 const Z: Look = Look::ZERO;
@@ -27,10 +29,10 @@ pub struct Scene {
     pub pencil: bool,
     /// Lines on the pad so far.
     pub lines: f32,
-    /// Papers put on the table so far.
-    pub papers: usize,
-    /// A paper that is pushed across stays there. Otherwise it is only shown and taken back.
-    pub stays: bool,
+    /// What is pushed over the table, if anything is.
+    pub push: Push,
+    /// How many fingers are shown, if anybody says so.
+    pub number: Option<usize>,
     /// Any number: no two of the same gesture are quite the same.
     pub take: u32,
 }
@@ -148,13 +150,56 @@ fn sheet_tips(p: Vec3) -> Hold {
 /// how long that takes.
 fn fetch(s: &Scene) -> (Score, f32) {
     let c = Score::new(1.0);
-    if s.hers() {
+    // What stands on the table does not come from under a folder.
+    if s.hers() && s.push.tall() == 0.0 {
         let c = c.hand(NEAR, 0.0, 0.42, sheet_tips(vec3(-15.5, 0.5, 11.0)));
         (c.thing(0.42, Take(Kind::Sheet, NEAR)), 0.45)
     } else {
         let c = c.hand(NEAR, 0.0, 0.33, edge(s, NEAR)).hand(NEAR, 0.34, 0.2, below(s, NEAR));
         (c.thing(0.55, Take(Kind::Sheet, NEAR)).hand(NEAR, 0.6, 0.2, edge(s, NEAR)), 0.82)
     }
+}
+/// A cup is moved with the hand round it, and later put back where it belongs.
+fn slide_cup(s: &Scene) -> Score {
+    let p = s.push;
+    // Her own is on the far side of her, his glass in front of everybody.
+    let (side, kind) = if p.what == Thing::Water { (NEAR, Kind::CupHis) } else { (FAR, Kind::CupHers) };
+    let owner = if p.what == Thing::Water { Who::Prisoner } else { Who::Inspector };
+    let (r, h) = room::cup_size(owner);
+    let round = |q: Vec3| {
+        let at = q * vec3(1.0, 0.0, 1.0) + vec3(0.0, h * 0.5, 0.0);
+        if side == FAR {
+            on(On::Room, By::Round(r), at, [0.88, -0.05, 0.10], [0.0, 0.15, -0.95], CUP)
+        } else {
+            on(On::Room, By::Round(r), at, [0.90, -0.05, -0.30], [0.28, 0.20, 0.93], CUP)
+        }
+    };
+    let (from, to) = (left(s.who, room::cup(owner)), left(s.who, p.to.w_axis.truncate()));
+    let you = (to - from).length() > 10.0;
+    let c = Score::new(1.0)
+        .eyes(0.0, At::Spot(room::cup(owner)), 0.5)
+        .body(0.0, 0.4, Look { lean: [4.0, 1.0], pitch: 4.0, press: 0.3, ..Z })
+        .hand(side, 0.0, 0.42, round(from))
+        .thing(0.5, Take(kind, side))
+        .hand_by(side, 0.6, 0.5, round(to), Pace::Late)
+        .eyes(0.75, if you { At::You } else { At::Other }, 0.7)
+        .body(0.75, 0.4, Look { lean: [5.0, 1.0], pitch: 1.0, brow_out: [0.35; 2], ..Z });
+    // Yours for a while. Then she takes it back.
+    let (c, back) = if you {
+        let c = c.thing(1.3, Leave(kind)).home(side, 1.7, 0.5).body(1.7, 0.5, Z).eyes_free(2.4);
+        (c.hand(side, 7.0, 0.45, round(to)).thing(7.5, Take(kind, side)), 7.0)
+    } else {
+        (c, 1.35)
+    };
+    let c = c
+        .hand_by(side, back + 0.6, 0.5, round(from), Pace::Late)
+        .thing(back + 1.2, Leave(kind))
+        .home(side, back + 1.35, 0.5)
+        .body(back + 1.2, 0.5, Z)
+        .eyes_free(back + 1.2)
+        .away(back)
+        .lasting(back + 1.9);
+    if side == FAR && s.pencil { free_hand(s, side, c) } else { c }
 }
 /// And goes back there.
 fn stow(s: &Scene, c: Score, t: f32) -> Score {
@@ -409,18 +454,29 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                     .body(3.05, 0.5, Z),
             )
         }
+        "slide" if [Thing::ChippedCup, Thing::Water].contains(&s.push.what) => slide_cup(s),
         "slide" => {
             // Fingertips on it, a look, and across the table with a straight arm.
-            let to = left(s.who, room::paper(s.papers).transform_point3(Vec3::ZERO));
-            let end = to + s.pick(vec3(-3.0, 0.3, -1.0), vec3(1.0, 0.3, -1.0));
-            let (c, t) = fetch(s);
-            let at = |p: Vec3| sheet_tips(p);
-            let start = s.pick(vec3(-20.0, 0.5, 11.0), vec3(-14.0, 0.5, 11.0));
+            let p = s.push;
+            let top = p.tall() + 0.35;
+            let at = |m: glam::Mat4| left(s.who, m.w_axis.truncate()) * vec3(1.0, 0.0, 1.0) + vec3(-3.0, top, 0.0);
+            // Hers is the shorter arm: the last of the way it goes by itself.
+            let end =
+                at(p.to) + s.pick(vec3(0.0, 0.0, -1.0), vec3(1.0 - 0.25 * (at(p.to).x + 6.0).max(0.0), 0.0, -1.0));
+            let (c, t, start) = if let Some(from) = p.from {
+                let from = at(from);
+                let c = Score::new(1.0).hand(NEAR, 0.0, 0.45, sheet_tips(from + vec3(0.0, 0.6, 0.0)));
+                (c.thing(0.5, Take(Kind::Sheet, NEAR)), 0.32, from)
+            } else {
+                let (c, t) = fetch(s);
+                (c, t + s.pick(0.17, 0.0), s.pick(vec3(-22.0, top, 11.0), vec3(-14.0, top, 11.0)))
+            };
+            let on = if s.hers() || p.from.is_some() { 0.33 } else { 0.5 };
             let c = c
                 .eyes(0.0, At::Paper, 0.5)
                 .body(0.0, 0.35, Look { pitch: 6.0, lean: [1.0, 0.0], ..Z })
-                .hand(NEAR, t, 0.33, at(start))
-                .hand_by(NEAR, t + 0.35, 0.7, at(end), Pace::Late)
+                .hand(NEAR, t + 0.33 - on, on, sheet_tips(start))
+                .hand_by(NEAR, t + 0.35, 0.7, sheet_tips(end), Pace::Late)
                 .body_by(
                     t + 0.35,
                     0.6,
@@ -430,15 +486,15 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
                 // It stays under the fingers until the other one has seen it.
                 .thing(t + 1.1, Leave(Kind::Sheet))
                 .eyes(t + 1.0, At::Other, 0.6)
-                .hand_by(NEAR, t + 1.55, 0.15, at(end + vec3(0.0, 1.6, 0.0)), Pace::Quick)
-                .hand_by(NEAR, t + 1.72, 0.12, at(end), Pace::Fall)
+                .hand_by(NEAR, t + 1.55, 0.15, sheet_tips(end + vec3(0.0, 1.6, 0.0)), Pace::Quick)
+                .hand_by(NEAR, t + 1.72, 0.12, sheet_tips(end), Pace::Fall)
                 .eyes_free(t + 2.3)
                 .body(t + 2.15, 0.55, Z);
-            if s.stays {
+            if p.stays {
                 c.home(NEAR, t + 2.15, 0.5).lasting(t + 2.8)
             } else {
                 // Seen. Back with it.
-                let c = c.thing(t + 2.05, Take(Kind::Sheet, NEAR)).hand(NEAR, t + 2.1, 0.5, at(start));
+                let c = c.thing(t + 2.05, Take(Kind::Sheet, NEAR)).hand(NEAR, t + 2.1, 0.5, sheet_tips(start));
                 stow(s, c, t + 2.65).away(t + 2.05)
             }
         }
@@ -549,7 +605,7 @@ pub fn gesture(word: &str, s: &Scene) -> Option<Score> {
         }
         "count" => {
             // Fingers up one after another, back of the hand to you, and he looks at them as if they might disagree.
-            let n = 3 + (s.dice(3) * 2.99) as usize;
+            let n = s.number.unwrap_or(3 + (s.dice(3) * 2.99) as usize);
             let at = |k: usize, up: f32| {
                 air(
                     NEAR,

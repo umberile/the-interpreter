@@ -8,15 +8,18 @@ use crate::actor::{Actor, PRINTS, Rank, Wish};
 use crate::dice::Dice;
 use crate::gestures::{self, Scene, gesture};
 use crate::idle;
+use crate::laid::{self, Laid, Push};
 use crate::look::{Look, Mood, mood};
 use crate::rest::{Rest, heart};
 use crate::room;
 use crate::score::{At, Gaze, Pace, Score};
 use crate::talk::{self, Plan, Speech};
 use crate::things::{Handling, Kind, Thing};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3, vec3};
 use interp_sim::*;
+use interp_stage::View;
 use interp_stage::chr::Pose;
+use interp_stage::table;
 
 const Z: Look = Look::ZERO;
 /// Who sits where in every pair of this file, as in `interp_stage::cast`.
@@ -50,9 +53,13 @@ pub struct Frame {
     pub clock: f32,
     /// How far the reels have turned, in radians.
     pub reel: f32,
-    /// What was put on the table for everybody to see, and where the middle of it lies: numbers of `Script::items`.
-    /// As long as one is still in a hand it is `Kind::Sheet` in `things` instead.
-    pub papers: Vec<(usize, Mat4)>,
+    /// What the night has brought to the table, wherever it lies or is on its way.
+    pub laid: Vec<(interp_stage::Thing, Mat4)>,
+    /// The lamp on the water tower is lit.
+    pub tower: bool,
+    /// How hot the kettle is, 0 to 1, and where its line of steam is in its wandering.
+    pub steam: f32,
+    pub drift: f32,
     /// The ink on the chin.
     pub ink: bool,
     /// Lines written on the pad. `room::pad_at` says where the last one ends.
@@ -99,14 +106,13 @@ impl Part {
     }
 }
 
-/// A paper on its way across the table.
+/// Something on its way across the table.
 #[derive(Clone, Copy)]
 struct Sliding {
     start: i64,
-    /// Since when it can be seen: his comes out of a pocket, hers from under the folder.
-    seen: Option<i64>,
-    /// Which one: its place is `room::paper` of this.
-    number: usize,
+    /// Since when a hand has it, and where that was: his comes out of a pocket, hers from under the folder.
+    seen: Option<(i64, Mat4)>,
+    push: Push,
 }
 /// How long somebody who doubts you does nothing else, in prints: long enough for a head to come round and be seen.
 const BEAT: i64 = 14;
@@ -131,6 +137,7 @@ pub struct Acting {
     begun: f64,
     print: i64,
     sliding: [Option<Sliding>; 2],
+    laid: Laid,
     writing: Option<Writing>,
     lines: f32,
     /// How long the words of this moment take.
@@ -138,7 +145,22 @@ pub struct Acting {
     tape: (bool, i64),
     reel: f32,
     frame: Option<Frame>,
+    /// For `view`: its own clock, and what it was asked for the last time.
+    clock: f64,
+    asked: Option<Asked>,
+    view: Option<View>,
 }
+/// What was on when somebody looked last.
+struct Asked {
+    moment: usize,
+    waiting: bool,
+    since: f32,
+    /// The newest moment that had begun, to know the night by.
+    seen: Option<(usize, Moment)>,
+}
+/// Somebody who clicks goes through this many moments at once at most. More is another place in the night, and
+/// nobody has to act what was between.
+const LEAP: usize = 16;
 
 fn mix(a: u64, b: u64) -> u64 {
     Dice::new(a ^ b.wrapping_mul(0x9E37_79B9_7F4A_7C15)).next() as u64
@@ -159,7 +181,7 @@ fn told_in(all: &[&Live], speech: Option<&Speech>) -> f32 {
 /// What is on the pad after each time she wrote.
 fn after_note(seed: u64, moment: usize, lines: f32) -> f32 {
     let take = mix(seed, moment as u64) as u32;
-    let s = Scene { who: Who::Inspector, pencil: true, lines, papers: 0, stays: true, take };
+    let s = Scene { who: Who::Inspector, pencil: true, lines, push: Push::default(), number: None, take };
     let end = gesture("note", &s).and_then(|g| {
         g.things.iter().find_map(|t| match t.1 {
             Handling::Turn(Kind::Pencil, x, _) => Some(x),
@@ -179,16 +201,67 @@ impl Acting {
             begun: 0.0,
             print: 0,
             sliding: [None; 2],
+            laid: Laid::default(),
             writing: None,
             lines: 0.0,
             seconds: 0.0,
             tape: (false, 0),
-            reel: 0.0,
+            reel: 0.4,
             frame: None,
+            clock: 0.0,
+            asked: None,
+            view: None,
         }
     }
 
-    /// The picture at `time` (seconds from any beginning, never backwards). Call it as often as you like.
+    /// **The way in.** What the stage prints while `now` is on the screen: `stage.ask(acting.view(&now))`.
+    ///
+    /// Ask as often as you like, about twelve times a second or at every refresh. Between two prints the same comes
+    /// back, and the stage prints nothing for that. Time is `now.since` and nothing else:
+    /// - it stands still, and so do they: that is a pause;
+    /// - it runs on, or the next moment begins, and they go on. What was clicked away still leaves its mark;
+    /// - it goes back, or leaps, or belongs to another night: they sit there as they would at that place, with
+    ///   everything on the table that has been put there. The same place always opens with the same picture.
+    pub fn view(&mut self, now: &Now) -> &View {
+        let night = now.night;
+        let over = night.moments.len();
+        let since = if now.since.is_finite() { now.since.max(0.0) } else { 0.0 };
+        let now = Now { moment: now.moment.min(over), since, ..*now };
+        let waiting = now.moment == over;
+        let go = self.asked.as_ref().and_then(|l| {
+            let known = l.seen.as_ref().is_none_or(|(i, m)| night.moments.get(*i) == Some(m));
+            let on = (l.moment..=l.moment + LEAP).contains(&now.moment);
+            // The first thing after a wait has the number the wait had.
+            let same = l.moment == now.moment && l.waiting == waiting;
+            match (known && on, same) {
+                (true, true) => (since >= l.since - 1e-3).then_some((since - l.since).max(0.0)),
+                (true, false) => Some(since),
+                _ => None,
+            }
+        });
+        if let Some(dt) = go {
+            self.clock += dt as f64;
+        } else {
+            (self.parts, self.view) = (None, None);
+            (self.reel, self.clock) = (0.4, since as f64);
+        }
+        let seen = over.checked_sub(1).map(|n| n.min(now.moment)).map(|n| (n, night.moments[n].clone()));
+        self.asked = Some(Asked { moment: now.moment, waiting, since, seen });
+        let was = self.frame.as_ref().map(|f| f.print);
+        let clock = self.clock;
+        self.at(&now, clock);
+        let f = self.frame.as_ref().unwrap();
+        if self.view.is_none() || was != Some(f.print) {
+            self.view = Some(crate::view::view(f));
+        }
+        self.view.as_ref().unwrap()
+    }
+    /// What `view` was made from, for whoever wants to know more than the stage.
+    pub fn last(&self) -> Option<&Frame> {
+        self.frame.as_ref()
+    }
+
+    /// The same with a clock of your own: the picture at `time` seconds from any beginning, never backwards.
     pub fn at(&mut self, now: &Now, time: f64) -> &Frame {
         let print = (time * PRINTS as f64 + 1e-6).floor() as i64;
         let begun = time - now.since as f64;
@@ -233,6 +306,7 @@ impl Acting {
         }
         self.tape = (night.moments.get(now.moment).map(|m| m.taped).unwrap_or(night.tape), i64::MIN / 2);
         (self.sliding, self.writing) = ([None; 2], None);
+        self.laid = Laid::before(night, now.moment);
         let seed = self.seed;
         self.parts = Some(std::array::from_fn(|k| {
             let who = BOTH[k];
@@ -288,15 +362,21 @@ impl Acting {
 
     /// What the gesture of moment `i` has to know. Who it is and what they hold, they know themselves.
     fn scene(&self, night: &Night, i: usize) -> Scene {
-        let shown = |m: &&Moment| matches!(m.what, Event::Shown { .. });
-        Scene {
-            who: Who::Inspector,
-            pencil: false,
-            lines: self.lines,
-            papers: night.moments[..i].iter().filter(shown).count(),
-            // Does it lie there from now on?
-            stays: night.moments[i..].iter().take(2).any(|m| shown(&m)),
-            take: mix(self.seed, i as u64) as u32,
+        let number = match night.moments.get(i).map(|m| &m.what) {
+            Some(Event::Did { text, .. }) => laid::number(text),
+            _ => None,
+        };
+        let take = mix(self.seed, i as u64) as u32;
+        Scene { who: Who::Inspector, pencil: false, lines: self.lines, push: Push::default(), number, take }
+    }
+    /// Something is pushed over the table. Whoever does it may have something else to do before that.
+    fn slide(&mut self, parts: &mut [Part; 2], k: usize, push: Push, scene: Scene, past: bool) {
+        self.laid.done(&push);
+        if !past {
+            let start = self.does(parts, k, "slide", &Scene { push, ..scene });
+            if push.stays {
+                self.sliding[k] = Some(Sliding { start, seen: None, push });
+            }
         }
     }
 
@@ -321,6 +401,7 @@ impl Acting {
             }
         }
         self.seconds = 0.0;
+        let push = if self.waiting { None } else { self.laid.push(night, i) };
         match night.moments.get(i).map(|m| &m.what) {
             Some(Event::Said { by, to, pieces, line }) => {
                 let all: Vec<&Live> = pieces.iter().collect();
@@ -332,6 +413,9 @@ impl Acting {
                 if !past {
                     let accuses = night.script().lines[*line].accuses;
                     self.say(night, &mut parts, k, &all, *to, speech.as_ref(), accuses);
+                }
+                if let Some((_, push)) = push {
+                    self.slide(&mut parts, k, push, self.scene(night, i), past);
                 }
             }
             Some(Event::Told { of, to, pieces, .. }) => {
@@ -356,21 +440,21 @@ impl Acting {
                         self.writing = Some(Writing { from, to, start, prints: 22.0 });
                         self.lines = to;
                     }
-                    if !late && !word.is_empty() {
-                        let start = self.does(&mut parts, k, &word, &scene);
-                        if word == "slide" && scene.stays {
-                            self.sliding[k] = Some(Sliding { start, seen: None, number: scene.papers });
+                    if word == "slide" {
+                        // Without one it is what is shown next.
+                        if let Some((_, push)) = push {
+                            self.slide(&mut parts, k, push, scene, late || past && push.stays);
                         }
+                    } else if !late && !word.is_empty() {
+                        self.does(&mut parts, k, &word, &scene);
                     }
                 }
             }
             Some(Event::Shown { by, .. }) => {
+                if let (Some(k), Some((_, push))) = (seat(*by), push) {
+                    self.slide(&mut parts, k, push, self.scene(night, i), past);
+                }
                 if let (Some(k), false) = (seat(*by), past) {
-                    let scene = self.scene(night, i);
-                    if !self.sliding.iter().flatten().any(|s| s.number == scene.papers) {
-                        let start = self.does(&mut parts, k, "slide", &scene);
-                        self.sliding[k] = Some(Sliding { start, seen: None, number: scene.papers });
-                    }
                     let o = &mut parts[1 - k];
                     o.looks =
                         vec![(0.0, look(At::Other, 0.8)), (0.9, look(At::Paper, 0.75)), (3.2, look(At::Other, 0.8))];
@@ -636,10 +720,7 @@ impl Acting {
         let faces = [parts[0].actor.face(), parts[1].actor.face()];
         // Time in this moment at this print.
         let t = (print as f64 / PRINTS as f64 - self.begun).max(0.0) as f32;
-        let shown = night.moments[..self.moment.min(night.moments.len())]
-            .iter()
-            .filter(|m| matches!(m.what, Event::Shown { .. }))
-            .count();
+        let lies = self.laid.0.last().map(|l| l.1.w_axis.truncate());
         for k in 0..2 {
             if parts[k].next.as_ref().is_none_or(|n| n.0 > print) {
                 continue;
@@ -706,11 +787,8 @@ impl Acting {
             if print < p.held && !words {
                 gaze = look(At::You, 0.85);
             }
-            let paper = if who == Who::Inspector && shown == 0 {
-                room::pad_at(self.lines)
-            } else {
-                room::paper(shown.saturating_sub(1)).transform_point3(Vec3::ZERO)
-            };
+            let paper =
+                lies.unwrap_or(if who == Who::Inspector { room::pad_at(self.lines) } else { vec3(1.0, 0.0, 9.0) });
             let mut base = p.rest.look;
             if words && mouth.is_none() {
                 base.jaw = 0.0;
@@ -740,7 +818,7 @@ impl Acting {
             p.actor.play(print, Rank::Idle, Score::new(1.3).body(0.0, 0.3, l).body(0.45, 0.6, Z));
         }
         if who == Who::Inspector && p.actor.pencil != p.actor.sits[p.actor.sit].pencil {
-            let s = p.actor.scene(self.lines, 0);
+            let s = p.actor.scene(self.lines);
             let c = if p.actor.pencil { gestures::lay_pencil(&s) } else { gestures::take_pencil(&s) };
             let t = c.len;
             let mut c = c.home(0, t, 0.45);
@@ -753,33 +831,35 @@ impl Acting {
         let night = now.night;
         let parts = self.parts.as_ref().unwrap();
         let print = self.print;
-        let upto = self.moment.min(night.moments.len());
         let on = night.moments.get(self.moment);
-        let mut papers: Vec<(usize, Mat4)> = night.moments[..(upto + 1).min(night.moments.len())]
-            .iter()
-            .filter_map(|m| if let Event::Shown { item, .. } = m.what { Some(item) } else { None })
-            .enumerate()
-            .map(|(n, item)| (item, room::paper(n)))
-            .collect();
         let mut held = [parts[0].actor.things(), parts[1].actor.things()];
-        // The one that is being pushed across is still a thing. It arrives where it will lie.
-        let mut flying = vec![];
-        for (slot, held) in self.sliding.iter_mut().zip(&mut held) {
+        let mut lying = self.laid.0.clone();
+        for (k, slot) in self.sliding.iter_mut().enumerate() {
             let Some(m) = slot else { continue };
-            let sheet = held.iter_mut().find(|t| t.kind == Kind::Sheet);
-            // Not out yet, or lying there. Who never gets round to it does not keep it for ever.
-            if sheet.is_none() && (m.seen.is_some() || print - m.start >= 60) {
+            let sheet = held[k].iter().position(|t| t.kind == Kind::Sheet).filter(|_| print >= m.start);
+            // Whoever never gets round to it does not keep it for ever.
+            let idle = print > m.start + 18 && !parts[k].actor.doing("slide");
+            if sheet.is_none() && (m.seen.is_some() || idle) {
                 *slot = None;
                 continue;
             }
-            flying.push(m.number);
-            if let Some(t) = sheet {
-                let way = (print - *m.seen.get_or_insert(print)) as f32 / SLIDE;
-                t.at = towards(&t.at, &room::paper(m.number), way.min(1.0).powi(3));
+            // Under the hand it is itself and not any paper.
+            let at = match sheet.map(|n| held[k].remove(n).at) {
+                // Below the edge of the table nobody sees it.
+                Some(hand) if m.push.from.is_none() && m.seen.is_none() && hand.w_axis.y - m.push.tall() < -1.0 => None,
+                Some(hand) => {
+                    let (since, first) = *m.seen.get_or_insert((print, hand));
+                    Some(on_the_way(&m.push, &first, &hand, (print - since) as f32 / SLIDE))
+                }
+                None => m.push.from,
+            };
+            let along = m.push.along();
+            lying.retain(|l| l.0 != m.push.what && Some(l.0) != along.map(|a| a.0));
+            if let Some(at) = at {
+                lying.extend(along.map(|(t, rel)| (t, at * rel)));
+                lying.push((m.push.what, at));
             }
         }
-        let mut n = 0..;
-        papers.retain(|_| !flying.contains(&n.next().unwrap()));
         let mut things: Vec<Thing> = held.concat();
         things.sort_by_key(|t| t.kind);
         let tape = if print >= self.tape.1 { self.tape.0 } else { !self.tape.0 };
@@ -795,23 +875,78 @@ impl Acting {
         let clock = on.or(night.moments.last()).map(|m| m.clock).unwrap_or(night.clock) as f32;
         let ink = !BOTH.iter().any(|w| night.mind(*w).flags.iter().any(|f| f == INK_GONE));
         let pose = [parts[0].actor.pose, parts[1].actor.pose];
-        let f = Frame { pose, things, tape, clock, reel: self.reel, papers, ink, lines, print, changed: true };
+        let tower = clock >= TOWER;
+        let steam = heat(night, self.moment, clock);
+        let drift = if steam > 0.0 { (print / 4) as f32 * 4.0 / PRINTS * 0.55 % 64.0 } else { 0.0 };
+        let reel = self.reel;
+        let f = Frame {
+            pose,
+            things,
+            tape,
+            clock,
+            reel,
+            laid: lying,
+            tower,
+            steam,
+            drift,
+            ink,
+            lines,
+            print,
+            changed: true,
+        };
         let same = self.frame.as_ref().is_some_and(|o| {
             o.pose == f.pose
                 && o.things == f.things
                 && (o.tape, o.clock, o.reel, o.ink, o.lines) == (f.tape, f.clock, f.reel, f.ink, f.lines)
-                && o.papers == f.papers
+                && (o.tower, o.steam, o.drift) == (f.tower, f.steam, f.drift)
+                && o.laid == f.laid
         });
         self.frame = Some(Frame { changed: !same, ..f });
     }
 }
 
-/// From one place of a sheet to another. It looks the same from both of its ends.
-fn towards(a: &Mat4, b: &Mat4, w: f32) -> Mat4 {
-    let (_, p, x) = a.to_scale_rotation_translation();
-    let (_, q, y) = b.to_scale_rotation_translation();
-    let p = if p.dot(q).abs() < 0.7 { p * Quat::from_rotation_y(std::f32::consts::PI) } else { p };
-    Mat4::from_rotation_translation(p.slerp(q, w), x.lerp(y, w))
+/// When the lamp on the tower goes on, by the clock on the wall: four minutes late.
+const TOWER: f32 = 21.0 * 60.0 + 4.0;
+/// How hot the kettle is. It has been standing there all evening. Filled, it takes ten minutes, and it cools slowly.
+fn heat(night: &Night, upto: usize, clock: f32) -> f32 {
+    let mut filled: Option<f32> = None;
+    for m in night.moments.iter().take(upto + 1) {
+        if let Event::Did { beat, who: Who::Inspector, .. } = m.what {
+            if night.script().beats[beat].does == "kettle" {
+                filled = Some(m.clock as f32);
+            }
+        }
+    }
+    let Some(t) = filled else { return 0.3 };
+    let on = clock - t;
+    let h = if on < 10.0 { ((on - 2.0) / 8.0).max(0.0) } else { (1.0 - (on - 16.0).max(0.0) / 30.0).max(0.3) };
+    // In steps, or every minute would be another line.
+    (h * 5.0).round() / 5.0
+}
+/// Where something is that a hand pushes: under the hand at first, in its place at last. `first` and `hand` are
+/// a sheet under the same fingers, then and now.
+fn on_the_way(p: &Push, first: &Mat4, hand: &Mat4, way: f32) -> Mat4 {
+    let w = way.clamp(0.0, 1.0).powi(3);
+    let tall = p.tall();
+    let at = |m: &Mat4| m.w_axis.truncate() - Vec3::Y * tall;
+    let spin = |m: &Mat4| m.to_scale_rotation_translation().1;
+    let to = p.to.w_axis.truncate();
+    let (from, turn) = match &p.from {
+        // It lay there. It comes along as far as the hand goes.
+        Some(f) => (f.w_axis.truncate() + at(hand) - at(first), spin(f)),
+        None => (at(hand), Quat::from_rotation_y(0.35) * spin(&p.to)),
+    };
+    let mut q = from.lerp(to, w);
+    if table::over(q) > 0.0 {
+        q.y = q.y.max(to.y.min(0.3));
+    }
+    // Paper hangs from the fingers that lift it.
+    let hang = if tall > 0.0 || p.from.is_some() {
+        Quat::IDENTITY
+    } else {
+        Quat::from_rotation_arc(Vec3::Y, hand.y_axis.truncate())
+    };
+    Mat4::from_rotation_translation(hang.slerp(Quat::IDENTITY, w) * turn.slerp(spin(&p.to), w), q)
 }
 
 // ---------------------------------------------------------------- how things land
